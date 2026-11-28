@@ -170,9 +170,7 @@ internal static partial class EspnSummaryMapper
             return null;
         }
 
-        // The foul it comes with names the team exactly; a handball comes without one, and the text's spelling
-        // of the team can differ from the header's ("Atletico Madrid", "Racing de Santander").
-        var conceding = SideOf(line.Play?.Team?.DisplayName, match) ?? LooseSideOf(text.Groups["team"].Value, match);
+        var conceding = SideOfLine(text.Groups["team"].Value, line, match);
         if (conceding is null)
         {
             return null;
@@ -206,7 +204,7 @@ internal static partial class EspnSummaryMapper
             return null;
         }
 
-        var side = SideOf(line.Play.Team?.DisplayName, match) ?? LooseSideOf(text.Groups["team"].Value, match);
+        var side = SideOfLine(text.Groups["team"].Value, line, match);
         if (side is null)
         {
             return null;
@@ -225,6 +223,15 @@ internal static partial class EspnSummaryMapper
     private static partial Regex NoPenaltyPattern();
 
     private static readonly Regex NoPenalty = NoPenaltyPattern();
+
+    /// <summary>
+    /// The team a commentary line names, by the name in its text: that is what the line says. The play the line
+    /// comes with only helps when the text's spelling matches neither team ("Deportivo de A Coruña"): around a
+    /// penalty a fresh line can come with either side's play of the foul ("Foul by X (Alavés)", "Y (Real Madrid)
+    /// wins a free kick"), so going by the play gave Real Madrid - Alavés (28 Nov 2026) a penalty for each team.
+    /// </summary>
+    private static TeamSide? SideOfLine(string textTeam, EspnCommentary line, Match match) =>
+        SideOf(textTeam, match) ?? LooseSideOf(textTeam, match) ?? SideOf(line.Play?.Team?.DisplayName, match);
 
     private static TeamSide? SideOf(string? teamName, Match match) => teamName switch
     {

@@ -184,6 +184,36 @@ public class EspnSummaryMapperTests
     }
 
     [Fact]
+    public void A_penalty_line_goes_by_the_team_it_names_not_the_play_it_comes_with()
+    {
+        // Valencia (home) against Real Sociedad (away). A fresh line can come with the fouled side's play
+        // ("... wins a free kick"), as in Real Madrid - Alavés, 28 Nov 2026, where it gave each team a penalty.
+        var summary = FixtureLoader.LoadSummary("summary-esp1-finished.json");
+        var commentary = new List<EspnCommentary>
+        {
+            new(new EspnCommentaryPlay("p1", new EspnKeyEventType("foul"), new EspnClock("86'", 5160), new EspnCommentaryTeam("Valencia"), null),
+                "Penalty conceded by Igor Zubeldia (Real Sociedad) after a foul in the penalty area.", 100, new EspnClock("86'", 5160)),
+            new(new EspnCommentaryPlay("v1", new EspnKeyEventType("var---referee-decision-cancelled"), new EspnClock("87'", 5220), new EspnCommentaryTeam("Real Sociedad"), null),
+                "VAR Decision: No Penalty Valencia.", 101, new EspnClock("87'", 5220)),
+            // A spelling that matches neither team: then the play decides.
+            new(new EspnCommentaryPlay("p2", new EspnKeyEventType("foul"), new EspnClock("88'", 5280), new EspnCommentaryTeam("Real Sociedad"), null),
+                "Penalty conceded by Someone (R. Sociedad B) after a foul in the penalty area.", 102, new EspnClock("88'", 5280)),
+        };
+
+        var penalties = EspnSummaryMapper.Map(summary with { Commentary = commentary }, "esp.1")!.Events
+            .Where(e => e.Type is MatchEventType.PenaltyAwarded or MatchEventType.PenaltyCancelled)
+            .Select(e => (e.Type, e.Clock, e.Side))
+            .ToList();
+
+        Assert.Equal(
+        [
+            (MatchEventType.PenaltyAwarded, "86'", TeamSide.Home),
+            (MatchEventType.PenaltyCancelled, "87'", TeamSide.Home),
+            (MatchEventType.PenaltyAwarded, "88'", TeamSide.Home),
+        ], penalties);
+    }
+
+    [Fact]
     public void A_penalty_var_takes_back_comes_from_the_commentary_for_the_team_it_was_for()
     {
         // Valencia (home) against Real Sociedad (away).

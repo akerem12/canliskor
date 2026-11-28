@@ -321,6 +321,24 @@ public class MatchNotifierTests
     }
 
     [Fact]
+    public async Task A_penalty_given_is_one_notification_even_if_its_line_names_the_other_team_a_moment_later()
+    {
+        var match = Playing(InPlay("1'"));
+        _provider.Returns(Detail(match));
+        Subscribe(teamIds: ["1"]);
+        await _notifier.RunAsync(CancellationToken.None);
+
+        _provider.Returns(Detail(match, new MatchEvent(MatchEventType.PenaltyAwarded, "86'", TeamSide.Home, null, "Player C", Id: "commentary:102")));
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await _notifier.RunAsync(CancellationToken.None);
+        _provider.Returns(Detail(match, new MatchEvent(MatchEventType.PenaltyAwarded, "86'", TeamSide.Away, null, "Player C", Id: "55836700")));
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await _notifier.RunAsync(CancellationToken.None);
+
+        Assert.Single(_sender.Sent, s => s.Notification.Title.StartsWith("⚠️"));
+    }
+
+    [Fact]
     public async Task Announces_a_penalty_taken_back_by_var_once()
     {
         var match = Playing(InPlay("1'"));

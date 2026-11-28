@@ -320,14 +320,19 @@ public sealed partial class MatchNotifier(
 
     /// <summary>
     /// What tells an event apart: the provider's id, which survives corrections (another scorer, another minute),
-    /// else what the event is. A penalty given, missed or taken back goes by team and clock instead: all come from the
-    /// commentary, whose ids don't hold (a missed one is entered twice, as the taker's miss and the goalkeeper's
-    /// save; a fresh line comes without its play's id and gets it a little later), and a team is given one
-    /// penalty at a time.
+    /// else what the event is. Penalties go by the clock instead: they come from the commentary, whose ids don't hold
+    /// (a missed one is entered twice, as the taker's miss and the goalkeeper's save; a fresh line comes without its
+    /// play's id and gets it a little later). A miss also goes by the team that took it; a penalty given or taken
+    /// back by the clock alone, as only one is given at a time.
     /// </summary>
-    internal static string EventKey(MatchEvent matchEvent) => matchEvent.Type is MatchEventType.PenaltyMissed or MatchEventType.PenaltyAwarded or MatchEventType.PenaltyCancelled
-        ? $"{matchEvent.Type}:{matchEvent.Side}:{matchEvent.Clock}"
-        : matchEvent.Id ?? $"{matchEvent.Type}:{matchEvent.Side}:{matchEvent.PlayerId ?? matchEvent.Player}:{matchEvent.Clock}";
+    internal static string EventKey(MatchEvent matchEvent) => matchEvent.Type switch
+    {
+        MatchEventType.PenaltyMissed => $"{matchEvent.Type}:{matchEvent.Side}:{matchEvent.Clock}",
+        // One penalty decision at a time for the whole match: should the provider's line name the other team a
+        // moment later, that is the same penalty, not one for each side.
+        MatchEventType.PenaltyAwarded or MatchEventType.PenaltyCancelled => $"{matchEvent.Type}:{matchEvent.Clock}",
+        _ => matchEvent.Id ?? $"{matchEvent.Type}:{matchEvent.Side}:{matchEvent.PlayerId ?? matchEvent.Player}:{matchEvent.Clock}",
+    };
 
     /// <summary>The minute a clock shows, without added time: 57 for "57'", 45 for "45'+2'"; null without a clock.</summary>
     private static int? Minute(string? clock)
