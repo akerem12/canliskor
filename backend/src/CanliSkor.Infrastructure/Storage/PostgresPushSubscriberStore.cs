@@ -33,6 +33,9 @@ internal sealed partial class PostgresPushSubscriberStore(NpgsqlDataSource dataS
     // For a table made before devices sent their id.
     private const string AddDeviceId = "alter table push_subscribers add column if not exists device_id text";
 
+    // For a table made before single matches of a favourite team could be muted.
+    private const string AddMutedMatchIds = "alter table push_subscribers add column if not exists muted_match_ids text[] not null default '{}'";
+
     private readonly SemaphoreSlim _tableLock = new(1, 1);
     private bool _tableExists;
 
@@ -42,7 +45,7 @@ internal sealed partial class PostgresPushSubscriberStore(NpgsqlDataSource dataS
         {
             await EnsureTableAsync(cancellationToken);
             await using var command = dataSource.CreateCommand(
-                "select endpoint, p256dh, auth, language, team_ids, match_ids, kickoff_reminder, lineup_alerts, channel, device_id from push_subscribers");
+                "select endpoint, p256dh, auth, language, team_ids, match_ids, kickoff_reminder, lineup_alerts, channel, device_id, muted_match_ids from push_subscribers");
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
 
             var subscribers = new List<PushSubscriber>();
@@ -64,7 +67,8 @@ internal sealed partial class PostgresPushSubscriberStore(NpgsqlDataSource dataS
                     reader.GetBoolean(6),
                     reader.GetBoolean(7),
                     channel,
-                    reader.IsDBNull(9) ? null : reader.GetString(9)));
+                    reader.IsDBNull(9) ? null : reader.GetString(9),
+                    new HashSet<string>(reader.GetFieldValue<string[]>(10))));
             }
 
             return subscribers;
@@ -82,13 +86,14 @@ internal sealed partial class PostgresPushSubscriberStore(NpgsqlDataSource dataS
         {
             await EnsureTableAsync(cancellationToken);
             await using var command = dataSource.CreateCommand("""
-                insert into push_subscribers (endpoint, p256dh, auth, language, team_ids, match_ids, kickoff_reminder, lineup_alerts, channel, device_id)
-                values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                insert into push_subscribers (endpoint, p256dh, auth, language, team_ids, match_ids, kickoff_reminder, lineup_alerts, channel, device_id, muted_match_ids)
+                values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
                 on conflict (endpoint) do update set
                     p256dh = excluded.p256dh, auth = excluded.auth, language = excluded.language,
                     team_ids = excluded.team_ids, match_ids = excluded.match_ids,
                     kickoff_reminder = excluded.kickoff_reminder, lineup_alerts = excluded.lineup_alerts,
-                    channel = excluded.channel, device_id = excluded.device_id, updated_at = now()
+                    channel = excluded.channel, device_id = excluded.device_id,
+                    muted_match_ids = excluded.muted_match_ids, updated_at = now()
                 """);
             command.Parameters.Add(new() { Value = subscriber.Endpoint });
             command.Parameters.Add(new() { Value = subscriber.P256dh });
@@ -100,6 +105,7 @@ internal sealed partial class PostgresPushSubscriberStore(NpgsqlDataSource dataS
             command.Parameters.Add(new() { Value = subscriber.LineupAlerts });
             command.Parameters.Add(new() { Value = subscriber.Channel.ToString() });
             command.Parameters.Add(new() { Value = (object?)subscriber.DeviceId ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text });
+            command.Parameters.Add(new() { Value = subscriber.Muted.ToArray() });
             await command.ExecuteNonQueryAsync(cancellationToken);
             return true;
         }
@@ -139,7 +145,7 @@ internal sealed partial class PostgresPushSubscriberStore(NpgsqlDataSource dataS
         {
             if (!_tableExists)
             {
-                foreach (var statement in new[] { CreateTable, AddChannel, AddDeviceId })
+                foreach (var statement in new[] { CreateTable, AddChannel, AddDeviceId, AddMutedMatchIds })
                 {
                     await using var command = dataSource.CreateCommand(statement);
                     await command.ExecuteNonQueryAsync(cancellationToken);

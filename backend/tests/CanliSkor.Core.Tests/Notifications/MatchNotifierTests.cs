@@ -171,6 +171,20 @@ public class MatchNotifierTests
     }
 
     [Fact]
+    public async Task A_muted_match_of_a_favourite_team_sends_nothing_while_its_other_matches_do()
+    {
+        var muted = TestData.Match(MatchStatus.Scheduled, Now.AddMinutes(25));
+        var other = TestData.Match(MatchStatus.Scheduled, Now.AddMinutes(20));
+        Playing(muted, other);
+        Subscribe(teamIds: ["1"], lineupAlerts: false, mutedMatchIds: [muted.Id]);
+
+        await _notifier.RunAsync(CancellationToken.None);
+
+        var (_, reminder) = Assert.Single(_sender.Sent);
+        Assert.Equal($"{other.Id}:reminder", reminder.Tag);
+    }
+
+    [Fact]
     public async Task Tries_again_after_a_failure_and_forgets_a_subscription_that_is_gone()
     {
         Playing(TestData.Match(MatchStatus.Scheduled, Now.AddMinutes(25)));
@@ -825,11 +839,12 @@ public class MatchNotifierTests
         string endpoint = "https://fcm.googleapis.com/fcm/send/abc",
         bool kickoffReminder = true,
         bool lineupAlerts = true,
-        string? deviceId = null) =>
+        string? deviceId = null,
+        string[]? mutedMatchIds = null) =>
         // The fake store answers at once, so there is nothing to wait for.
         _subscribers.RegisterAsync(new PushSubscriber(endpoint, "p256dh", "auth", language,
             new HashSet<string>(teamIds ?? []), new HashSet<string>(matchIds ?? []), kickoffReminder, lineupAlerts,
-            DeviceId: deviceId)).GetAwaiter().GetResult();
+            DeviceId: deviceId, MutedMatchIds: mutedMatchIds is null ? null : new HashSet<string>(mutedMatchIds))).GetAwaiter().GetResult();
 
     private static MatchDetail Detail(Match match, bool withLineups)
     {

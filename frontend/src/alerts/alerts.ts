@@ -1,5 +1,6 @@
 // Match alerts: which updates deserve a notification, what it says, and which single matches the visitor picked.
-// Favourite teams always alert: starring a team is asking to hear about it.
+// Favourite teams always alert: starring a team is asking to hear about it. One of their matches can be muted on
+// its own, and the team stays a favourite.
 // Pure and free of the browser's Notification API and storage, so it can be unit-tested; useAlertsController adds both.
 
 import type { Match, MatchUpdatedMessage } from '../api/types'
@@ -24,13 +25,15 @@ export interface WatchedMatch {
 
 /**
  * What the visitor asked for beyond their favourite teams (which always alert; favourite leagues never do, that
- * would be every goal of a league): single matches picked with the bell.
+ * would be every goal of a league): single matches picked with the bell, and matches of a favourite team muted
+ * with it.
  */
 export interface AlertSettings {
   matches: WatchedMatch[]
+  muted: WatchedMatch[]
 }
 
-export const noAlerts: AlertSettings = { matches: [] }
+export const noAlerts: AlertSettings = { matches: [], muted: [] }
 
 export const AlertsStorageKey = 'canliskor.alerts.v1'
 
@@ -54,30 +57,47 @@ export function parseAlertSettings(stored: string | null, now: number): AlertSet
   }
   if (typeof raw !== 'object' || raw === null) return noAlerts
 
-  const { matches } = raw as Record<string, unknown>
-  return {
-    matches: (Array.isArray(matches) ? matches : [])
-      .filter((m): m is WatchedMatch => isString(m?.id) && isString(m?.leagueCode) && isString(m?.kickoff))
-      .map(m => ({ id: m.id, leagueCode: m.leagueCode, kickoff: m.kickoff }))
-      .filter(m => now - Date.parse(m.kickoff) < ForgetAfterMs),
-  }
+  const { matches, muted } = raw as Record<string, unknown>
+  const recent = (list: unknown) => (Array.isArray(list) ? list : [])
+    .filter((m): m is WatchedMatch => isString(m?.id) && isString(m?.leagueCode) && isString(m?.kickoff))
+    .map(m => ({ id: m.id, leagueCode: m.leagueCode, kickoff: m.kickoff }))
+    .filter(m => now - Date.parse(m.kickoff) < ForgetAfterMs)
+  return { matches: recent(matches), muted: recent(muted) }
 }
 
 export const isMatchWatched = (settings: AlertSettings, matchId: string) => settings.matches.some(m => m.id === matchId)
 
-/** Starts watching the match, or stops if it is already watched. */
-export function toggleMatch(settings: AlertSettings, match: Match): AlertSettings {
+export const isMatchMuted = (settings: AlertSettings, matchId: string) => settings.muted.some(m => m.id === matchId)
+
+/** True if one of the teams is a favourite: then the match alerts unless it is muted. */
+export const isFavoriteMatch = (match: Match, favoriteTeamIds: ReadonlySet<string>) =>
+  favoriteTeamIds.has(match.homeTeam.id) || favoriteTeamIds.has(match.awayTeam.id)
+
+const entry = (match: Match): WatchedMatch => ({ id: match.id, leagueCode: match.leagueCode, kickoff: match.kickoff })
+
+/**
+ * The bell. On a favourite team's match it mutes the match, or unmutes it, and the team stays a favourite; on any
+ * other match it starts watching it, or stops.
+ */
+export function toggleMatch(settings: AlertSettings, match: Match, favoriteTeamIds: ReadonlySet<string> = new Set()): AlertSettings {
+  if (isFavoriteMatch(match, favoriteTeamIds)) {
+    return isMatchMuted(settings, match.id)
+      ? { ...settings, muted: settings.muted.filter(m => m.id !== match.id) }
+      : { matches: settings.matches.filter(m => m.id !== match.id), muted: [...settings.muted, entry(match)] }
+  }
+
   return {
-    ...settings,
     matches: isMatchWatched(settings, match.id)
       ? settings.matches.filter(m => m.id !== match.id)
-      : [...settings.matches, { id: match.id, leagueCode: match.leagueCode, kickoff: match.kickoff }],
+      : [...settings.matches, entry(match)],
+    // A mute is about a favourite's match; one left over from a team no longer starred means nothing.
+    muted: settings.muted.filter(m => m.id !== match.id),
   }
 }
 
-/** True if an update of this match should notify: it is watched, or a favourite team plays. */
+/** True if an update of this match should notify: it is watched or a favourite team plays, and it isn't muted. */
 export function wantsAlert(match: Match, settings: AlertSettings, favoriteTeamIds: ReadonlySet<string>): boolean {
-  return isMatchWatched(settings, match.id) || favoriteTeamIds.has(match.homeTeam.id) || favoriteTeamIds.has(match.awayTeam.id)
+  return !isMatchMuted(settings, match.id) && (isMatchWatched(settings, match.id) || isFavoriteMatch(match, favoriteTeamIds))
 }
 
 /** What the server is asked to send this browser; see push.ts. */
@@ -85,6 +105,8 @@ export interface PushWishes {
   language: string
   teamIds: string[]
   matchIds: string[]
+  /** Matches of a favourite team that send nothing. */
+  mutedMatchIds: string[]
   kickoffReminder: boolean
   lineupAlerts: boolean
 }
@@ -99,7 +121,8 @@ export function pushWishes(settings: AlertSettings, favoriteTeamIds: ReadonlySet
   const matchIds = settings.matches.map(m => m.id)
   if (teamIds.length + matchIds.length === 0) return null
 
-  return { language, teamIds, matchIds, kickoffReminder: true, lineupAlerts: true }
+  const mutedMatchIds = settings.muted.map(m => m.id)
+  return { language, teamIds, matchIds, mutedMatchIds, kickoffReminder: true, lineupAlerts: true }
 }
 
 const minuteOf = (clock: string | null) => {

@@ -329,6 +329,8 @@ export const tr: Dictionary = {
     channelName: 'Maç uyarıları',
     stop: 'Bu maçın uyarılarını kapat',
     start: 'Bu maç için bildirim al: hatırlatma, kadrolar, başlama düdüğü, goller, kırmızı kartlar, devre arası ve maç sonu',
+    mute: 'Bu maçın bildirimlerini kapat (takım favorilerde kalır)',
+    unmute: 'Bu maçın bildirimlerini yeniden aç',
     goalRuledOut: 'Gol iptal edildi',
     goalFor: team => `⚽ ${team} gol attı!`,
     goal: '⚽ Gol!',

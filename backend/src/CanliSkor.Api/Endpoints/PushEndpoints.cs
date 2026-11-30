@@ -13,6 +13,7 @@ namespace CanliSkor.Api.Endpoints;
 /// <param name="Language">"tr" or "en"; anything else gets English.</param>
 /// <param name="TeamIds">Favourite teams, if alerts for them are on.</param>
 /// <param name="MatchIds">Matches picked with the bell.</param>
+/// <param name="MutedMatchIds">Matches of a favourite team muted with the bell.</param>
 /// <param name="DeviceId">The browser's or app's own lasting id; one that doesn't look like one is left out.</param>
 public sealed record PushRegistrationRequest(
     string? Endpoint,
@@ -23,7 +24,8 @@ public sealed record PushRegistrationRequest(
     bool KickoffReminder,
     bool LineupAlerts,
     string? Token = null,
-    string? DeviceId = null);
+    string? DeviceId = null,
+    IReadOnlyList<string>? MutedMatchIds = null);
 
 public sealed record PushKeysRequest(string? P256dh, string? Auth);
 
@@ -65,7 +67,8 @@ public static class PushEndpoints
 
             var teamIds = Ids(request.TeamIds);
             var matchIds = Ids(request.MatchIds);
-            if (teamIds is null || matchIds is null)
+            var mutedMatchIds = Ids(request.MutedMatchIds);
+            if (teamIds is null || matchIds is null || mutedMatchIds is null)
             {
                 return Invalid("ids", $"At most {MaxIds} teams and {MaxIds} matches.");
             }
@@ -81,7 +84,8 @@ public static class PushEndpoints
                 request.LineupAlerts,
                 fromApp ? PushChannel.Fcm : PushChannel.Web,
                 // Without a usable id the subscriber still gets everything, known by its address alone.
-                PushSubscriber.IsDeviceId(request.DeviceId) ? request.DeviceId : null);
+                PushSubscriber.IsDeviceId(request.DeviceId) ? request.DeviceId : null,
+                mutedMatchIds);
 
             return await registry.RegisterAsync(subscriber, cancellationToken)
                 ? TypedResults.NoContent()

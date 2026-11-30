@@ -20,6 +20,10 @@ namespace CanliSkor.Core.Notifications;
 /// the device id doesn't: one device is one subscriber, told everything once. Null for one registered before
 /// devices sent it.
 /// </param>
+/// <param name="MutedMatchIds">
+/// Matches of a favourite team the subscriber muted with the bell: nothing about them is sent, while the team stays
+/// a favourite for its other matches. Null is none.
+/// </param>
 public sealed record PushSubscriber(
     string Endpoint,
     string P256dh,
@@ -30,8 +34,14 @@ public sealed record PushSubscriber(
     bool KickoffReminder,
     bool LineupAlerts,
     PushChannel Channel = PushChannel.Web,
-    string? DeviceId = null)
+    string? DeviceId = null,
+    IReadOnlySet<string>? MutedMatchIds = null)
 {
+    private static readonly IReadOnlySet<string> NoMatches = new HashSet<string>();
+
+    /// <summary>The muted matches; empty, never null.</summary>
+    public IReadOnlySet<string> Muted => MutedMatchIds ?? NoMatches;
+
     // Chrome and its relatives, Firefox, Edge, Safari. Nothing else is ever sent a request by us.
     private static readonly string[] PushHosts =
     [
@@ -55,10 +65,13 @@ public sealed record PushSubscriber(
         && KickoffReminder == other.KickoffReminder
         && LineupAlerts == other.LineupAlerts
         && TeamIds.SetEquals(other.TeamIds)
-        && MatchIds.SetEquals(other.MatchIds);
+        && MatchIds.SetEquals(other.MatchIds)
+        && Muted.SetEquals(other.Muted);
 
+    /// <summary>A match picked with the bell, or one of a favourite team; not one muted.</summary>
     public bool Follows(Match match) =>
-        MatchIds.Contains(match.Id) || TeamIds.Contains(match.HomeTeam.Id) || TeamIds.Contains(match.AwayTeam.Id);
+        !Muted.Contains(match.Id)
+        && (MatchIds.Contains(match.Id) || TeamIds.Contains(match.HomeTeam.Id) || TeamIds.Contains(match.AwayTeam.Id));
 
     /// <summary>
     /// True for what a Firebase registration token looks like: a long run of letters, digits and "-_:". It is

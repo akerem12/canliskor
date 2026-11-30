@@ -110,6 +110,24 @@ public class PushEndpointsTests(MatchEndpointsTests.Factory factory) : IClassFix
     }
 
     [Fact]
+    public async Task Muted_matches_are_kept_with_the_subscriber()
+    {
+        const string endpoint = "https://web.push.apple.com/muting";
+
+        await _client.PutAsJsonAsync("/api/push/subscription", new
+        {
+            endpoint,
+            keys = new { p256dh = "BPublicKey", auth = "secret" },
+            teamIds = new[] { "436" },
+            mutedMatchIds = new[] { "401888259" },
+            kickoffReminder = true,
+            lineupAlerts = true,
+        });
+
+        Assert.Equal(["401888259"], Assert.Single(_registry.All(), s => s.Endpoint == endpoint).Muted);
+    }
+
+    [Fact]
     public async Task A_device_id_that_is_no_id_is_left_out()
     {
         const string endpoint = "https://web.push.apple.com/odd-device-id";

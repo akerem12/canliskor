@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Match, MatchUpdatedMessage } from '../api/types'
 import type { Dictionary } from '../i18n/en'
 import type { AlertSettings } from './alerts'
-import { AlertsStorageKey, describeUpdate, isMatchWatched, noAlerts, parseAlertSettings, pushWishes, toggleMatch, wantsAlert } from './alerts'
+import { AlertsStorageKey, describeUpdate, isFavoriteMatch, isMatchMuted, noAlerts, parseAlertSettings, pushWishes, toggleMatch, wantsAlert } from './alerts'
 import { isNativeApp, onAppActiveChange } from '../native/app'
 import { nativePermission, requestNativePermission, startNativeNotifications } from '../native/notifications'
 import { pushSupported, syncPush } from './push'
@@ -17,7 +17,12 @@ export interface AlertsContextValue {
    * is starred, since that switches its alerts on; it must run straight from the click, or Safari won't ask.
    */
   askPermission: () => Promise<void>
-  isWatched: (matchId: string) => boolean
+  /** True if this match will notify: a favourite team plays (and it isn't muted), or it was picked with the bell. */
+  isAlertOn: (match: Match) => boolean
+  /** True if a favourite team plays: the bell then mutes the match instead of picking it. */
+  isFavoriteMatch: (match: Match) => boolean
+  /** True if this favourite team's match was muted with the bell. */
+  isMuted: (match: Match) => boolean
   /** Starts or stops alerts for one match; starting asks for permission first if needed. */
   toggleMatch: (match: Match) => Promise<void>
 }
@@ -131,9 +136,11 @@ export function useAlertsController(favoriteTeamIds: ReadonlySet<string>, onOpen
   }, [ensurePermission])
 
   const toggle = useCallback(async (match: Match) => {
-    const starting = !isMatchWatched(settingsRef.current, match.id)
+    const starting = !wantsAlert(match, settingsRef.current, favoritesRef.current) || permissionRef.current !== 'granted'
     if (starting && !(await ensurePermission())) return
-    update(current => toggleMatch(current, match))
+    // Alerts that were only off for want of permission are on now: nothing to switch.
+    if (starting && wantsAlert(match, settingsRef.current, favoritesRef.current)) return
+    update(current => toggleMatch(current, match, favoritesRef.current))
   }, [ensurePermission, update])
 
   // What the server should push, as text: the effect below only runs when the wishes themselves change.
@@ -175,7 +182,9 @@ export function useAlertsController(favoriteTeamIds: ReadonlySet<string>, onOpen
   const value: AlertsContextValue = {
     permission,
     askPermission,
-    isWatched: matchId => permission === 'granted' && isMatchWatched(settings, matchId),
+    isAlertOn: match => permission === 'granted' && wantsAlert(match, settings, favoriteTeamIds),
+    isFavoriteMatch: match => isFavoriteMatch(match, favoriteTeamIds),
+    isMuted: match => isFavoriteMatch(match, favoriteTeamIds) && isMatchMuted(settings, match.id),
     toggleMatch: toggle,
   }
 

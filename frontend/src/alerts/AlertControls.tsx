@@ -32,16 +32,23 @@ export function TeamAlertsNotice({ teamCount }: { teamCount: number }) {
   )
 }
 
-/** A bell that switches alerts on for one match only: filled while they are on, an outline while off. Shown on the
- * match's page until it is over; what it does is in its tooltip and label. */
+/**
+ * A bell for one match: filled while it notifies, an outline while not. A favourite team's match notifies by itself,
+ * so there the bell starts filled and mutes this one match (the team stays a favourite); on another match it
+ * switches alerts on for that match only. Shown on the match's page until it is over; what it does is in its
+ * tooltip and label.
+ */
 export function MatchAlertButton({ match }: { match: Match }) {
   const { t } = useI18n()
-  const { permission, isWatched, toggleMatch } = useAlerts()
+  const { permission, isAlertOn, isFavoriteMatch, isMuted, toggleMatch } = useAlerts()
   if (match.status === 'Finished' || match.status === 'Cancelled' || match.status === 'Postponed') return null
 
   const blocked = blockedReason(permission, t)
-  const watched = isWatched(match.id)
-  const label = blocked ?? (watched ? t.alerts.stop : t.alerts.start)
+  const watched = isAlertOn(match)
+  const label = blocked
+    ?? (watched ? (isFavoriteMatch(match) ? t.alerts.mute : t.alerts.stop)
+      : isMuted(match) ? t.alerts.unmute
+      : t.alerts.start)
 
   return (
     <button

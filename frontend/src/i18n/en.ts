@@ -332,6 +332,9 @@ export const en = {
     channelName: 'Match alerts',
     stop: 'Stop alerts for this match',
     start: 'Get notifications for this match: reminder, line-ups, kick-off, goals, red cards, half-time and full-time',
+    // The bell on a favourite team's match, which notifies by itself.
+    mute: 'Mute this match (the team stays a favourite)',
+    unmute: 'Turn notifications back on for this match',
     // The notifications themselves.
     goalRuledOut: 'Goal ruled out',
     goalFor: (team: string) => `⚽ Goal for ${team}!`,
