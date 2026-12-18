@@ -693,9 +693,21 @@ body:has(dialog[open]) { overflow: hidden; }
 }
 .quickbar__open:hover { text-decoration: underline; }
 
+.feed__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.feed__head .panel__title { margin: 0; }
+.feed__hint { font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
+.feed__scroll { position: relative; max-height: clamp(360px, 68dvh, 720px); overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; scrollbar-width: thin; }
+.feed__divider { margin: 4px 0; }
 .feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.feed__card { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-alt); transition: border-color 0.2s, transform 0.2s; }
-.feed__card:hover { border-color: var(--accent); transform: translateY(-1px); }
+.feed__card {
+  display: block; width: 100%; padding: 10px 12px; font: inherit; color: inherit; text-align: left;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--surface-alt); transition: border-color 0.2s, transform 0.2s, opacity 0.2s;
+}
+.feed__card--finished { opacity: 0.88; }
+.feed__card--finished:hover { opacity: 1; }
+.feed__card--clickable { cursor: pointer; }
+.feed__card--clickable:hover { border-color: var(--accent); transform: translateY(-1px); }
+.feed__card--clickable:hover .feed__open { text-decoration: underline; }
 .feed__card--live { border-color: var(--live); }
 .feed__meta { display: flex; justify-content: space-between; gap: 8px; font-size: 0.78rem; color: var(--muted); }
 .feed__league { font-weight: 700; color: var(--accent); }
@@ -713,6 +725,7 @@ button.feed__team:hover { color: var(--accent); background: var(--surface); }
   font-weight: 800; font-variant-numeric: tabular-nums; background: var(--surface);
 }
 .feed__live { font-size: 0.7rem; color: var(--live); }
+.feed__status { font-size: 0.68rem; font-weight: 700; color: var(--muted); }
 .feed__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.8rem; color: var(--muted); }
 .feed__venue { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .feed__open { flex: none; padding: 0; font: inherit; font-weight: 600; cursor: pointer; border: none; background: none; color: var(--accent); }
@@ -884,6 +897,7 @@ main.is-loading { opacity: 0.5; transition: opacity 0.15s; }
 .overview { display: grid; gap: 12px; }
 .overview .odds-board { margin-top: 0; }
 .overview__card { min-width: 0; padding: 10px 12px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
+.overview__card .detail__empty { margin: 4px 0 2px; }
 .overview__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; font-size: 0.75rem; color: var(--muted); }
 .overview__head h3 { margin: 0; font-size: inherit; text-transform: uppercase; letter-spacing: 0.06em; }
 
@@ -988,5 +1002,5 @@ main.is-loading { opacity: 0.5; transition: opacity 0.15s; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .odds-cell:hover, .feed__card:hover { transform: none; }
+  .odds-cell:hover, .feed__card--clickable:hover { transform: none; }
 }

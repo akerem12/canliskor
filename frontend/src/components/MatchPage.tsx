@@ -44,24 +44,30 @@ function statusText(status: Match['status'], t: Dictionary): string {
   }
 }
 
-const tabs = ['details', 'lineups', 'stats', 'events', 'standings', 'squads'] as const
+const tabs = ['details', 'lineups', 'stats', 'standings', 'squads'] as const
 type Tab = typeof tabs[number]
+
+// Support older shared links containing &tab=events by mapping them into the combined details tab.
+const urlTabs = [...tabs, 'events'] as const
+function matchTabFromUrl(): Tab | null {
+  const raw = tabFromUrl(urlTabs)
+  return raw === 'events' ? 'details' : raw
+}
 
 const tabLabel = (tab: Tab, t: Dictionary) => ({
   details: t.match.overview,
   lineups: t.match.lineups,
   stats: t.match.statistics,
-  events: t.match.events,
   standings: t.match.standings,
   squads: t.match.squads,
 })[tab]
 
-/** One match on a page of its own: the scoreline, then its details, line-ups, statistics, events, table and squads as tabs. */
+/** One match on a page of its own: the scoreline, then its details & events, line-ups, statistics, table and squads as tabs. */
 export function MatchPage({ leagueCode, matchId, leagueName, pushed, watchMatch, onNavigate, onClose }: Props) {
   const { t } = useI18n()
   const tabIdPrefix = useId()
   const { detail, error, retry } = useMatchDetail(leagueCode, matchId, pushed, watchMatch)
-  const [pickedTab, setPickedTab] = useState<Tab>(() => tabFromUrl(tabs) ?? 'details')
+  const [pickedTab, setPickedTab] = useState<Tab>(() => matchTabFromUrl() ?? 'details')
   // Keep opened tabs mounted so switching back doesn't re-fetch standings, squads or possible line-ups.
   const [opened, setOpened] = useState<ReadonlySet<Tab>>(() => new Set([pickedTab]))
 
@@ -74,7 +80,7 @@ export function MatchPage({ leagueCode, matchId, leagueName, pushed, watchMatch,
   // Honor deep-links (e.g. tapping a line-ups notification while this match is already open).
   useEffect(() => {
     const onPopState = () => {
-      const fromUrl = tabFromUrl(tabs)
+      const fromUrl = matchTabFromUrl()
       if (fromUrl) {
         setPickedTab(fromUrl)
         setOpened(previous => new Set(previous).add(fromUrl))
@@ -126,17 +132,17 @@ export function MatchPage({ leagueCode, matchId, leagueName, pushed, watchMatch,
 
           {opened.has('details') && (
             <div role="tabpanel" id={`${tabIdPrefix}-panel-details`} aria-labelledby={`${tabIdPrefix}-tab-details`} hidden={tab !== 'details'}>
-              <MatchOverview detail={detail} match={match} />
+              <MatchOverview
+                detail={detail}
+                match={match}
+                events={<Events events={detail.events} match={match} />}
+                eventsFirst={match.status !== 'Scheduled' || detail.events.some(e => e.type !== 'PenaltyAwarded' && e.type !== 'PenaltyCancelled')}
+              />
             </div>
           )}
           {opened.has('lineups') && (
             <div role="tabpanel" id={`${tabIdPrefix}-panel-lineups`} aria-labelledby={`${tabIdPrefix}-tab-lineups`} hidden={tab !== 'lineups'}>
               <Lineups lineups={detail.lineups} match={match} />
-            </div>
-          )}
-          {opened.has('events') && (
-            <div role="tabpanel" id={`${tabIdPrefix}-panel-events`} aria-labelledby={`${tabIdPrefix}-tab-events`} hidden={tab !== 'events'}>
-              <Events events={detail.events} match={match} />
             </div>
           )}
           {opened.has('stats') && (
@@ -258,21 +264,22 @@ function Events({ events: all, match }: { events: MatchEvent[]; match: Match }) 
   const { t } = useI18n()
   const events = all.filter(e => e.type !== 'PenaltyAwarded' && e.type !== 'PenaltyCancelled')
 
-  if (events.length === 0) {
-    return (
-      <p className="detail__empty">
-        {match.status === 'Scheduled' ? t.match.eventsLater(formatTime(match.kickoff)) : t.match.noEvents}
-      </p>
-    )
-  }
-
   return (
-    <section aria-label={t.match.eventsLabel}>
-      <ol className="events">
-        {withRunningScore(events).map(({ event, score }, i) => (
-          <EventRow key={`${event.type}-${event.side}-${event.clock}-${event.playerId ?? event.player ?? ''}-${i}`} event={event} score={score} leagueCode={match.leagueCode} />
-        ))}
-      </ol>
+    <section className="overview__card" aria-label={t.match.eventsLabel}>
+      <header className="overview__head">
+        <h3>{t.match.events}</h3>
+      </header>
+      {events.length === 0 ? (
+        <p className="detail__empty">
+          {match.status === 'Scheduled' ? t.match.eventsLater(formatTime(match.kickoff)) : t.match.noEvents}
+        </p>
+      ) : (
+        <ol className="events">
+          {withRunningScore(events).map(({ event, score }, i) => (
+            <EventRow key={`${event.type}-${event.side}-${event.clock}-${event.playerId ?? event.player ?? ''}-${i}`} event={event} score={score} leagueCode={match.leagueCode} />
+          ))}
+        </ol>
+      )}
     </section>
   )
 }

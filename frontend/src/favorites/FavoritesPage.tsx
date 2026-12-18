@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { TeamAlertsNotice } from '../alerts/AlertControls'
-import { getCompetitions, getLeagueFixtures, getTeam } from '../api/http'
+import { getCompetitions, getLeagueSeason, getTeam } from '../api/http'
 import type { LeagueFixtures, Team, TeamProfile } from '../api/types'
 import { isInPlay } from '../api/types'
 import { useFetch } from '../api/useFetch'
@@ -12,7 +12,7 @@ import type { Route } from '../route'
 import { formatMatchDate, formatTime } from '../time'
 import type { Favorites, FavoriteTeam } from './favorites'
 import type { FeedFilter, FeedItem } from './feed'
-import { buildFeed, filterFeed } from './feed'
+import { buildFeed, filterFeed, partitionFeed } from './feed'
 import { useFavorites } from './useFavorites'
 
 /** How many matches show at first, and how many more each "Show more" adds. */
@@ -28,8 +28,8 @@ interface Loaded {
 }
 
 /**
- * Loads the upcoming matches of every favourite. One favourite failing doesn't hide the others: what loaded is
- * shown, and the page says which ones are missing.
+ * Loads the previous, live and upcoming matches of every favourite. One favourite failing doesn't hide the
+ * others: what loaded is shown, and the page says which ones are missing.
  */
 function useFavoriteMatches(favorites: Favorites) {
   const { language } = useI18n()
@@ -42,7 +42,7 @@ function useFavoriteMatches(favorites: Favorites) {
     const { teams, leagues } = favorites
     Promise.allSettled([
       ...teams.map(t => getTeam(t.leagueCode, t.teamId, controller.signal)),
-      ...leagues.map(l => getLeagueFixtures(l.code, controller.signal)),
+      ...leagues.map(l => getLeagueSeason(l.code, controller.signal)),
     ]).then(results => {
       if (controller.signal.aborted) return
       const names = [...teams.map(t => t.name), ...leagues.map(l => l.name)]
@@ -80,20 +80,64 @@ function useFavoriteMatches(favorites: Favorites) {
 }
 
 /**
- * The visitor's favourites: a bar of their teams and leagues for quick access and filtering, and below it the
- * matches those teams and leagues are about to play, soonest first.
+ * The visitor's favourites: a bar of their teams and leagues for quick access and filtering, and below it a
+ * scrollable timeline starting on upcoming/live matches with previous results a scroll up.
  */
 export function FavoritesPage({ onNavigate }: { onNavigate: (route: Route) => void }) {
   const { t } = useI18n()
   const { favorites } = useFavorites()
   const [filter, setFilter] = useState<FeedFilter>(null)
-  const [shownCount, setShownCount] = useState(PageSize)
+  const [previousShown, setPreviousShown] = useState(PageSize)
+  const [upcomingShown, setUpcomingShown] = useState(PageSize)
   const { loading, feed, failed, retry } = useFavoriteMatches(favorites)
   const followed = useFetch('competitions', getCompetitions)
+
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const upcomingAnchorRef = useRef<HTMLLIElement>(null)
+  const prependHeightRef = useRef<number | null>(null)
 
   useEffect(() => {
     document.title = `${t.favourites.title} · CanlıSkor`
   }, [t.favourites.title])
+
+  // A favourite that was just removed can't stay selected.
+  const activeFilter = filter && (filter.kind === 'team'
+    ? favorites.teams.some(t => t.teamId === filter.teamId)
+    : favorites.leagues.some(l => l.code === filter.code)) ? filter : null
+  const activeFilterKey = activeFilter
+    ? (activeFilter.kind === 'team' ? `t:${activeFilter.teamId}` : `l:${activeFilter.code}`)
+    : 'all'
+
+  const matches = useMemo(() => filterFeed(feed, activeFilter), [feed, activeFilter])
+  const { previous, upcoming } = useMemo(() => partitionFeed(matches), [matches])
+  const visiblePrevious = previous.slice(-previousShown)
+  const hiddenPreviousCount = previous.length - visiblePrevious.length
+  const visibleUpcoming = upcoming.slice(0, upcomingShown)
+  const hasPrevious = visiblePrevious.length > 0
+  const hasUpcoming = visibleUpcoming.length > 0
+
+  // Land directly on the upcoming/live section while letting the most recent result peek above the divider.
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    if (loading || !el) return
+    if (hasPrevious && hasUpcoming && upcomingAnchorRef.current) {
+      const top = upcomingAnchorRef.current.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop
+      el.scrollTop = Math.max(0, top - 32)
+    } else if (hasPrevious && !hasUpcoming) {
+      el.scrollTop = el.scrollHeight
+    } else {
+      el.scrollTop = 0
+    }
+  }, [loading, activeFilterKey, hasPrevious, hasUpcoming])
+
+  // Keep the currently visible match pinned when older matches are prepended above it.
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    const prevHeight = prependHeightRef.current
+    if (prevHeight === null || !el) return
+    el.scrollTop += el.scrollHeight - prevHeight
+    prependHeightRef.current = null
+  }, [previousShown])
 
   if (favorites.teams.length === 0 && favorites.leagues.length === 0) {
     return (
@@ -111,18 +155,28 @@ export function FavoritesPage({ onNavigate }: { onNavigate: (route: Route) => vo
     )
   }
 
-  // A favourite that was just removed can't stay selected.
-  const activeFilter = filter && (filter.kind === 'team'
-    ? favorites.teams.some(t => t.teamId === filter.teamId)
-    : favorites.leagues.some(l => l.code === filter.code)) ? filter : null
   const pick = (next: FeedFilter) => {
     setFilter(next)
-    setShownCount(PageSize)
+    setPreviousShown(PageSize)
+    setUpcomingShown(PageSize)
+  }
+  const loadEarlier = () => {
+    prependHeightRef.current = scrollRef.current?.scrollHeight ?? null
+    setPreviousShown(n => n + PageSize)
   }
 
-  const matches = filterFeed(feed, activeFilter)
   const followedCodes = followed.data ? new Set(followed.data.map(c => c.code)) : undefined
   const favoriteLeagueOf = new Map(favorites.teams.map(t => [t.teamId, t.leagueCode]))
+  const renderCard = (item: FeedItem) => (
+    <FeedCard
+      key={item.match.id}
+      item={item}
+      // A team's page needs a league the site follows: the one it was starred in, else the match's own.
+      teamLeague={team => favoriteLeagueOf.get(team.id) ?? (followedCodes?.has(item.match.leagueCode) ? item.match.leagueCode : undefined)}
+      canOpenMatch={followedCodes?.has(item.match.leagueCode) ?? true}
+      onNavigate={onNavigate}
+    />
+  )
 
   return (
     <main id="main-content" className="page" aria-label={t.favourites.title}>
@@ -132,8 +186,11 @@ export function FavoritesPage({ onNavigate }: { onNavigate: (route: Route) => vo
 
       <QuickBar favorites={favorites} filter={activeFilter} onPick={pick} onNavigate={onNavigate} />
 
-      <section className="panel" aria-label={t.favourites.upcoming} aria-busy={loading}>
-        <h3 className="panel__title">{t.favourites.upcoming}</h3>
+      <section className="panel" aria-label={hasPrevious ? t.favourites.matches : t.favourites.upcoming} aria-busy={loading}>
+        <div className="feed__head">
+          <h3 className="panel__title">{hasPrevious ? t.favourites.matches : t.favourites.upcoming}</h3>
+          {hasPrevious && <span className="feed__hint">{t.favourites.scrollUpHint}</span>}
+        </div>
 
         {failed.length > 0 && (
           <p className="notice notice--error" role="alert">
@@ -153,25 +210,25 @@ export function FavoritesPage({ onNavigate }: { onNavigate: (route: Route) => vo
             />
           )
         ) : (
-          <>
-            <ul className="feed">
-              {matches.slice(0, shownCount).map(item => (
-                <FeedCard
-                  key={item.match.id}
-                  item={item}
-                  // A team's page needs a league the site follows: the one it was starred in, else the match's own.
-                  teamLeague={team => favoriteLeagueOf.get(team.id) ?? (followedCodes?.has(item.match.leagueCode) ? item.match.leagueCode : undefined)}
-                  canOpenMatch={followedCodes?.has(item.match.leagueCode) ?? true}
-                  onNavigate={onNavigate}
-                />
-              ))}
-            </ul>
-            {matches.length > shownCount && (
-              <button className="more" onClick={() => setShownCount(shownCount + PageSize)}>
-                {t.favourites.showMore(matches.length - shownCount)}
+          <div ref={scrollRef} className={hasPrevious ? 'feed__scroll' : undefined}>
+            {hiddenPreviousCount > 0 && (
+              <button className="fixtures__earlier" onClick={loadEarlier}>
+                <span aria-hidden>↑</span> {t.team.earlierMatches(hiddenPreviousCount)}
               </button>
             )}
-          </>
+            <ul className="feed">
+              {visiblePrevious.map(renderCard)}
+              {hasPrevious && hasUpcoming && (
+                <li ref={upcomingAnchorRef} className="fixtures__divider feed__divider">{t.team.upcomingDivider}</li>
+              )}
+              {visibleUpcoming.map(renderCard)}
+            </ul>
+            {upcoming.length > upcomingShown && (
+              <button className="more" onClick={() => setUpcomingShown(n => n + PageSize)}>
+                {t.favourites.showMore(upcoming.length - upcomingShown)}
+              </button>
+            )}
+          </div>
         )}
       </section>
     </main>
@@ -243,10 +300,10 @@ function QuickBar({ favorites, filter, onPick, onNavigate }: {
 const asTeam = (favorite: FavoriteTeam): Team =>
   ({ id: favorite.teamId, name: favorite.name, shortName: favorite.name, logoUrl: favorite.logoUrl })
 
-/** One upcoming match: when, which competition, who, where; with links to the match and to both teams. */
+/** One upcoming match: when, which competition, who, where; clicking the card opens the match page. */
 function FeedCard({ item, teamLeague, canOpenMatch, onNavigate }: {
   item: FeedItem
-  /** The league under which a team's page can be opened; undefined if there is none. */
+  /** The league under which a team's page can be opened (used when the match itself isn't in a followed competition). */
   teamLeague: (team: Team) => string | undefined
   canOpenMatch: boolean
   onNavigate: (route: Route) => void
@@ -254,15 +311,25 @@ function FeedCard({ item, teamLeague, canOpenMatch, onNavigate }: {
   const { t } = useI18n()
   const { match, leagueName } = item
   const live = isInPlay(match.status)
+  const finished = match.status === 'Finished'
+  const statusLabel = match.status === 'HalfTime' ? t.status.halfTimeShort
+    : match.status === 'Live' ? (match.clock ?? t.status.live)
+    : match.status === 'Finished' ? t.status.fullTimeShort
+    : match.status === 'Postponed' ? t.status.postponedShort
+    : match.status === 'Cancelled' ? t.status.cancelledShort
+    : null
 
   const side = (team: Team, align: 'home' | 'away') => {
-    const leagueCode = teamLeague(team)
     const content = (
       <>
         <TeamLogo team={team} size={28} />
         <span className="feed__name">{team.name}</span>
       </>
     )
+    if (canOpenMatch) {
+      return <span className={`feed__team feed__team--${align}`}>{content}</span>
+    }
+    const leagueCode = teamLeague(team)
     return leagueCode ? (
       <button className={`feed__team feed__team--${align}`} onClick={() => onNavigate({ view: 'team', leagueCode, teamId: team.id })} title={t.favourites.teamPage(team.name)}>
         {content}
@@ -272,29 +339,51 @@ function FeedCard({ item, teamLeague, canOpenMatch, onNavigate }: {
     )
   }
 
-  return (
-    <li className={live ? 'feed__card feed__card--live' : 'feed__card'}>
-      <div className="feed__meta">
+  const content = (
+    <>
+      <span className="feed__meta">
         <span className="feed__league">{leagueName}</span>
         <span>{formatMatchDate(match.kickoff, t)}</span>
-      </div>
-      <div className="feed__teams">
+      </span>
+      <span className="feed__teams">
         {side(match.homeTeam, 'home')}
         <span className="feed__time">
           {match.score ? `${match.score.home} - ${match.score.away}` : formatTime(match.kickoff)}
-          {live && <span className="feed__live">{match.clock ?? t.status.live}</span>}
+          {statusLabel && <span className={live ? 'feed__live' : 'feed__status'}>{statusLabel}</span>}
         </span>
         {side(match.awayTeam, 'away')}
-      </div>
+      </span>
       {match.status === 'Scheduled' && match.odds && <OddsStrip odds={match.odds} className="feed__odds" />}
-      <div className="feed__foot">
-        <span className="feed__venue">{match.venue ? <><span aria-hidden>📍</span> {match.venue}</> : ''}</span>
-        {canOpenMatch && (
-          <button className="feed__open" onClick={() => onNavigate({ view: 'match', leagueCode: match.leagueCode, matchId: match.id })}>
-            {t.favourites.matchPage}
-          </button>
-        )}
-      </div>
+      {(match.venue || canOpenMatch) && (
+        <span className="feed__foot">
+          <span className="feed__venue">{match.venue ? <><span aria-hidden>📍</span> {match.venue}</> : ''}</span>
+          {canOpenMatch && <span className="feed__open" aria-hidden>{t.favourites.matchPage}</span>}
+        </span>
+      )}
+    </>
+  )
+
+  const cardClasses = [
+    'feed__card',
+    live && 'feed__card--live',
+    finished && 'feed__card--finished',
+    canOpenMatch ? 'feed__card--clickable' : 'feed__card--static',
+  ].filter(Boolean).join(' ')
+
+  return (
+    <li>
+      {canOpenMatch ? (
+        <button
+          className={cardClasses}
+          onClick={() => onNavigate({ view: 'match', leagueCode: match.leagueCode, matchId: match.id })}
+        >
+          {content}
+        </button>
+      ) : (
+        <div className={cardClasses} title={t.team.notFollowed}>
+          {content}
+        </div>
+      )}
     </li>
   )
 }

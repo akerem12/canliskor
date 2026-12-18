@@ -6,13 +6,20 @@ import { formatDate, formatDateWithWeekday, formatTime } from '../time'
 import { TeamLogo } from './common'
 import { OddsBoard } from './Odds'
 
-/** The match at a glance: odds, the two teams' earlier meetings, and when and where it is played. */
-export function MatchOverview({ detail, match }: { detail: MatchDetail; match: Match }) {
+/** The match at a glance: events, odds, the two teams' earlier meetings, and when and where it is played. */
+export function MatchOverview({ detail, match, events, eventsFirst = false }: {
+  detail: MatchDetail
+  match: Match
+  events?: ReactNode
+  eventsFirst?: boolean
+}) {
   return (
     <div className="overview">
+      {eventsFirst && events}
       {match.odds && <OddsBoard odds={match.odds} match={match} />}
       <HeadToHead meetings={detail.previousMeetings ?? []} match={match} />
       <MatchInfoCard info={detail.info ?? null} match={match} />
+      {!eventsFirst && events}
     </div>
   )
 }
