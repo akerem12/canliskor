@@ -2,7 +2,7 @@ import type { Match, Odds } from '../api/types'
 import { useI18n } from '../i18n/useI18n'
 
 /** 1.5 → "1.50": bookmakers always quote two decimals. */
-const formatOdds = (value: number) => value.toFixed(2)
+const formatOdds = (value: number) => (Number.isFinite(value) ? value.toFixed(2) : '–')
 
 const outcomes = [
   { key: 'home', label: '1', side: 'Home' },
@@ -15,10 +15,8 @@ export function OddsStrip({ odds, className }: { odds: Odds; className?: string 
   const { t } = useI18n()
 
   return (
-    <span
-      className={className ? `odds-strip ${className}` : 'odds-strip'}
-      aria-label={t.odds.label(formatOdds(odds.home), formatOdds(odds.draw), formatOdds(odds.away))}
-    >
+    <span className={className ? `odds-strip ${className}` : 'odds-strip'}>
+      <span className="visually-hidden">{t.odds.label(formatOdds(odds.home), formatOdds(odds.draw), formatOdds(odds.away))}</span>
       {outcomes.map(({ key, label, side }) => {
         const favorite = side !== null && side === odds.favorite
         return (

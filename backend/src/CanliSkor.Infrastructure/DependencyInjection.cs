@@ -57,11 +57,11 @@ public static class DependencyInjection
         }
         else
         {
-            services.AddSingleton(NpgsqlDataSource.Create(DatabaseUrl.ToConnectionString(databaseUrl)));
+            services.AddSingleton(_ => NpgsqlDataSource.Create(DatabaseUrl.ToConnectionString(databaseUrl)));
             services.AddSingleton<IPushSubscriberStore, PostgresPushSubscriberStore>();
         }
 
-        services.AddMemoryCache();
+        services.AddMemoryCache(options => options.SizeLimit = InMemoryMatchStore.CacheSizeLimit);
         services.AddSingleton<IMatchStore, InMemoryMatchStore>();
 
         return services;

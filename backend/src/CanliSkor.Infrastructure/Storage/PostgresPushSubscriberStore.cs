@@ -10,7 +10,7 @@ namespace CanliSkor.Infrastructure.Storage;
 /// really changes, so the database is asleep most of the time (the free plan counts the hours it is awake).
 /// </summary>
 internal sealed partial class PostgresPushSubscriberStore(NpgsqlDataSource dataSource, ILogger<PostgresPushSubscriberStore> logger)
-    : IPushSubscriberStore
+    : IPushSubscriberStore, IDisposable
 {
     private const string CreateTable = """
         create table if not exists push_subscribers (
@@ -37,7 +37,7 @@ internal sealed partial class PostgresPushSubscriberStore(NpgsqlDataSource dataS
     private const string AddMutedMatchIds = "alter table push_subscribers add column if not exists muted_match_ids text[] not null default '{}'";
 
     private readonly SemaphoreSlim _tableLock = new(1, 1);
-    private bool _tableExists;
+    private volatile bool _tableExists;
 
     public async Task<IReadOnlyList<PushSubscriber>?> LoadAllAsync(CancellationToken cancellationToken = default)
     {
@@ -163,6 +163,8 @@ internal sealed partial class PostgresPushSubscriberStore(NpgsqlDataSource dataS
     // Everything but our own shutdown: the database asleep or unreachable, a timeout, a dropped connection.
     private static bool IsStorageProblem(Exception exception, CancellationToken cancellationToken) =>
         exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested;
+
+    public void Dispose() => _tableLock.Dispose();
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Action} in the database failed")]
     private partial void LogFailed(Exception exception, string action);

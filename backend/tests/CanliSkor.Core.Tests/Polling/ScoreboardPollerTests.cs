@@ -194,15 +194,16 @@ public class ScoreboardPollerTests
         var match = Match(MatchStatus.Live, Now.AddMinutes(-20), score: new Score(0, 0));
         await _store.SetAsync(new ScoreboardSnapshot(Scoreboard("tur.1", Today, match), Now.AddSeconds(-30)));
         _provider.Returns(Scoreboard("tur.1", Today, match));
-        var quiet = _signal.Next;
+        var waiting = _signal.WaitAsync(TimeSpan.FromHours(1), _time, CancellationToken.None);
 
         await CreatePoller("tur.1").PollAsync(CancellationToken.None);
-        Assert.False(quiet.IsCompleted);
+        Assert.False(waiting.IsCompleted);
 
         _provider.Returns(Scoreboard("tur.1", Today, match with { Status = MatchStatus.HalfTime }));
         _time.Advance(TimeSpan.FromMinutes(1));
         await CreatePoller("tur.1").PollAsync(CancellationToken.None);
-        Assert.True(quiet.IsCompleted);
+        await waiting.WaitAsync(TimeSpan.FromSeconds(1));
+        Assert.True(waiting.IsCompletedSuccessfully);
     }
 
     [Fact]

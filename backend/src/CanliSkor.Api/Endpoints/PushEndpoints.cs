@@ -38,12 +38,20 @@ public static class PushEndpoints
 
     private const int MaxTextLength = 1000;
 
+    private const int MaxFcmTokenLength = 4096;
+
+    private const long MaxSubscriptionBodyBytes = 32 * 1024;
+
     public static IEndpointRouteBuilder MapPushEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/push").WithTags("Notifications");
 
         // The key a browser needs to subscribe. It changes if the server's key does, and the browser then subscribes anew.
-        group.MapGet("/key", (IPushSender sender) => new PushKeyResponse(sender.PublicKey));
+        group.MapGet("/key", (HttpResponse response, IPushSender sender) =>
+        {
+            response.Headers.CacheControl = "no-store";
+            return new PushKeyResponse(sender.PublicKey);
+        });
 
         group.MapPut("/subscription", async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> (
             PushRegistrationRequest request, PushSubscriberRegistry registry, CancellationToken cancellationToken) =>
@@ -60,9 +68,10 @@ public static class PushEndpoints
                 return Invalid("endpoint", "Not a browser push service address.");
             }
 
-            if (!fromApp && (!IsKey(request.Keys?.P256dh) || !IsKey(request.Keys?.Auth)))
+            if (!fromApp && (!PushSubscriber.IsValidPushKey(request.Keys?.P256dh, 65, requiredFirstByte: 0x04)
+                || !PushSubscriber.IsValidPushKey(request.Keys?.Auth, 16)))
             {
-                return Invalid("keys", "The subscription's p256dh and auth keys are required.");
+                return Invalid("keys", "The subscription's p256dh and auth keys must be valid Web Push keys.");
             }
 
             var teamIds = Ids(request.TeamIds);
@@ -70,7 +79,7 @@ public static class PushEndpoints
             var mutedMatchIds = Ids(request.MutedMatchIds);
             if (teamIds is null || matchIds is null || mutedMatchIds is null)
             {
-                return Invalid("ids", $"At most {MaxIds} teams and {MaxIds} matches.");
+                return Invalid("ids", $"At most {MaxIds} numeric team and match ids.");
             }
 
             var subscriber = new PushSubscriber(
@@ -90,26 +99,31 @@ public static class PushEndpoints
             return await registry.RegisterAsync(subscriber, cancellationToken)
                 ? TypedResults.NoContent()
                 : TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
-        });
+        })
+            .RequireRateLimiting(ApiHardening.PushRateLimitPolicy)
+            .WithMaxRequestBodySize(MaxSubscriptionBodyBytes);
 
         // The endpoint (for the app: its token) is the secret that identifies the subscriber, so knowing it is
         // enough to remove it.
         group.MapDelete("/subscription", async (string endpoint, PushSubscriberRegistry registry, CancellationToken cancellationToken) =>
         {
-            await registry.RemoveAsync(endpoint, cancellationToken);
+            if (!string.IsNullOrWhiteSpace(endpoint) && endpoint.Length <= MaxFcmTokenLength)
+            {
+                await registry.RemoveAsync(endpoint, cancellationToken);
+            }
+
             return TypedResults.NoContent();
-        });
+        })
+            .RequireRateLimiting(ApiHardening.PushRateLimitPolicy);
 
         return app;
     }
 
-    private static bool IsKey(string? value) => value is { Length: > 0 and <= MaxTextLength };
-
-    /// <returns>Null if there are too many or one isn't an id.</returns>
+    /// <returns>Null if there are too many or one isn't a numeric id.</returns>
     private static HashSet<string>? Ids(IReadOnlyList<string>? ids)
     {
         ids ??= [];
-        return ids.Count <= MaxIds && ids.All(id => id is { Length: > 0 and <= 40 }) ? [.. ids] : null;
+        return ids.Count <= MaxIds && ids.All(id => id is { Length: > 0 and <= 15 } && id.All(char.IsAsciiDigit)) ? [.. ids] : null;
     }
 
     private static ValidationProblem Invalid(string field, string message) =>

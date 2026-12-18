@@ -59,6 +59,7 @@ internal static class EspnOddsMapper
     internal static decimal? ToDecimal(double? american) => american switch
     {
         null or 0 => null,
+        double value when !double.IsFinite(value) || Math.Abs(value) > 1_000_000 => null,
         // Guards against junk such as "-1": real American odds are never between -100 and +100.
         > -100 and < 100 => null,
         > 0 => Math.Round(1 + (decimal)american.Value / 100, 2),

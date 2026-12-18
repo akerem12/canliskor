@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Buffers.Text;
 using CanliSkor.Core.Domain;
 
 namespace CanliSkor.Core.Notifications;
@@ -91,9 +93,31 @@ public sealed record PushSubscriber(
     public static bool IsPushServiceEndpoint(string? endpoint) =>
         Uri.TryCreate(endpoint, UriKind.Absolute, out var uri)
         && uri.Scheme == Uri.UriSchemeHttps
+        && uri.IsDefaultPort
+        && string.IsNullOrEmpty(uri.UserInfo)
+        && uri.AbsolutePath.Length > 1
         && PushHosts.Any(host => host.StartsWith('.')
-            ? uri.Host.EndsWith(host, StringComparison.OrdinalIgnoreCase)
+            ? uri.Host.Length > host.Length && uri.Host.EndsWith(host, StringComparison.OrdinalIgnoreCase)
             : uri.Host.Equals(host, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>True if <paramref name="value"/> is valid base64url (or standard base64) decoding to the expected Web Push key shape.</summary>
+    public static bool IsValidPushKey(string? value, int expectedBytes, byte? requiredFirstByte = null)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length > 256)
+        {
+            return false;
+        }
+
+        // Browsers send base64url without padding, though some older clients include '=' or standard '+/' characters.
+        var normalized = value.Replace('+', '-').Replace('/', '_').TrimEnd('=');
+        Span<byte> buffer = stackalloc byte[expectedBytes + 4];
+        if (Base64Url.DecodeFromChars(normalized, buffer, out _, out var written) != OperationStatus.Done || written != expectedBytes)
+        {
+            return false;
+        }
+
+        return requiredFirstByte is null || buffer[0] == requiredFirstByte.Value;
+    }
 }
 
 /// <summary>How a subscriber is reached.</summary>

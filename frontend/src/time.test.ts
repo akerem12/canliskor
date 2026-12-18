@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { en } from './i18n/en'
 import { tr } from './i18n/tr'
-import { addDays, formatDayLabel, formatLongDate, formatMatchDate, istanbulToday } from './time'
+import { addDays, formatDate, formatDayLabel, formatLongDate, formatMatchDate, formatTime, istanbulToday } from './time'
 
 describe('addDays', () => {
   it('crosses month and year boundaries', () => {
@@ -43,5 +43,13 @@ describe('formatLongDate and formatMatchDate', () => {
     // 21:30 UTC on the 9th is already the 10th in Istanbul.
     expect(formatMatchDate('2026-10-09T21:30:00Z', en)).toBe('Sat 10 Oct')
     expect(formatMatchDate('2026-10-09T21:30:00Z', tr)).toBe('10 Eki Cmt')
+  })
+
+  it('handles invalid date strings without throwing', () => {
+    expect(formatTime('not-a-date')).toBe('')
+    expect(formatMatchDate('', en)).toBe('')
+    expect(formatDate('invalid', tr)).toBe('')
+    expect(formatLongDate('bad', en)).toBe('bad')
+    expect(addDays('bad', 1)).toBe('bad')
   })
 })

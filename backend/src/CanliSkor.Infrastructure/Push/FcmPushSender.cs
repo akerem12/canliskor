@@ -71,7 +71,7 @@ internal sealed partial class FcmPushSender(HttpClient httpClient, FirebaseAcces
 
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
-                tokens.Forget();
+                tokens.Forget(accessToken);
             }
 
             LogRefused((int)response.StatusCode, problem.Length > 300 ? problem[..300] : problem);
@@ -79,6 +79,12 @@ internal sealed partial class FcmPushSender(HttpClient httpClient, FirebaseAcces
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
+            if (WebPushSender.MayHaveArrived(ex))
+            {
+                LogUnconfirmed(ex);
+                return PushOutcome.Unconfirmed;
+            }
+
             LogSendFailed(ex);
             return PushOutcome.Failed;
         }
@@ -99,4 +105,7 @@ internal sealed partial class FcmPushSender(HttpClient httpClient, FirebaseAcces
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Sending a notification through Firebase failed")]
     private partial void LogSendFailed(Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "No answer from Firebase for a notification; taken as delivered, not sent again")]
+    private partial void LogUnconfirmed(Exception exception);
 }

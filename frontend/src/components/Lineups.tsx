@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { getExpectedLineups } from '../api/http'
 import type { ExpectedLineup, LineupPlayer, Match, MatchLineups, PlayerStats, Team, TeamLineup } from '../api/types'
 import { useFetch } from '../api/useFetch'
@@ -14,16 +14,29 @@ interface Props {
   match: Match
 }
 
+interface SelectedRef {
+  playerId: string
+  side: 'home' | 'away'
+}
+
 interface Selected {
   player: LineupPlayer
   team: Team
   shirt: Shirt
 }
 
+function findPlayer(lineup: TeamLineup, playerId: string): LineupPlayer | undefined {
+  for (const row of lineup.rows) {
+    const found = row.find(p => p.id === playerId)
+    if (found) return found
+  }
+  return lineup.bench.find(p => p.id === playerId)
+}
+
 /** Both starting elevens on a pitch (home at the top), the benches below. Clicking a player shows their match. */
 export function Lineups({ lineups, match }: Props) {
   const { t } = useI18n()
-  const [selected, setSelected] = useState<Selected | null>(null)
+  const [selectedRef, setSelectedRef] = useState<SelectedRef | null>(null)
 
   if (!lineups) {
     // Before the announcement there is at least a guess to show.
@@ -38,6 +51,14 @@ export function Lineups({ lineups, match }: Props) {
     { side: 'away', lineup: lineups.away, team: match.awayTeam, shirt: shirts.away },
   ] as const
 
+  // Derive the active player from current lineups so minutes and stats stay live while the sheet is open.
+  const selected: Selected | null = (() => {
+    if (!selectedRef) return null
+    const entry = sides.find(s => s.side === selectedRef.side)
+    const player = entry && findPlayer(entry.lineup, selectedRef.playerId)
+    return entry && player ? { player, team: entry.team, shirt: entry.shirt } : null
+  })()
+
   return (
     <section aria-label={t.lineups.title}>
       <div className="pitch">
@@ -47,7 +68,7 @@ export function Lineups({ lineups, match }: Props) {
             {pitchRows(lineup, side).map((row, i) => (
               <div key={i} className="pitch__row">
                 {row.map(player => (
-                  <PitchPlayer key={player.id} player={player} shirt={shirt} onSelect={() => setSelected({ player, team, shirt })} />
+                  <PitchPlayer key={player.id} player={player} shirt={shirt} onSelect={() => setSelectedRef({ playerId: player.id, side })} />
                 ))}
               </div>
             ))}
@@ -58,11 +79,11 @@ export function Lineups({ lineups, match }: Props) {
       <h3 className="detail__heading">{t.lineups.substitutes}</h3>
       <div className="benches">
         {sides.map(({ side, lineup, team, shirt }) => (
-          <Bench key={side} lineup={lineup} team={team} shirt={shirt} onSelect={player => setSelected({ player, team, shirt })} />
+          <Bench key={side} lineup={lineup} team={team} shirt={shirt} onSelect={player => setSelectedRef({ playerId: player.id, side })} />
         ))}
       </div>
 
-      {selected && <PlayerSheet {...selected} leagueCode={match.leagueCode} onClose={() => setSelected(null)} />}
+      {selected && <PlayerSheet {...selected} leagueCode={match.leagueCode} onClose={() => setSelectedRef(null)} />}
     </section>
   )
 }
@@ -126,7 +147,7 @@ function PitchPlayer({ player, shirt, onSelect }: { player: LineupPlayer; shirt:
         <PlayerMarks player={player} className="player__marks" />
       </span>
       <span className="player__name">{pitchName(player)}</span>
-      {player.wentOffAt && <span className="player__off">▼ {player.wentOffAt}</span>}
+      {player.wentOffAt && <span className="player__off"><span aria-hidden>▼</span> {player.wentOffAt}</span>}
     </button>
   )
 }
@@ -151,7 +172,7 @@ function Bench({ lineup, team, shirt, onSelect }: {
               {player.shortName}
               <PlayerMarks player={player} />
             </span>
-            {player.cameOnAt && <span className="bench__on">▲ {player.cameOnAt}</span>}
+            {player.cameOnAt && <span className="bench__on"><span aria-hidden>▲</span> {player.cameOnAt}</span>}
           </button>
         </li>
       ))}
@@ -190,7 +211,9 @@ const statKeys: (keyof PlayerStats)[] = [
 /** One player's match: minutes and statistics. A modal dialog: Esc or a click outside closes it. */
 function PlayerSheet({ player, team, shirt, leagueCode, onClose }: Selected & { leagueCode: string; onClose: () => void }) {
   const { t } = useI18n()
+  const titleId = useId()
   const dialogRef = useRef<HTMLDialogElement>(null)
+  const backdropDown = useRef(false)
   const openPlayer = usePlayerProfile()
 
   useEffect(() => {
@@ -206,16 +229,20 @@ function PlayerSheet({ player, team, shirt, leagueCode, onClose }: Selected & { 
     <dialog
       ref={dialogRef}
       className="sheet"
-      aria-label={player.name}
+      aria-labelledby={titleId}
       onClose={onClose}
-      // Clicks on the backdrop target the dialog element itself; clicks on the content target its children.
-      onClick={e => e.target === e.currentTarget && dialogRef.current?.close()}
+      // Only close when both pointer-down and click happen on the backdrop (avoids closing after drag-selecting text).
+      onPointerDown={e => { backdropDown.current = e.target === e.currentTarget }}
+      onClick={e => {
+        if (backdropDown.current && e.target === e.currentTarget) dialogRef.current?.close()
+        backdropDown.current = false
+      }}
     >
       <div className="sheet__body">
         <header className="sheet__top">
           <span className="bench__shirt" style={{ background: shirt.fill, color: shirt.text }}>{player.jersey ?? ''}</span>
           <div className="sheet__who">
-            <strong>{player.name}</strong>
+            <h2 id={titleId}>{player.name}</h2>
             <span>{[team.name, player.position && t.positions[player.position]].filter(Boolean).join(' · ')}</span>
           </div>
           <button className="sheet__close" onClick={() => dialogRef.current?.close()} aria-label={t.common.close}>×</button>

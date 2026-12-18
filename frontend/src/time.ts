@@ -24,19 +24,30 @@ function formatsFor(locale: string) {
   return entry
 }
 
+function parseDate(value: string): Date | null {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
 /** "20:00" in Istanbul, whatever the viewer's own time zone is. The same in every language. */
-export const formatTime = (iso: string) => timeFormat.format(new Date(iso))
+export const formatTime = (iso: string) => {
+  const date = parseDate(iso)
+  return date ? timeFormat.format(date) : ''
+}
 
 /** Today's date in Istanbul as YYYY-MM-DD — the backend's definition of "today". */
 export const istanbulToday = (now = new Date()) => dateFormat.format(now)
 
 /** "Friday 9 October", or "9 Ekim Cuma" in Turkish. */
-export const formatLongDate = (yyyyMmDd: string, t: Dictionary) =>
-  formatsFor(t.locale).long.format(new Date(`${yyyyMmDd}T12:00:00+03:00`))
+export const formatLongDate = (yyyyMmDd: string, t: Dictionary) => {
+  const date = parseDate(`${yyyyMmDd}T12:00:00+03:00`)
+  return date ? formatsFor(t.locale).long.format(date) : yyyyMmDd
+}
 
 /** Calendar arithmetic on YYYY-MM-DD strings (done in UTC, so no time zone or DST can shift the day). */
 export function addDays(yyyyMmDd: string, days: number): string {
-  const date = new Date(`${yyyyMmDd}T00:00:00Z`)
+  const date = parseDate(`${yyyyMmDd}T00:00:00Z`)
+  if (!date) return yyyyMmDd
   date.setUTCDate(date.getUTCDate() + days)
   return date.toISOString().slice(0, 10)
 }
@@ -44,17 +55,31 @@ export function addDays(yyyyMmDd: string, days: number): string {
 /** "Today", "Tomorrow", or e.g. "Sat 10 Oct". */
 export function formatDayLabel(yyyyMmDd: string, offset: number, t: Dictionary): string {
   const relative: Record<number, string> = { [-1]: t.days.yesterday, 0: t.days.today, 1: t.days.tomorrow }
-  return relative[offset] ?? formatsFor(t.locale).short.format(new Date(`${yyyyMmDd}T12:00:00+03:00`))
+  if (relative[offset]) return relative[offset]
+  const date = parseDate(`${yyyyMmDd}T12:00:00+03:00`)
+  return date ? formatsFor(t.locale).short.format(date) : yyyyMmDd
 }
 
 /** "Sat 10 Oct" in Istanbul, for a match's kickoff. */
-export const formatMatchDate = (iso: string, t: Dictionary) => formatsFor(t.locale).short.format(new Date(iso))
+export const formatMatchDate = (iso: string, t: Dictionary) => {
+  const date = parseDate(iso)
+  return date ? formatsFor(t.locale).short.format(date) : ''
+}
 
 /** "21.10.26" (Turkish) or "21/10/26" (English) in Istanbul: a match's day in little room. */
-export const formatNumericDate = (iso: string, t: Dictionary) => formatsFor(t.locale).numeric.format(new Date(iso))
+export const formatNumericDate = (iso: string, t: Dictionary) => {
+  const date = parseDate(iso)
+  return date ? formatsFor(t.locale).numeric.format(date) : ''
+}
 
 /** "31 Jan 2026" in Istanbul: a date that may be years back. */
-export const formatDate = (iso: string, t: Dictionary) => formatsFor(t.locale).date.format(new Date(iso))
+export const formatDate = (iso: string, t: Dictionary) => {
+  const date = parseDate(iso)
+  return date ? formatsFor(t.locale).date.format(date) : ''
+}
 
 /** "Saturday 10 October 2026" in Istanbul. */
-export const formatDateWithWeekday = (iso: string, t: Dictionary) => formatsFor(t.locale).weekdayDate.format(new Date(iso))
+export const formatDateWithWeekday = (iso: string, t: Dictionary) => {
+  const date = parseDate(iso)
+  return date ? formatsFor(t.locale).weekdayDate.format(date) : ''
+}

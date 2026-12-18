@@ -4,10 +4,11 @@ import { useI18n } from '../i18n/useI18n'
 
 /** A team's crest. A missing or broken image gives a plain grey shield of the same size, so rows stay aligned. */
 export function TeamLogo({ team, size }: { team: Team; size: number }) {
-  const [broken, setBroken] = useState(false)
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  const broken = failedUrl !== null && failedUrl === team.logoUrl
 
   return team.logoUrl && !broken
-    ? <img className="logo" src={team.logoUrl} alt="" width={size} height={size} loading="lazy" onError={() => setBroken(true)} />
+    ? <img className="logo" src={team.logoUrl} alt="" width={size} height={size} loading="lazy" onError={() => setFailedUrl(team.logoUrl)} />
     : (
       <svg className="logo logo--none" width={size} height={size} viewBox="0 0 24 24" aria-hidden>
         <path d="M12 2.5 4.5 5v6.2c0 4.6 3 8.4 7.5 10.3 4.5-1.9 7.5-5.7 7.5-10.3V5z" />

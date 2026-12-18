@@ -128,10 +128,22 @@ describe('going back to the data source\'s names', () => {
     expect(sourceLeagueName('xyz.1', 'Some Cup')).toBe('Some Cup')
   })
 
-  it('searches for a country typed in Turkish by its English name', () => {
+  it('searches for a country or club typed in Turkish by its English name', () => {
     expect(searchQueryFor('Almanya', 'tr')).toBe('Germany')
     expect(searchQueryFor('ingiltere', 'tr')).toBe('England')
     expect(searchQueryFor('Beşiktaş', 'tr')).toBe('Beşiktaş')
+    expect(searchQueryFor('Bayern Münih', 'tr')).toBe('Bayern Munich')
+    expect(searchQueryFor('Kızılyıldız', 'tr')).toBe('Red Star Belgrade')
+    expect(searchQueryFor('Marsilya', 'tr')).toBe('Marseille')
     expect(searchQueryFor('Almanya', 'en')).toBe('Almanya')
+  })
+
+  it('memoizes Turkish localization per object reference', () => {
+    const team = { id: '436', name: 'Fenerbahce', shortName: 'Fenerbahce', logoUrl: null }
+    const first = localizeNames(team, 'tr')
+    const second = localizeNames(team, 'tr')
+
+    expect(first).toBe(second)
+    expect(first.name).toBe('Fenerbahçe')
   })
 })

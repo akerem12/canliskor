@@ -69,6 +69,18 @@ public sealed class WebPushSenderTests
         Assert.False(WebPushSender.MayHaveArrived(new ArgumentException("bad p256dh")));
     }
 
+    [Fact]
+    public async Task Corrupt_subscription_keys_are_treated_as_gone_so_they_are_not_retried_forever()
+    {
+        var corrupt = new PushSubscriber(
+            "https://web.push.apple.com/QCorrupt", "not-a-valid-key", "not-auth",
+            "tr", new HashSet<string> { "436" }, new HashSet<string>(), KickoffReminder: true, LineupAlerts: true);
+
+        var outcome = await Sender(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Created))).SendAsync(corrupt, Goal);
+
+        Assert.Equal(PushOutcome.Gone, outcome);
+    }
+
     private static WebPushSender Sender(Func<HttpRequestMessage, Task<HttpResponseMessage>> pushService)
     {
         var keys = VapidKeys.FromSecret("test-secret");

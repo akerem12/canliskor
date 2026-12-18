@@ -30,26 +30,29 @@ public sealed partial class OnDemandScoreboardLoader(
             return cached;
         }
 
-        using (await gate.AcquireAsync(cancellationToken))
+        using (await gate.AcquireKeyAsync($"scoreboard:{leagueCode}:{date:yyyyMMdd}", cancellationToken))
         {
-            // Another request may have loaded it while we waited.
+            // Another request for this scoreboard may have loaded it while we waited.
             cached = await store.GetAsync(leagueCode, date, cancellationToken);
             if (cached is not null && IsFresh(cached, today))
             {
                 return cached;
             }
 
-            try
+            using (await gate.AcquireAsync(cancellationToken))
             {
-                var scoreboard = await provider.GetScoreboardAsync(leagueCode, date, cancellationToken);
-                var snapshot = new ScoreboardSnapshot(scoreboard, timeProvider.GetUtcNow());
-                await store.SetAsync(snapshot, cancellationToken);
-                return snapshot;
-            }
-            catch (FootballDataProviderException ex)
-            {
-                LogLoadFailed(ex, leagueCode, date);
-                return cached;
+                try
+                {
+                    var scoreboard = await provider.GetScoreboardAsync(leagueCode, date, cancellationToken);
+                    var snapshot = new ScoreboardSnapshot(scoreboard, timeProvider.GetUtcNow());
+                    await store.SetAsync(snapshot, cancellationToken);
+                    return snapshot;
+                }
+                catch (FootballDataProviderException ex)
+                {
+                    LogLoadFailed(ex, leagueCode, date);
+                    return cached;
+                }
             }
         }
     }
@@ -79,16 +82,85 @@ public sealed partial class OnDemandScoreboardLoader(
 /// day's leagues side by side (one after another took 3-4 seconds), few enough not to burst requests at an
 /// unofficial API. Singleton; the services that use it are scoped.
 /// </summary>
-public sealed class OnDemandFetchGate
+public sealed class OnDemandFetchGate : IDisposable
 {
     public const int MaxConcurrentFetches = 6;
 
     private readonly SemaphoreSlim _semaphore = new(MaxConcurrentFetches, MaxConcurrentFetches);
+    private readonly Lock _keysLock = new();
+    private readonly Dictionary<string, KeyedGate> _keys = new(StringComparer.Ordinal);
 
     public async Task<IDisposable> AcquireAsync(CancellationToken cancellationToken)
     {
         await _semaphore.WaitAsync(cancellationToken);
         return new Releaser(_semaphore);
+    }
+
+    /// <summary>
+    /// Serializes concurrent cache misses for the same resource key so a burst of identical requests triggers one
+    /// provider call instead of <see cref="MaxConcurrentFetches"/> duplicate ones, while distinct keys still run
+    /// concurrently up to the app-wide limit.
+    /// </summary>
+    public async Task<IDisposable> AcquireKeyAsync(string key, CancellationToken cancellationToken)
+    {
+        KeyedGate keyed;
+        lock (_keysLock)
+        {
+            if (!_keys.TryGetValue(key, out keyed!))
+            {
+                keyed = new KeyedGate();
+                _keys[key] = keyed;
+            }
+
+            keyed.Users++;
+        }
+
+        try
+        {
+            await keyed.Semaphore.WaitAsync(cancellationToken);
+            return new KeyedReleaser(this, key, keyed);
+        }
+        catch
+        {
+            ReleaseKey(key, keyed, releaseSemaphore: false);
+            throw;
+        }
+    }
+
+    private void ReleaseKey(string key, KeyedGate keyed, bool releaseSemaphore)
+    {
+        if (releaseSemaphore)
+        {
+            keyed.Semaphore.Release();
+        }
+
+        var dispose = false;
+        lock (_keysLock)
+        {
+            if (--keyed.Users == 0)
+            {
+                _keys.Remove(key);
+                dispose = true;
+            }
+        }
+
+        if (dispose)
+        {
+            keyed.Semaphore.Dispose();
+        }
+    }
+
+    public void Dispose() => _semaphore.Dispose();
+
+    private sealed class KeyedGate
+    {
+        public SemaphoreSlim Semaphore { get; } = new(1, 1);
+        public int Users;
+    }
+
+    private sealed class KeyedReleaser(OnDemandFetchGate owner, string key, KeyedGate keyed) : IDisposable
+    {
+        public void Dispose() => owner.ReleaseKey(key, keyed, releaseSemaphore: true);
     }
 
     private sealed class Releaser(SemaphoreSlim semaphore) : IDisposable

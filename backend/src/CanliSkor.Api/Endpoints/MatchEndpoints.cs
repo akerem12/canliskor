@@ -24,12 +24,25 @@ public static class MatchEndpoints
                 });
             }
 
-            var snapshots = await queries.GetDayAsync(day, ct);
-            return TypedResults.Ok(new MatchDayResponse(day, snapshots.Select(s => s.ToResponse()).ToList()));
+            try
+            {
+                var snapshots = await queries.GetDayAsync(day, ct);
+                return TypedResults.Ok(new MatchDayResponse(day, snapshots.Select(s => s.ToResponse()).ToList()));
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["date"] = [$"Only dates within {MatchQueryService.MaxDaysAway} days of today are available."],
+                });
+            }
         });
 
-        group.MapGet("/live", async (MatchQueryService queries, CancellationToken ct) =>
-            (await queries.GetLiveAsync(ct)).Select(s => s.ToResponse()).ToList());
+        group.MapGet("/live", async (HttpResponse response, MatchQueryService queries, CancellationToken ct) =>
+        {
+            response.Headers.CacheControl = "no-store";
+            return (await queries.GetLiveAsync(ct)).Select(s => s.ToResponse()).ToList();
+        });
 
         return app;
     }

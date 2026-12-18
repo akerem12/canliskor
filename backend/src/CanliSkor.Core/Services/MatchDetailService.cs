@@ -66,31 +66,34 @@ public sealed partial class MatchDetailService(
             return cached;
         }
 
-        using (await gate.AcquireAsync(cancellationToken))
+        using (await gate.AcquireKeyAsync($"detail:{leagueCode}:{matchId}", cancellationToken))
         {
-            // Another request may have loaded it while we waited (typical for a live match with many viewers).
+            // Another request for this match may have loaded it while we waited (typical for a live match with many viewers).
             cached = await store.GetDetailAsync(leagueCode, matchId, cancellationToken);
             if (cached is not null && await IsFreshAsync(cached, refresh, cancellationToken))
             {
                 return cached;
             }
 
-            try
+            using (await gate.AcquireAsync(cancellationToken))
             {
-                var detail = await provider.GetMatchDetailAsync(leagueCode, matchId, cancellationToken);
-                if (detail is null)
+                try
                 {
-                    return null;
-                }
+                    var detail = await provider.GetMatchDetailAsync(leagueCode, matchId, cancellationToken);
+                    if (detail is null)
+                    {
+                        return null;
+                    }
 
-                var snapshot = new MatchDetailSnapshot(AssistAttribution.Apply(PlayingTime.Apply(detail)), timeProvider.GetUtcNow());
-                await store.SetDetailAsync(snapshot, cancellationToken);
-                return snapshot;
-            }
-            catch (FootballDataProviderException ex) when (cached is not null)
-            {
-                LogLoadFailed(ex, leagueCode, matchId);
-                return cached;
+                    var snapshot = new MatchDetailSnapshot(AssistAttribution.Apply(PlayingTime.Apply(detail)), timeProvider.GetUtcNow());
+                    await store.SetDetailAsync(snapshot, cancellationToken);
+                    return snapshot;
+                }
+                catch (FootballDataProviderException ex) when (cached is not null)
+                {
+                    LogLoadFailed(ex, leagueCode, matchId);
+                    return cached;
+                }
             }
         }
     }

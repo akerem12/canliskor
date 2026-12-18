@@ -121,7 +121,7 @@ public sealed partial class ScoreboardPoller(
         {
             await publisher.PublishAsync(changes, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             LogPublishFailed(ex, changes.Count);
         }

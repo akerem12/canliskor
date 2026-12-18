@@ -6,6 +6,7 @@ using CanliSkor.Core.Abstractions;
 using CanliSkor.Core.Domain;
 using CanliSkor.Core.Time;
 using CanliSkor.Infrastructure.Espn.Dtos;
+using Polly;
 
 namespace CanliSkor.Infrastructure.Espn;
 
@@ -220,13 +221,19 @@ internal sealed class EspnFootballDataProvider(HttpClient httpClient) : IFootbal
             httpResponse.EnsureSuccessStatusCode();
             response = await httpResponse.Content.ReadFromJsonAsync<T>(JsonOptions, cancellationToken);
         }
-        catch (Exception ex) when ((ex is HttpRequestException or JsonException or TaskCanceledException) && !cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (IsProviderFailure(ex, cancellationToken))
         {
             throw new FootballDataProviderException($"Failed to fetch ESPN {what}.", ex);
         }
 
         return response ?? throw new FootballDataProviderException($"ESPN returned an empty {what}.");
     }
+
+    // Polly resilience rejections (timeout, circuit breaker, rate limit), HTTP/JSON errors, non-JSON error pages,
+    // and HttpClient timeouts (TaskCanceledException while our own token wasn't cancelled).
+    private static bool IsProviderFailure(Exception ex, CancellationToken cancellationToken) =>
+        !cancellationToken.IsCancellationRequested
+        && ex is HttpRequestException or JsonException or TaskCanceledException or ExecutionRejectedException or NotSupportedException;
 
     /// <summary>
     /// ESPN lets caches serve the scoreboard and match summaries up to 7 seconds old, which on top of our own
@@ -246,8 +253,9 @@ internal sealed class EspnFootballDataProvider(HttpClient httpClient) : IFootbal
         {
             response = await httpClient.GetFromJsonAsync<EspnScoreboardResponse>(url, JsonOptions, cancellationToken);
         }
-        // A TaskCanceledException without our token being cancelled means the HTTP timeout fired.
-        catch (Exception ex) when ((ex is HttpRequestException or JsonException or TaskCanceledException) && !cancellationToken.IsCancellationRequested)
+        // A TaskCanceledException without our token being cancelled means the HTTP timeout fired; Polly timeouts
+        // and open circuits throw ExecutionRejectedException.
+        catch (Exception ex) when (IsProviderFailure(ex, cancellationToken))
         {
             throw new FootballDataProviderException($"Failed to fetch ESPN scoreboard for '{leagueCode}' on ESPN date {espnDate:yyyy-MM-dd}.", ex);
         }

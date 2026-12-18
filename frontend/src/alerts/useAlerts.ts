@@ -82,6 +82,15 @@ export function useAlertsController(favoriteTeamIds: ReadonlySet<string>, onOpen
   const [settings, setSettings] = useState(readStored)
   const [permission, setPermission] = useState<AlertPermission>(knownPermission)
 
+  // Stay in sync across tabs so an idle tab never overwrites changes made in another tab.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === AlertsStorageKey) setSettings(parseAlertSettings(e.newValue, Date.now()))
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
+
   // handleUpdate is called from the long-lived connection, so it reads the current values through refs.
   const settingsRef = useRef(settings)
   const favoritesRef = useRef(favoriteTeamIds)
@@ -171,22 +180,26 @@ export function useAlertsController(favoriteTeamIds: ReadonlySet<string>, onOpen
     const alert = describeUpdate(previous, message, dictionaryRef.current)
     if (!alert) return
 
-    const notification = new Notification(alert.title, { body: alert.body, tag: alert.tag, icon: '/favicon.svg' })
-    notification.onclick = () => {
-      window.focus()
-      openRef.current(message.match)
-      notification.close()
+    try {
+      const notification = new Notification(alert.title, { body: alert.body, tag: alert.tag, icon: '/favicon.svg' })
+      notification.onclick = () => {
+        window.focus()
+        openRef.current(message.match)
+        notification.close()
+      }
+    } catch {
+      // Android Chrome and locked-down contexts forbid `new Notification()` directly; ignore gracefully.
     }
   }, [])
 
-  const value: AlertsContextValue = {
+  const value = useMemo<AlertsContextValue>(() => ({
     permission,
     askPermission,
     isAlertOn: match => permission === 'granted' && wantsAlert(match, settings, favoriteTeamIds),
     isFavoriteMatch: match => isFavoriteMatch(match, favoriteTeamIds),
     isMuted: match => isFavoriteMatch(match, favoriteTeamIds) && isMatchMuted(settings, match.id),
     toggleMatch: toggle,
-  }
+  }), [permission, askPermission, settings, favoriteTeamIds, toggle])
 
   return { value, handleUpdate }
 }

@@ -18,7 +18,7 @@ internal sealed partial class FirebaseAccessTokens(
     IHttpClientFactory httpClientFactory,
     IOptions<FirebaseOptions> options,
     TimeProvider timeProvider,
-    ILogger<FirebaseAccessTokens> logger)
+    ILogger<FirebaseAccessTokens> logger) : IDisposable
 {
     public const string HttpClientName = "firebase-token";
 
@@ -73,8 +73,24 @@ internal sealed partial class FirebaseAccessTokens(
         }
     }
 
-    /// <summary>Firebase said the token is no good: the next call asks for a new one.</summary>
-    public void Forget() => _token = null;
+    /// <summary>Firebase said this token is no good: the next call asks for a new one (without wiping a fresher token).</summary>
+    public void Forget(string failedToken)
+    {
+        _lock.Wait();
+        try
+        {
+            if (string.Equals(_token, failedToken, StringComparison.Ordinal))
+            {
+                _token = null;
+            }
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
+    public void Dispose() => _lock.Dispose();
 
     /// <summary>A JWT: who we are, what we want to do and until when, signed with the account's key (RS256).</summary>
     internal static string SignedNote(ServiceAccount account, DateTimeOffset now)

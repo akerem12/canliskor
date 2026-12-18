@@ -20,22 +20,19 @@ internal sealed partial class MatchNotificationWorker(
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            // Taken before the round: a change the poller reports during it starts the next one at once.
-            var changed = signal.Next;
             try
             {
                 // New scope per round, like the poller: the notifier's HTTP clients are short-lived by design.
                 await using var scope = scopeFactory.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<MatchNotifier>().RunAsync(stoppingToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 // A bug in one round must not end notifications for good.
                 LogRoundCrashed(ex);
             }
 
-            await Task.WhenAny(Task.Delay(Interval, timeProvider, stoppingToken), changed.WaitAsync(stoppingToken));
-            stoppingToken.ThrowIfCancellationRequested();
+            await signal.WaitAsync(Interval, timeProvider, stoppingToken);
         }
     }
 

@@ -54,8 +54,12 @@ export function deviceId(): string {
   return made
 }
 
-const unsubscribe = (endpoint: string) =>
-  fetch(apiUrl(`/api/push/subscription?endpoint=${encodeURIComponent(endpoint)}`), { method: 'DELETE' })
+async function unsubscribe(endpoint: string) {
+  const response = await fetch(apiUrl(`/api/push/subscription?endpoint=${encodeURIComponent(endpoint)}`), { method: 'DELETE' })
+  if (!response.ok && response.status !== 404) {
+    throw new Error(`DELETE /api/push/subscription failed with ${response.status}`)
+  }
+}
 
 async function register(subscriber: object, wishes: PushWishes) {
   const response = await fetch(apiUrl('/api/push/subscription'), {
@@ -68,11 +72,11 @@ async function register(subscriber: object, wishes: PushWishes) {
 
 /** The Android app: the phone is known to the server by its Firebase token. Permission is granted by now. */
 async function syncApp(wishes: PushWishes | null) {
-  const known = window.localStorage.getItem(TokenStorageKey)
+  const known = readStored(TokenStorageKey)
   if (!wishes) {
     if (known) {
       await unsubscribe(known)
-      window.localStorage.removeItem(TokenStorageKey)
+      writeStored(TokenStorageKey, null)
     }
     return
   }
@@ -81,7 +85,7 @@ async function syncApp(wishes: PushWishes | null) {
   // Firebase gave the phone a new token: the old one would only collect notifications nobody sees.
   if (known && known !== token) await unsubscribe(known).catch(() => {})
   await register({ token }, wishes)
-  window.localStorage.setItem(TokenStorageKey, token)
+  writeStored(TokenStorageKey, token)
 }
 
 /** "SGVsbG8_" ↔ bytes: keys travel as base64url. */

@@ -226,6 +226,23 @@ public class EspnFootballDataProviderTests
         Assert.Null(await provider.GetTeamProfileAsync("tur.1", "999999"));
     }
 
+    [Fact]
+    public async Task Wraps_polly_rejections_and_html_error_pages_as_provider_exceptions()
+    {
+        var timedOut = CreateProvider(new StubHandler(_ => throw new Polly.Timeout.TimeoutRejectedException("attempt timed out")));
+        await Assert.ThrowsAsync<FootballDataProviderException>(() => timedOut.GetStandingsAsync("tur.1"));
+        await Assert.ThrowsAsync<FootballDataProviderException>(() => timedOut.GetScoreboardAsync("tur.1", new DateOnly(2026, 10, 9)));
+
+        var openCircuit = CreateProvider(new StubHandler(_ => throw new Polly.CircuitBreaker.BrokenCircuitException("circuit open")));
+        await Assert.ThrowsAsync<FootballDataProviderException>(() => openCircuit.GetStandingsAsync("tur.1"));
+
+        var htmlPage = CreateProvider(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("<html><body>Maintenance</body></html>", System.Text.Encoding.UTF8, "text/html"),
+        }));
+        await Assert.ThrowsAsync<FootballDataProviderException>(() => htmlPage.GetStandingsAsync("tur.1"));
+    }
+
     private static EspnFootballDataProvider CreateProvider(HttpMessageHandler handler) =>
         new(new HttpClient(handler) { BaseAddress = BaseAddress });
 

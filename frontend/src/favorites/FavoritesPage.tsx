@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { TeamAlertsNotice } from '../alerts/AlertControls'
 import { getCompetitions, getLeagueFixtures, getTeam } from '../api/http'
 import type { LeagueFixtures, Team, TeamProfile } from '../api/types'
@@ -6,6 +6,7 @@ import { isInPlay } from '../api/types'
 import { useFetch } from '../api/useFetch'
 import { OddsStrip } from '../components/Odds'
 import { EmptyState, Skeleton, TeamLogo } from '../components/common'
+import { localizeNames } from '../i18n/names'
 import { useI18n } from '../i18n/useI18n'
 import type { Route } from '../route'
 import { formatMatchDate, formatTime } from '../time'
@@ -31,18 +32,19 @@ interface Loaded {
  * shown, and the page says which ones are missing.
  */
 function useFavoriteMatches(favorites: Favorites) {
+  const { language } = useI18n()
   const key = JSON.stringify([favorites.teams.map(t => `${t.leagueCode}/${t.teamId}`), favorites.leagues.map(l => l.code)])
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
-    let cancelled = false
+    const controller = new AbortController()
     const { teams, leagues } = favorites
     Promise.allSettled([
-      ...teams.map(t => getTeam(t.leagueCode, t.teamId)),
-      ...leagues.map(l => getLeagueFixtures(l.code)),
+      ...teams.map(t => getTeam(t.leagueCode, t.teamId, controller.signal)),
+      ...leagues.map(l => getLeagueFixtures(l.code, controller.signal)),
     ]).then(results => {
-      if (cancelled) return
+      if (controller.signal.aborted) return
       const names = [...teams.map(t => t.name), ...leagues.map(l => l.name)]
       const fulfilled = <T,>(slice: PromiseSettledResult<unknown>[]) =>
         slice.filter(r => r.status === 'fulfilled').map(r => (r as PromiseFulfilledResult<T>).value)
@@ -55,16 +57,20 @@ function useFavoriteMatches(favorites: Favorites) {
       })
     })
     return () => {
-      cancelled = true
+      controller.abort()
     }
     // `key` stands for the favourites: the same ids mean the same requests.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, attempt])
 
   const current = loaded?.key === key ? loaded : null
+  const feed = useMemo(
+    () => (current ? localizeNames(buildFeed(current.teams, current.leagues), language) : []),
+    [current, language],
+  )
   return {
     loading: current === null,
-    feed: current ? buildFeed(current.teams, current.leagues) : [],
+    feed,
     failed: current?.failed ?? [],
     retry: () => {
       setLoaded(null)
@@ -85,9 +91,13 @@ export function FavoritesPage({ onNavigate }: { onNavigate: (route: Route) => vo
   const { loading, feed, failed, retry } = useFavoriteMatches(favorites)
   const followed = useFetch('competitions', getCompetitions)
 
+  useEffect(() => {
+    document.title = `${t.favourites.title} · CanlıSkor`
+  }, [t.favourites.title])
+
   if (favorites.teams.length === 0 && favorites.leagues.length === 0) {
     return (
-      <main className="page" aria-label={t.favourites.title}>
+      <main id="main-content" className="page" aria-label={t.favourites.title}>
         <h2 className="page__title">{t.favourites.title}</h2>
         <div className="panel">
           <EmptyState
@@ -115,7 +125,7 @@ export function FavoritesPage({ onNavigate }: { onNavigate: (route: Route) => vo
   const favoriteLeagueOf = new Map(favorites.teams.map(t => [t.teamId, t.leagueCode]))
 
   return (
-    <main className="page" aria-label={t.favourites.title}>
+    <main id="main-content" className="page" aria-label={t.favourites.title}>
       <h2 className="page__title">{t.favourites.title}</h2>
 
       <TeamAlertsNotice teamCount={favorites.teams.length} />
@@ -278,7 +288,7 @@ function FeedCard({ item, teamLeague, canOpenMatch, onNavigate }: {
       </div>
       {match.status === 'Scheduled' && match.odds && <OddsStrip odds={match.odds} className="feed__odds" />}
       <div className="feed__foot">
-        <span className="feed__venue">{match.venue ? `📍 ${match.venue}` : ''}</span>
+        <span className="feed__venue">{match.venue ? <><span aria-hidden>📍</span> {match.venue}</> : ''}</span>
         {canOpenMatch && (
           <button className="feed__open" onClick={() => onNavigate({ view: 'match', leagueCode: match.leagueCode, matchId: match.id })}>
             {t.favourites.matchPage}

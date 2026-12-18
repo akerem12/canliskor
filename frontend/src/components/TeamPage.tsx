@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useEffect, useId, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { getCompetitions, getMatchDetail, getStandings, getTeam } from '../api/http'
 import type { Match, TeamProfile } from '../api/types'
@@ -18,6 +18,7 @@ import { EmptyState, Skeleton, TeamLogo } from './common'
 import { OddsStrip } from './Odds'
 import { TeamSquad } from './Squads'
 import { StandingsTable } from './StandingsTable'
+import { TabBar } from './TabBar'
 
 interface Props {
   leagueCode: string
@@ -58,10 +59,17 @@ function middleText(match: Match, t: Dictionary): string {
  */
 export function TeamPage({ leagueCode, teamId, leagueName, onNavigate, onBack }: Props) {
   const { t } = useI18n()
-  const team = useFetch(`team/${leagueCode}/${teamId}`, () => getTeam(leagueCode, teamId))
-  const standings = useFetch(`standings/${leagueCode}`, () => getStandings(leagueCode))
+  const tabIdPrefix = useId()
+  const team = useFetch(`team/${leagueCode}/${teamId}`, signal => getTeam(leagueCode, teamId, signal))
   const followed = useFetch('competitions', getCompetitions)
-  const league = standings.data?.leagueName ?? leagueName ?? leagueCode
+  const league = team.data?.competitions.find(c => c.code === leagueCode)?.name
+    ?? followed.data?.find(c => c.code === leagueCode)?.name
+    ?? leagueName
+    ?? leagueCode
+
+  useEffect(() => {
+    if (team.data?.team.name) document.title = `${team.data.team.name} · CanlıSkor`
+  }, [team.data?.team.name])
 
   const [tab, setTab] = useState<Tab>(() => tabFromUrl(tabs) ?? 'fixtures')
   // A tab is built when it is first opened and kept from then on, so coming back to it loads nothing again.
@@ -72,15 +80,20 @@ export function TeamPage({ leagueCode, teamId, leagueName, onNavigate, onBack }:
     writeTabToUrl(picked)
   }
   const panel = (name: Tab, content: ReactNode) =>
-    opened.has(name) && <div key={name} hidden={tab !== name}>{content}</div>
+    opened.has(name) && (
+      <div key={name} role="tabpanel" id={`${tabIdPrefix}-panel-${name}`} aria-labelledby={`${tabIdPrefix}-tab-${name}`} hidden={tab !== name}>
+        {content}
+      </div>
+    )
 
   const competitions: Competitions = {
     names: new Map(team.data?.competitions.map(c => [c.code, c.name])),
     followed: followed.data ? new Set(followed.data.map(c => c.code)) : undefined,
   }
+  const tabOptions = tabs.map(known => ({ id: known, label: t.team.tabs[known] }))
 
   return (
-    <main className="page" aria-label={team.data?.team.name ?? t.team.team}>
+    <main id="main-content" className="page" aria-label={team.data?.team.name ?? t.team.team}>
       <header className="page__top">
         <button className="page__back" onClick={onBack}>{t.common.back}</button>
         <button className="page__crumb" onClick={() => onNavigate({ view: 'league', leagueCode })}>{league}</button>
@@ -95,30 +108,17 @@ export function TeamPage({ leagueCode, teamId, leagueName, onNavigate, onBack }:
         <>
           <Hero profile={team.data} league={league} competitions={competitions} onNavigate={onNavigate} />
 
-          <nav className="tabs team__tabs" aria-label={t.team.sections}>
-            {tabs.map(known => (
-              <button
-                key={known}
-                className={known === tab ? 'tab tab--active' : 'tab'}
-                aria-current={known === tab ? 'page' : undefined}
-                onClick={() => pickTab(known)}
-              >
-                {t.team.tabs[known]}
-              </button>
-            ))}
-          </nav>
+          <TabBar
+            className="tabs team__tabs"
+            ariaLabel={t.team.sections}
+            options={tabOptions}
+            active={tab}
+            onChange={pickTab}
+            idPrefix={tabIdPrefix}
+          />
 
           {panel('fixtures', <Fixtures profile={team.data} competitions={competitions} onNavigate={onNavigate} />)}
-          {panel('standings', (
-            <section className="panel" aria-label={t.leagues.standings}>
-              <h3 className="panel__title">{t.team.standingsOf(league)}</h3>
-              {standings.loading && <Skeleton rows={8} />}
-              {standings.error && <EmptyState icon="📊" title={t.leagues.tableUnavailable} onRetry={standings.retry} />}
-              {standings.data && (standings.data.groups.length === 0
-                ? <EmptyState icon="📊" title={t.leagues.noTable} hint={t.leagues.noTableHintTeam} />
-                : <StandingsTable standings={standings.data} teamId={teamId} onNavigate={onNavigate} />)}
-            </section>
-          ))}
+          {panel('standings', <TeamStandings leagueCode={leagueCode} league={league} teamId={teamId} onNavigate={onNavigate} />)}
           {panel('squad', (
             <section className="panel" aria-label={t.team.squad}>
               <h3 className="panel__title">{t.team.squad}</h3>
@@ -128,6 +128,29 @@ export function TeamPage({ leagueCode, teamId, leagueName, onNavigate, onBack }:
         </>
       )}
     </main>
+  )
+}
+
+/** Loaded lazily only when the visitor opens the Standings tab. */
+function TeamStandings({ leagueCode, league, teamId, onNavigate }: {
+  leagueCode: string
+  league: string
+  teamId: string
+  onNavigate: (route: Route) => void
+}) {
+  const { t } = useI18n()
+  const standings = useFetch(`standings/${leagueCode}`, signal => getStandings(leagueCode, signal))
+  const name = standings.data?.leagueName ?? league
+
+  return (
+    <section className="panel" aria-label={t.leagues.standings}>
+      <h3 className="panel__title">{t.team.standingsOf(name)}</h3>
+      {standings.loading && <Skeleton rows={8} />}
+      {standings.error && <EmptyState icon="📊" title={t.leagues.tableUnavailable} onRetry={standings.retry} />}
+      {standings.data && (standings.data.groups.length === 0
+        ? <EmptyState icon="📊" title={t.leagues.noTable} hint={t.leagues.noTableHintTeam} />
+        : <StandingsTable standings={standings.data} teamId={teamId} onNavigate={onNavigate} />)}
+    </section>
   )
 }
 
@@ -182,7 +205,8 @@ function Hero({ profile, league, competitions, onNavigate }: {
 
       <div className="hero__meta">
         {profile.stadium && (
-          <span title={[profile.stadium, profile.stadiumCity].filter(Boolean).join(', ')} aria-label={t.team.stadium}>
+          <span title={[profile.stadium, profile.stadiumCity].filter(Boolean).join(', ')}>
+            <span className="visually-hidden">{t.team.stadium}: </span>
             <span aria-hidden>🏟️</span> {profile.stadium}
           </span>
         )}
@@ -219,8 +243,8 @@ function Hero({ profile, league, competitions, onNavigate }: {
 
 /** A country's flag as a small round icon; nothing at all if the image doesn't load. */
 function Flag({ url, className }: { url: string; className: string }) {
-  const [broken, setBroken] = useState(false)
-  return broken ? null : <img className={className} src={url} alt="" loading="lazy" onError={() => setBroken(true)} />
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  return failedUrl === url ? null : <img className={className} src={url} alt="" loading="lazy" onError={() => setFailedUrl(url)} />
 }
 
 /**
@@ -269,7 +293,7 @@ function MatchCard({ label, match, competitions, onNavigate }: {
       <span className="match-card__body">
         <span className={live ? 'match-card__when match-card__when--live' : 'match-card__when'}>
           {!live && <span>{formatNumericDate(match.kickoff, t)}</span>}
-          <span>{live ? `● ${when}` : when}</span>
+          <span>{live ? <><span aria-hidden>●</span> {when}</> : when}</span>
         </span>
         <span className="match-card__teams">
           {team('home')}
@@ -352,7 +376,7 @@ function Fixtures({ profile, competitions, onNavigate }: {
           )}
           {from > 0 && (
             <button className="fixtures__earlier" onClick={() => setEarlierShown(count => count + EarlierPerTap)}>
-              ↑ {t.team.earlierMatches(from)}
+              <span aria-hidden>↑</span> {t.team.earlierMatches(from)}
             </button>
           )}
           <ul className="fixtures">
@@ -399,7 +423,7 @@ function FixtureRow({ match, teamId, competitions, onNavigate }: {
     <>
       <span className="fixture__when">
         {isInPlay(match.status)
-          ? <span className="fixture__date fixture__date--live">● {match.status === 'HalfTime' ? t.status.halfTimeShort : match.clock}</span>
+          ? <span className="fixture__date fixture__date--live"><span aria-hidden>●</span> {match.status === 'HalfTime' ? t.status.halfTimeShort : match.clock}</span>
           : <span className="fixture__date">{formatMatchDate(match.kickoff, t)}</span>}
         <span className="fixture__league"><CompetitionLabel match={match} competitions={competitions} /></span>
       </span>
@@ -420,7 +444,7 @@ function FixtureRow({ match, teamId, competitions, onNavigate }: {
           {t.team.resultLetter[result]}
         </span>
       ) : <span className="fixture__spacer" aria-hidden />}
-      {match.venue && !result && <span className="fixture__venue">📍 {match.venue}</span>}
+      {match.venue && !result && <span className="fixture__venue"><span aria-hidden>📍</span> {match.venue}</span>}
     </>
   )
   const className = isInPlay(match.status) ? 'fixture fixture--live' : 'fixture'

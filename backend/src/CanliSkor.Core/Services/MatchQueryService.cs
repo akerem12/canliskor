@@ -53,13 +53,31 @@ public sealed class MatchQueryService(
     public async Task<IReadOnlyList<ScoreboardSnapshot>> GetLiveAsync(CancellationToken cancellationToken = default)
     {
         var today = IstanbulTime.Today(timeProvider);
-        var snapshots = (await GetSnapshotsAsync(today.AddDays(-1), cancellationToken))
-            .Concat(await GetSnapshotsAsync(today, cancellationToken));
+        var yesterday = today.AddDays(-1);
+        var result = new List<ScoreboardSnapshot>();
 
-        return snapshots
-            .Select(s => s with { Scoreboard = s.Scoreboard with { Matches = s.Scoreboard.Matches.Where(m => m.Status.IsInPlay()).ToList() } })
-            .Where(s => s.Scoreboard.Matches.Count > 0)
-            .ToList();
+        foreach (var leagueCode in footballOptions.CurrentValue.Leagues)
+        {
+            var prev = await store.GetAsync(leagueCode, yesterday, cancellationToken);
+            var curr = await store.GetAsync(leagueCode, today, cancellationToken);
+
+            var matches = (prev?.Scoreboard.Matches ?? [])
+                .Concat(curr?.Scoreboard.Matches ?? [])
+                .Where(m => m.Status.IsInPlay())
+                .DistinctBy(m => m.Id)
+                .OrderBy(m => m.KickoffUtc)
+                .ToList();
+
+            if (matches.Count == 0)
+            {
+                continue;
+            }
+
+            var latest = curr is not null && (prev is null || curr.FetchedAtUtc >= prev.FetchedAtUtc) ? curr : prev!;
+            result.Add(latest with { Scoreboard = latest.Scoreboard with { Matches = matches } });
+        }
+
+        return result;
     }
 
     private async Task<List<ScoreboardSnapshot>> GetSnapshotsAsync(DateOnly date, CancellationToken cancellationToken)

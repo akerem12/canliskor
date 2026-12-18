@@ -118,6 +118,16 @@ public sealed class LiveMatchLog
     /// <summary>Since when the score has had more goals for a side than its events name, per side.</summary>
     public Dictionary<TeamSide, DateTimeOffset> UnnamedGoalSince { get; } = [];
 
+    private readonly Dictionary<TeamSide, int> _unnamedGoalSequence = [];
+
+    /// <summary>Monotonically increasing key number per side so a goal after a VAR reversal never reuses an old key.</summary>
+    public int NextUnnamedGoalNumber(TeamSide side)
+    {
+        var next = _unnamedGoalSequence.GetValueOrDefault(side) + 1;
+        _unnamedGoalSequence[side] = next;
+        return next;
+    }
+
     /// <summary>When the event was first seen; now, if this is the first time.</summary>
     public DateTimeOffset FirstSeen(string eventKey, DateTimeOffset now)
     {

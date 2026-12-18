@@ -11,7 +11,11 @@
     <script>
       // Keep in step with src/theme/theme.ts.
       try {
-        if (localStorage.getItem('canliskor.theme.v1') === 'light') document.documentElement.dataset.theme = 'light'
+        if (localStorage.getItem('canliskor.theme.v1') === 'light') {
+          document.documentElement.dataset.theme = 'light'
+          var meta = document.querySelector('meta[name="theme-color"]')
+          if (meta) meta.setAttribute('content', '#f1f5f9')
+        }
       } catch (e) {}
     </script>
     <title>CanlıSkor — Live Football Scores</title>

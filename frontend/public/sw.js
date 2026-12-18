@@ -28,7 +28,14 @@ self.addEventListener('push', event => {
 
 self.addEventListener('notificationclick', event => {
   event.notification.close()
-  const url = new URL(event.notification.data?.url || '/', self.location.origin).href
+  // Only navigate to same-origin paths: ignore any external or malformed URL in a push payload.
+  let url = self.location.origin + '/'
+  try {
+    const parsed = new URL(event.notification.data?.url || '/', self.location.origin)
+    if (parsed.origin === self.location.origin) url = parsed.href
+  } catch {
+    // Malformed URL falls back to the home page.
+  }
 
   event.waitUntil(
     (async () => {
@@ -36,7 +43,9 @@ self.addEventListener('notificationclick', event => {
       const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       for (const tab of tabs) {
         try {
-          await tab.navigate(url)
+          if (tab.url !== url && typeof tab.navigate === 'function') {
+            await tab.navigate(url)
+          }
           await tab.focus()
           return
         } catch {

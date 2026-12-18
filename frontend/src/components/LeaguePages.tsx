@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getCompetitions, getLeagueSeason, getStandings } from '../api/http'
 import type { LeagueFixtures } from '../api/types'
 import { isInPlay } from '../api/types'
@@ -13,6 +13,7 @@ import { tabFromUrl, writeTabToUrl } from '../urlTab'
 import { EmptyState, Skeleton } from './common'
 import { MatchRow } from './MatchRow'
 import { StandingsTable } from './StandingsTable'
+import { TabBar } from './TabBar'
 import { TeamSearchBox } from './TeamSearchBox'
 
 /** Every followed competition; each leads to its table, and from there to its teams. */
@@ -20,8 +21,12 @@ export function LeaguesPage({ onNavigate }: { onNavigate: (route: Route) => void
   const { t } = useI18n()
   const competitions = useFetch('competitions', getCompetitions)
 
+  useEffect(() => {
+    document.title = `${t.leagues.title} · CanlıSkor`
+  }, [t.leagues.title])
+
   return (
-    <main className="page" aria-label={t.leagues.title}>
+    <main id="main-content" className="page" aria-label={t.leagues.title}>
       <h2 className="page__title">{t.leagues.title}</h2>
       <TeamSearchBox onNavigate={onNavigate} />
       <p className="page__intro">{t.leagues.intro}</p>
@@ -58,8 +63,13 @@ type Tab = typeof tabs[number]
 /** One competition: its table (every team, whether or not it plays today), and its season's matches. */
 export function LeaguePage({ leagueCode, leagueName, onNavigate, onBack }: LeagueProps) {
   const { t } = useI18n()
-  const standings = useFetch(`standings/${leagueCode}`, () => getStandings(leagueCode))
+  const tabIdPrefix = useId()
+  const standings = useFetch(`standings/${leagueCode}`, signal => getStandings(leagueCode, signal))
   const name = standings.data?.leagueName ?? leagueName ?? leagueCode
+
+  useEffect(() => {
+    document.title = `${name} · CanlıSkor`
+  }, [name])
 
   const [tab, setTab] = useState<Tab>(() => tabFromUrl(tabs) ?? 'standings')
   // A tab is built when it is first opened and kept from then on, so coming back to it loads nothing again.
@@ -70,8 +80,10 @@ export function LeaguePage({ leagueCode, leagueName, onNavigate, onBack }: Leagu
     writeTabToUrl(picked)
   }
 
+  const tabOptions = tabs.map(known => ({ id: known, label: t.leagues.tabs[known] }))
+
   return (
-    <main className="page" aria-label={name}>
+    <main id="main-content" className="page" aria-label={name}>
       <header className="page__top">
         <button className="page__back" onClick={onBack}>{t.common.back}</button>
         <button className="page__crumb" onClick={() => onNavigate({ view: 'leagues' })}>{t.leagues.all}</button>
@@ -81,21 +93,23 @@ export function LeaguePage({ leagueCode, leagueName, onNavigate, onBack }: Leagu
         <FavoriteButton league={{ code: leagueCode, name }} size="large" />
       </h2>
 
-      <nav className="tabs team__tabs" aria-label={t.leagues.sections}>
-        {tabs.map(known => (
-          <button
-            key={known}
-            className={known === tab ? 'tab tab--active' : 'tab'}
-            aria-current={known === tab ? 'page' : undefined}
-            onClick={() => pickTab(known)}
-          >
-            {t.leagues.tabs[known]}
-          </button>
-        ))}
-      </nav>
+      <TabBar
+        className="tabs team__tabs"
+        ariaLabel={t.leagues.sections}
+        options={tabOptions}
+        active={tab}
+        onChange={pickTab}
+        idPrefix={tabIdPrefix}
+      />
 
       {opened.has('standings') && (
-        <section className="panel" aria-label={t.leagues.standings} hidden={tab !== 'standings'}>
+        <section
+          className="panel"
+          role="tabpanel"
+          id={`${tabIdPrefix}-panel-standings`}
+          aria-labelledby={`${tabIdPrefix}-tab-standings`}
+          hidden={tab !== 'standings'}
+        >
           {standings.loading && <Skeleton rows={12} />}
           {standings.error && <EmptyState icon="📊" title={t.leagues.tableUnavailable} hint={t.leagues.sourceBusy} onRetry={standings.retry} />}
           {standings.data && (standings.data.groups.length === 0
@@ -104,7 +118,12 @@ export function LeaguePage({ leagueCode, leagueName, onNavigate, onBack }: Leagu
         </section>
       )}
       {opened.has('fixtures') && (
-        <div hidden={tab !== 'fixtures'}>
+        <div
+          role="tabpanel"
+          id={`${tabIdPrefix}-panel-fixtures`}
+          aria-labelledby={`${tabIdPrefix}-tab-fixtures`}
+          hidden={tab !== 'fixtures'}
+        >
           <SeasonMatches leagueCode={leagueCode} active={tab === 'fixtures'} onNavigate={onNavigate} />
         </div>
       )}
@@ -122,9 +141,14 @@ const LiveRefreshMs = 30_000
  */
 function SeasonMatches({ leagueCode, active, onNavigate }: { leagueCode: string; active: boolean; onNavigate: (route: Route) => void }) {
   const { t, language } = useI18n()
-  const season = useFetch(`season/${leagueCode}`, () => getLeagueSeason(leagueCode))
-  const [refreshed, setRefreshed] = useState<LeagueFixtures | null>(null)
-  const data = refreshed ?? season.data
+  const season = useFetch(`season/${leagueCode}`, signal => getLeagueSeason(leagueCode, signal))
+  // Store raw API data keyed by leagueCode so language switches always re-localize cleanly.
+  const [refreshed, setRefreshed] = useState<{ leagueCode: string; data: LeagueFixtures } | null>(null)
+  const localizedRefresh = useMemo(
+    () => (refreshed?.leagueCode === leagueCode ? localizeNames(refreshed.data, language) : null),
+    [refreshed, leagueCode, language],
+  )
+  const data = localizedRefresh ?? season.data
   const days = useMemo(() => matchDays(data?.matches ?? []), [data])
   const opening = openingDay(days)
   const today = istanbulToday()
@@ -132,11 +156,23 @@ function SeasonMatches({ leagueCode, active, onNavigate }: { leagueCode: string;
 
   useEffect(() => {
     if (!active || !anyInPlay) return
+    let inFlight = false
+    let controller: AbortController | null = null
     const timer = setInterval(() => {
-      getLeagueSeason(leagueCode).then(fresh => setRefreshed(localizeNames(fresh, language)), () => {})
+      if (inFlight) return
+      inFlight = true
+      controller = new AbortController()
+      getLeagueSeason(leagueCode, controller.signal)
+        .then(fresh => {
+          if (!controller?.signal.aborted) setRefreshed({ leagueCode, data: fresh })
+        }, () => {})
+        .finally(() => { inFlight = false })
     }, LiveRefreshMs)
-    return () => clearInterval(timer)
-  }, [active, anyInPlay, leagueCode, language])
+    return () => {
+      clearInterval(timer)
+      controller?.abort()
+    }
+  }, [active, anyInPlay, leagueCode])
 
   // Once each time the tab is shown: a refresh while it is open must not move the list under the reader.
   const placed = useRef(false)

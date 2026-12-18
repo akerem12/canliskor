@@ -1,17 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { isInPlay } from './api/types'
-import { Skeleton, EmptyState } from './components/common'
-import { LogoMark } from './components/common'
+import { EmptyState, LogoMark, Skeleton } from './components/common'
 import { ConnectionBadge } from './components/ConnectionBadge'
 import { DateNav, MaxDaysAway } from './components/DateNav'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { HeaderTools } from './components/HeaderTools'
-import { LeaguePage, LeaguesPage } from './components/LeaguePages'
 import { LeagueSection } from './components/LeagueSection'
-import { MatchPage } from './components/MatchPage'
 import { MatchRow } from './components/MatchRow'
-import { TeamPage } from './components/TeamPage'
+import { TabBar } from './components/TabBar'
 import { AlertsContext, useAlertsController } from './alerts/useAlerts'
-import { FavoritesPage } from './favorites/FavoritesPage'
 import { pinFavorites } from './favorites/pinned'
 import { useFavorites } from './favorites/useFavorites'
 import { useI18n } from './i18n/useI18n'
@@ -21,6 +18,13 @@ import type { Route } from './route'
 import { routeFromSearch, routeToSearch, sameRoute } from './route'
 import { useSlowStart } from './live/slowStart'
 import { addDays, formatLongDate, istanbulToday } from './time'
+
+// Non-home views are split into separate chunks so the initial match list loads fast.
+const MatchPage = lazy(() => import('./components/MatchPage').then(m => ({ default: m.MatchPage })))
+const TeamPage = lazy(() => import('./components/TeamPage').then(m => ({ default: m.TeamPage })))
+const LeaguePage = lazy(() => import('./components/LeaguePages').then(m => ({ default: m.LeaguePage })))
+const LeaguesPage = lazy(() => import('./components/LeaguePages').then(m => ({ default: m.LeaguesPage })))
+const FavoritesPage = lazy(() => import('./favorites/FavoritesPage').then(m => ({ default: m.FavoritesPage })))
 
 type Filter = 'all' | 'live'
 
@@ -78,6 +82,11 @@ function useRoute() {
 
 export default function App() {
   const [dayOffset, setDayOffsetState] = useState(offsetFromUrl)
+  useEffect(() => {
+    const onPopState = () => setDayOffsetState(offsetFromUrl())
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
   const setDayOffset = (offset: number) => {
     setDayOffsetState(offset)
     writeOffsetToUrl(offset)
@@ -85,6 +94,12 @@ export default function App() {
   const [filter, setFilter] = useState<Filter>('all')
   const { route, navigate, back } = useRoute()
   const { t, language } = useI18n()
+
+  useEffect(() => {
+    if (route.view === 'matches') {
+      document.title = t.common.siteTitle
+    }
+  }, [route.view, t.common.siteTitle])
 
   const { favorites } = useFavorites()
   const favoriteCount = favorites.teams.length + favorites.leagues.length
@@ -95,10 +110,12 @@ export default function App() {
   const { leagues, loaded, status, date, recentGoals, error, watchMatch, retry } = useLiveScores(dayOffset, alerts.handleUpdate)
 
   const leagueOf = (code: string) => leagues.find(l => l.code === code)
+  const routeKey = JSON.stringify(route)
 
   return (
     <AlertsContext.Provider value={alerts.value}>
     <div className="app">
+      <a className="skip-link" href="#main-content">{t.common.skipToContent}</a>
       <div className="appbar">
       <header className="topbar">
         <div className="topbar__title">
@@ -119,27 +136,32 @@ export default function App() {
       <nav className="mainnav" aria-label={t.nav.sections}>
         <button
           className={route.view === 'matches' || route.view === 'match' ? 'mainnav__item mainnav__item--active' : 'mainnav__item'}
+          aria-current={route.view === 'matches' || route.view === 'match' ? 'page' : undefined}
           onClick={() => navigate({ view: 'matches' })}
         >
           {t.nav.matches}
         </button>
         <button
           className={route.view === 'leagues' || route.view === 'league' || route.view === 'team' ? 'mainnav__item mainnav__item--active' : 'mainnav__item'}
+          aria-current={route.view === 'leagues' || route.view === 'league' || route.view === 'team' ? 'page' : undefined}
           onClick={() => navigate({ view: 'leagues' })}
         >
           {t.nav.leagues}
         </button>
         <button
           className={route.view === 'favorites' ? 'mainnav__item mainnav__item--active' : 'mainnav__item'}
+          aria-current={route.view === 'favorites' ? 'page' : undefined}
           onClick={() => navigate({ view: 'favorites' })}
         >
-          ★ {t.nav.favourites}{favoriteCount > 0 && <span className="mainnav__count">{favoriteCount}</span>}
+          <span aria-hidden>★</span> {t.nav.favourites}{favoriteCount > 0 && <span className="mainnav__count">{favoriteCount}</span>}
         </button>
       </nav>
       </div>
 
-      {/* Keyed by page, so each one fades in and starts with its own state. */}
-      <div className="page-enter" key={JSON.stringify(route)}>
+      {/* Keyed by page, so each one fades in, isolates errors and starts with its own state. */}
+      <div className="page-enter" key={routeKey}>
+        <ErrorBoundary key={routeKey} t={t} onReset={() => navigate({ view: 'matches' })}>
+        <Suspense fallback={<main id="main-content" className="page"><Skeleton rows={6} height={24} /></main>}>
         {route.view === 'match' && (
           <MatchPage
             leagueCode={route.leagueCode}
@@ -181,6 +203,8 @@ export default function App() {
             onNavigate={navigate}
           />
         )}
+        </Suspense>
+        </ErrorBoundary>
       </div>
 
       <footer className="footer">
@@ -215,19 +239,30 @@ function MatchList({ dayOffset, onDayChange, filter, onFilterChange, leagues, lo
   const isToday = dayOffset === 0
   const effectiveFilter: Filter = isToday ? filter : 'all'
 
-  const liveLeagues = leagues
-    .map(l => ({ ...l, matches: l.matches.filter(m => isInPlay(m.status)) }))
-    .filter(l => l.matches.length > 0)
-  const liveCount = liveLeagues.reduce((n, l) => n + l.matches.length, 0)
+  const liveLeagues = useMemo(
+    () => leagues
+      .map(l => ({ ...l, matches: l.matches.filter(m => isInPlay(m.status)) }))
+      .filter(l => l.matches.length > 0),
+    [leagues],
+  )
+  const liveCount = useMemo(() => liveLeagues.reduce((n, l) => n + l.matches.length, 0), [liveLeagues])
   // Favourite teams' matches on top, favourite leagues first.
   const { favorites } = useFavorites()
   const { showOdds, toggle: toggleOdds } = useShowOdds()
-  const pinned = pinFavorites(effectiveFilter === 'live' ? liveLeagues : leagues, favorites)
+  const pinned = useMemo(
+    () => pinFavorites(effectiveFilter === 'live' ? liveLeagues : leagues, favorites),
+    [effectiveFilter, liveLeagues, leagues, favorites],
+  )
   const shown = pinned.leagues
 
   const emptyTitle = effectiveFilter === 'live'
     ? t.matchList.noneLive
     : isToday ? t.matchList.noneToday : t.matchList.noneThatDay
+
+  const filterOptions = useMemo(() => [
+    { id: 'all' as const, label: t.matchList.all },
+    { id: 'live' as const, label: <>{t.matchList.live} <span className="tab__count">{liveCount}</span></> },
+  ], [t.matchList.all, t.matchList.live, liveCount])
 
   return (
     <>
@@ -235,14 +270,12 @@ function MatchList({ dayOffset, onDayChange, filter, onFilterChange, leagues, lo
 
       <div className="listbar">
         {isToday && (
-          <nav className="tabs" aria-label={t.matchList.filter}>
-            <button className={filter === 'all' ? 'tab tab--active' : 'tab'} onClick={() => onFilterChange('all')}>
-              {t.matchList.all}
-            </button>
-            <button className={filter === 'live' ? 'tab tab--active' : 'tab'} onClick={() => onFilterChange('live')}>
-              {t.matchList.live} <span className="tab__count">{liveCount}</span>
-            </button>
-          </nav>
+          <TabBar
+            ariaLabel={t.matchList.filter}
+            options={filterOptions}
+            active={filter}
+            onChange={onFilterChange}
+          />
         )}
         <button className="odds-toggle" role="switch" aria-checked={showOdds} title={t.odds.toggleTitle} onClick={toggleOdds}>
           {t.odds.toggle}
@@ -251,15 +284,15 @@ function MatchList({ dayOffset, onDayChange, filter, onFilterChange, leagues, lo
       </div>
 
       {/* While another day loads, the previous one stays visible but dimmed. */}
-      <main className={loaded ? undefined : 'is-loading'} aria-busy={!loaded}>
+      <main id="main-content" className={loaded ? undefined : 'is-loading'} aria-busy={!loaded}>
         {slowStart === 'waking' && <p className="notice notice--waking" role="status">{t.matchList.waking}</p>}
         {slowStart === 'timedOut' && (
-          <p className="notice notice--error">
+          <p className="notice notice--error" role="alert">
             {t.matchList.noAnswer}{' '}
             <button className="notice__retry" onClick={() => { waitAgain(); onRetry() }}>{t.common.tryAgain}</button>
           </p>
         )}
-        {slowStart === 'no' && error && offline && <p className="notice notice--error">{t.matchList.cantReach(error)}</p>}
+        {slowStart === 'no' && error && offline && <p className="notice notice--error" role="alert">{t.matchList.cantReach(error)}</p>}
         {!loaded && leagues.length === 0 ? (
           <MatchListSkeleton />
         ) : shown.length === 0 ? (
@@ -275,7 +308,7 @@ function MatchList({ dayOffset, onDayChange, filter, onFilterChange, leagues, lo
             {pinned.teamMatches.length > 0 && (
               <section className="league league--pinned" aria-label={t.matchList.yourTeams}>
                 <header className="league__header">
-                  <h2>★ {t.matchList.yourTeams}</h2>
+                  <h2><span aria-hidden>★</span> {t.matchList.yourTeams}</h2>
                 </header>
                 <ul className="league__matches">
                   {pinned.teamMatches.map(match => (
@@ -284,7 +317,7 @@ function MatchList({ dayOffset, onDayChange, filter, onFilterChange, leagues, lo
                       match={match}
                       justScored={recentGoals.has(match.id)}
                       showOdds={showOdds}
-                      onOpen={() => onNavigate({ view: 'match', leagueCode: match.leagueCode, matchId: match.id })}
+                      onNavigate={onNavigate}
                     />
                   ))}
                 </ul>

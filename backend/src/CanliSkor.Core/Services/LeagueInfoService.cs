@@ -182,31 +182,34 @@ public sealed partial class LeagueInfoService(
             return cached;
         }
 
-        using (await gate.AcquireAsync(cancellationToken))
+        using (await gate.AcquireKeyAsync($"cached:{key}", cancellationToken))
         {
-            // Another request may have loaded it while we waited.
+            // Another request for this resource may have loaded it while we waited.
             cached = await store.GetCachedAsync<T>(key, cancellationToken);
             if (cached is not null && IsFresh(cached))
             {
                 return cached;
             }
 
-            try
+            using (await gate.AcquireAsync(cancellationToken))
             {
-                var value = await load(cancellationToken);
-                if (value is null)
+                try
                 {
-                    return null;
-                }
+                    var value = await load(cancellationToken);
+                    if (value is null)
+                    {
+                        return null;
+                    }
 
-                var entry = new Timestamped<T>(value, timeProvider.GetUtcNow());
-                await store.SetCachedAsync(key, entry, cancellationToken);
-                return entry;
-            }
-            catch (FootballDataProviderException ex) when (cached is not null)
-            {
-                LogLoadFailed(ex, key);
-                return cached;
+                    var entry = new Timestamped<T>(value, timeProvider.GetUtcNow());
+                    await store.SetCachedAsync(key, entry, cancellationToken);
+                    return entry;
+                }
+                catch (FootballDataProviderException ex) when (cached is not null)
+                {
+                    LogLoadFailed(ex, key);
+                    return cached;
+                }
             }
         }
     }

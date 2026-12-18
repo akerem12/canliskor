@@ -31,6 +31,7 @@ public static class LeagueEndpoints
                 return TypedResults.Problem("Match details are temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         })
+            .RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy)
             .WithTags("Matches");
 
         // Possible line-ups for a match that hasn't announced its own: each team as it started its last match.
@@ -48,6 +49,7 @@ public static class LeagueEndpoints
                 return TypedResults.Problem("The line-ups are temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         })
+            .RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy)
             .WithTags("Matches");
 
         // Followed leagues with their names, in display order.
@@ -55,9 +57,12 @@ public static class LeagueEndpoints
             (await leagues.GetLeaguesAsync(ct)).Select(l => new LeagueResponse(l.Code, l.Name)).ToList())
             .WithTags("Leagues");
 
-        // Teams of the followed leagues by name: ?q=gala. Fewer than two characters finds nothing.
+        // Teams of the followed leagues by name: ?q=gala. Fewer than two characters (or overly long input) finds nothing.
         app.MapGet("/api/teams/search", async (string? q, LeagueInfoService leagues, CancellationToken ct) =>
-            (await leagues.SearchTeamsAsync(q, ct)).Select(r => r.ToResponse()).ToList())
+            q is { Length: > 100 }
+                ? []
+                : (await leagues.SearchTeamsAsync(q, ct)).Select(r => r.ToResponse()).ToList())
+            .RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy)
             .WithTags("Teams");
 
         // The league table. Competitions without one (friendlies) answer with no groups.
@@ -75,6 +80,7 @@ public static class LeagueEndpoints
                 return TypedResults.Problem("The standings are temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         })
+            .RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy)
             .WithTags("Leagues");
 
         // The league's matches still to be played, this month and next.
@@ -92,6 +98,7 @@ public static class LeagueEndpoints
                 return TypedResults.Problem("The fixtures are temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         })
+            .RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy)
             .WithTags("Leagues");
 
         // The league's whole season: results, matches in play and fixtures, in kickoff order.
@@ -109,6 +116,7 @@ public static class LeagueEndpoints
                 return TypedResults.Problem("The season's matches are temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         })
+            .RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy)
             .WithTags("Leagues");
 
         // A team: its results and every coming fixture, in all competitions it plays in.
@@ -126,6 +134,7 @@ public static class LeagueEndpoints
                 return TypedResults.Problem("The team is temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         })
+            .RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy)
             .WithTags("Teams");
 
         // A team's squad for the current season. Same rules as match details: numeric ids, followed leagues only.
@@ -143,6 +152,7 @@ public static class LeagueEndpoints
                 return TypedResults.Problem("The squad is temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         })
+            .RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy)
             .WithTags("Teams");
 
         // A player: who they are and their season in every competition. Numeric ids, followed leagues only.
@@ -160,6 +170,7 @@ public static class LeagueEndpoints
                 return TypedResults.Problem("The player is temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         })
+            .RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy)
             .WithTags("Players");
 
         return app;

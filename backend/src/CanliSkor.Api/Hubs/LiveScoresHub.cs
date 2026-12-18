@@ -23,10 +23,10 @@ public sealed partial class LiveScoresHub(IOptionsMonitor<FootballOptions> footb
     [GeneratedRegex("^[0-9]{1,15}$")]
     private static partial Regex MatchIdPattern();
 
-    public Task SubscribeToLeague(string leagueCode)
+    public Task SubscribeToLeague(string? leagueCode)
     {
         // Only followed leagues: otherwise clients could create unlimited groups that never receive anything.
-        if (!footballOptions.CurrentValue.Leagues.Contains(leagueCode))
+        if (string.IsNullOrEmpty(leagueCode) || !footballOptions.CurrentValue.Leagues.Contains(leagueCode))
         {
             throw new HubException($"Unknown league '{leagueCode}'.");
         }
@@ -34,13 +34,18 @@ public sealed partial class LiveScoresHub(IOptionsMonitor<FootballOptions> footb
         return Groups.AddToGroupAsync(Context.ConnectionId, GroupName(leagueCode));
     }
 
-    public Task UnsubscribeFromLeague(string leagueCode) =>
-        Groups.RemoveFromGroupAsync(Context.ConnectionId, GroupName(leagueCode));
+    public Task UnsubscribeFromLeague(string? leagueCode) =>
+        string.IsNullOrEmpty(leagueCode)
+            ? Task.CompletedTask
+            : Groups.RemoveFromGroupAsync(Context.ConnectionId, GroupName(leagueCode));
 
     /// <summary>The client has this match's page open: while it is in play, the poller keeps its detail current and pushes it.</summary>
-    public Task SubscribeToMatch(string leagueCode, string matchId)
+    public Task SubscribeToMatch(string? leagueCode, string? matchId)
     {
-        if (!footballOptions.CurrentValue.Leagues.Contains(leagueCode) || !MatchIdPattern().IsMatch(matchId))
+        if (string.IsNullOrEmpty(leagueCode)
+            || string.IsNullOrEmpty(matchId)
+            || !footballOptions.CurrentValue.Leagues.Contains(leagueCode)
+            || !MatchIdPattern().IsMatch(matchId))
         {
             throw new HubException($"Unknown match '{matchId}' in league '{leagueCode}'.");
         }
@@ -53,8 +58,13 @@ public sealed partial class LiveScoresHub(IOptionsMonitor<FootballOptions> footb
         return Groups.AddToGroupAsync(Context.ConnectionId, MatchGroupName(leagueCode, matchId));
     }
 
-    public Task UnsubscribeFromMatch(string leagueCode, string matchId)
+    public Task UnsubscribeFromMatch(string? leagueCode, string? matchId)
     {
+        if (string.IsNullOrEmpty(leagueCode) || string.IsNullOrEmpty(matchId))
+        {
+            return Task.CompletedTask;
+        }
+
         viewers.Unwatch(Context.ConnectionId, leagueCode, matchId);
         return Groups.RemoveFromGroupAsync(Context.ConnectionId, MatchGroupName(leagueCode, matchId));
     }

@@ -40,31 +40,34 @@ public sealed partial class SquadService(
             return cached;
         }
 
-        using (await gate.AcquireAsync(cancellationToken))
+        using (await gate.AcquireKeyAsync($"squad:{leagueCode}:{teamId}", cancellationToken))
         {
-            // Another request may have loaded it while we waited.
+            // Another request for this squad may have loaded it while we waited.
             cached = await store.GetSquadAsync(leagueCode, teamId, cancellationToken);
             if (cached is not null && IsFresh(cached))
             {
                 return cached;
             }
 
-            try
+            using (await gate.AcquireAsync(cancellationToken))
             {
-                var squad = await provider.GetSquadAsync(leagueCode, teamId, cancellationToken);
-                if (squad is null)
+                try
                 {
-                    return null;
-                }
+                    var squad = await provider.GetSquadAsync(leagueCode, teamId, cancellationToken);
+                    if (squad is null)
+                    {
+                        return null;
+                    }
 
-                var snapshot = new SquadSnapshot(squad, timeProvider.GetUtcNow());
-                await store.SetSquadAsync(snapshot, cancellationToken);
-                return snapshot;
-            }
-            catch (FootballDataProviderException ex) when (cached is not null)
-            {
-                LogLoadFailed(ex, leagueCode, teamId);
-                return cached;
+                    var snapshot = new SquadSnapshot(squad, timeProvider.GetUtcNow());
+                    await store.SetSquadAsync(snapshot, cancellationToken);
+                    return snapshot;
+                }
+                catch (FootballDataProviderException ex) when (cached is not null)
+                {
+                    LogLoadFailed(ex, leagueCode, teamId);
+                    return cached;
+                }
             }
         }
     }

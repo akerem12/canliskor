@@ -41,7 +41,7 @@ public sealed partial class LiveDetailRefresher(
                     await publisher.PublishDetailAsync(snapshot, cancellationToken);
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 LogRefreshFailed(ex, leagueCode, matchId);
             }

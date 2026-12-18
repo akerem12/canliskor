@@ -135,6 +135,6 @@ internal static class EspnTeamMapper
             GoalDifference: Stat("pointDifferential"),
             Points: Stat("points"),
             Note: string.IsNullOrWhiteSpace(entry.Note?.Description) ? null : entry.Note.Description,
-            NoteColor: entry.Note?.Color is { Length: 7 } color && color[0] == '#' ? color.ToLowerInvariant() : null);
+            NoteColor: entry.Note?.Color is { Length: 7 } color && color[0] == '#' && color[1..].All(char.IsAsciiHexDigit) ? color.ToLowerInvariant() : null);
     }
 }

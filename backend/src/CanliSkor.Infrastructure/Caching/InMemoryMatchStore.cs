@@ -11,18 +11,30 @@ namespace CanliSkor.Infrastructure.Caching;
 /// </summary>
 internal sealed class InMemoryMatchStore(IMemoryCache cache) : IMatchStore
 {
+    /// <summary>
+    /// Upper bound on cached items so scans over arbitrary match or player ids cannot exhaust memory
+    /// on small containers. Scoreboards keep high priority; details and profiles are evicted first.
+    /// </summary>
+    internal const long CacheSizeLimit = 2_000;
+
     // Old days fall out on their own; we only ever need today and yesterday.
     private static readonly TimeSpan Retention = TimeSpan.FromDays(2);
 
     // Details and squads are only kept for repeat views; their services decide when one is stale.
     private static readonly TimeSpan DetailRetention = TimeSpan.FromDays(1);
+    private static readonly TimeSpan DetailSlidingExpiration = TimeSpan.FromHours(6);
 
     public Task<ScoreboardSnapshot?> GetAsync(string leagueCode, DateOnly date, CancellationToken cancellationToken = default) =>
         Task.FromResult(cache.Get<ScoreboardSnapshot>(Key(leagueCode, date)));
 
     public Task SetAsync(ScoreboardSnapshot snapshot, CancellationToken cancellationToken = default)
     {
-        cache.Set(Key(snapshot.Scoreboard.League.Code, snapshot.Scoreboard.Date), snapshot, Retention);
+        cache.Set(Key(snapshot.Scoreboard.League.Code, snapshot.Scoreboard.Date), snapshot, new MemoryCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = Retention,
+            Priority = CacheItemPriority.High,
+            Size = 2,
+        });
         return Task.CompletedTask;
     }
 
@@ -32,7 +44,13 @@ internal sealed class InMemoryMatchStore(IMemoryCache cache) : IMatchStore
     public Task SetDetailAsync(MatchDetailSnapshot snapshot, CancellationToken cancellationToken = default)
     {
         var match = snapshot.Detail.Match;
-        cache.Set(DetailKey(match.LeagueCode, match.Id), snapshot, DetailRetention);
+        cache.Set(DetailKey(match.LeagueCode, match.Id), snapshot, new MemoryCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = DetailRetention,
+            SlidingExpiration = DetailSlidingExpiration,
+            Priority = CacheItemPriority.Normal,
+            Size = 2,
+        });
         return Task.CompletedTask;
     }
 
@@ -41,7 +59,13 @@ internal sealed class InMemoryMatchStore(IMemoryCache cache) : IMatchStore
 
     public Task SetSquadAsync(SquadSnapshot snapshot, CancellationToken cancellationToken = default)
     {
-        cache.Set(SquadKey(snapshot.Squad.LeagueCode, snapshot.Squad.TeamId), snapshot, DetailRetention);
+        cache.Set(SquadKey(snapshot.Squad.LeagueCode, snapshot.Squad.TeamId), snapshot, new MemoryCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = DetailRetention,
+            SlidingExpiration = DetailSlidingExpiration,
+            Priority = CacheItemPriority.Low,
+            Size = 1,
+        });
         return Task.CompletedTask;
     }
 
@@ -52,7 +76,13 @@ internal sealed class InMemoryMatchStore(IMemoryCache cache) : IMatchStore
     public Task SetCachedAsync<T>(string key, Timestamped<T> entry, CancellationToken cancellationToken = default)
         where T : class
     {
-        cache.Set($"cached:{key}", entry, DetailRetention);
+        cache.Set($"cached:{key}", entry, new MemoryCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = DetailRetention,
+            SlidingExpiration = DetailSlidingExpiration,
+            Priority = CacheItemPriority.Low,
+            Size = 2,
+        });
         return Task.CompletedTask;
     }
 

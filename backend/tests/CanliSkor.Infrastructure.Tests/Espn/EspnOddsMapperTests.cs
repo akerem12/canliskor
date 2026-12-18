@@ -30,6 +30,10 @@ public class EspnOddsMapperTests
     [InlineData(0d)]
     [InlineData(-1d)]
     [InlineData(50d)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    [InlineData(1e20)]
     public void Prices_that_are_not_american_odds_are_rejected(double? american)
     {
         Assert.Null(EspnOddsMapper.ToDecimal(american));

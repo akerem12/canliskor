@@ -10,6 +10,13 @@ public class PushEndpointsTests(MatchEndpointsTests.Factory factory) : IClassFix
 {
     private const string Endpoint = "https://fcm.googleapis.com/fcm/send/abc";
 
+    // Valid Web Push keys: 65-byte uncompressed P-256 point (starts with 0x04) and 16-byte auth secret in base64url.
+    private static readonly string ValidP256dh = Convert.ToBase64String([0x04, .. Enumerable.Range(1, 64).Select(i => (byte)i)])
+        .Replace('+', '-').Replace('/', '_').TrimEnd('=');
+
+    private static readonly string ValidAuth = Convert.ToBase64String(Enumerable.Range(1, 16).Select(i => (byte)i).ToArray())
+        .Replace('+', '-').Replace('/', '_').TrimEnd('=');
+
     private readonly HttpClient _client = factory.CreateClient();
     private readonly PushSubscriberRegistry _registry = factory.Services.GetRequiredService<PushSubscriberRegistry>();
 
@@ -117,7 +124,7 @@ public class PushEndpointsTests(MatchEndpointsTests.Factory factory) : IClassFix
         await _client.PutAsJsonAsync("/api/push/subscription", new
         {
             endpoint,
-            keys = new { p256dh = "BPublicKey", auth = "secret" },
+            keys = new { p256dh = ValidP256dh, auth = ValidAuth },
             teamIds = new[] { "436" },
             mutedMatchIds = new[] { "401888259" },
             kickoffReminder = true,
@@ -138,11 +145,36 @@ public class PushEndpointsTests(MatchEndpointsTests.Factory factory) : IClassFix
         Assert.Null(Assert.Single(_registry.All(), s => s.Endpoint == endpoint).DeviceId);
     }
 
+    [Fact]
+    public async Task A_subscription_with_malformed_keys_or_non_numeric_ids_is_refused()
+    {
+        var badKeys = await _client.PutAsJsonAsync("/api/push/subscription", new
+        {
+            endpoint = Endpoint,
+            keys = new { p256dh = "short", auth = "short" },
+            kickoffReminder = true,
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, badKeys.StatusCode);
+
+        var badIds = await _client.PutAsJsonAsync("/api/push/subscription", Registration(teamIds: ["not-a-number"]));
+        Assert.Equal(HttpStatusCode.BadRequest, badIds.StatusCode);
+    }
+
+    [Fact]
+    public async Task Responses_include_security_headers()
+    {
+        var response = await _client.GetAsync("/api/push/key");
+
+        Assert.Equal("nosniff", response.Headers.GetValues("X-Content-Type-Options").Single());
+        Assert.Equal("DENY", response.Headers.GetValues("X-Frame-Options").Single());
+        Assert.Equal("strict-origin-when-cross-origin", response.Headers.GetValues("Referrer-Policy").Single());
+    }
+
     private static object Registration(string endpoint = Endpoint, string[]? teamIds = null, string language = "en", string? deviceId = null) => new
     {
         endpoint,
         deviceId,
-        keys = new { p256dh = "BPublicKey", auth = "secret" },
+        keys = new { p256dh = ValidP256dh, auth = ValidAuth },
         language,
         teamIds = teamIds ?? [],
         matchIds = Array.Empty<string>(),

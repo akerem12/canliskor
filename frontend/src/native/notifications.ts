@@ -67,6 +67,8 @@ export function showNative(notification: NativeNotification) {
   })
 }
 
+const RegistrationTimeoutMs = 15_000
+
 let waiting: { resolve: (token: string) => void; reject: (error: Error) => void }[] = []
 let listening: Promise<unknown> | null = null
 let channelName = 'Matches'
@@ -76,26 +78,34 @@ let channelName = 'Matches'
  * notifications arriving while the app is open (Android only shows those by itself when the app isn't).
  */
 function listen() {
-  listening ??= Promise.all([
-    // Importance 4: pops up and makes a sound. The user can change that per channel in the phone's settings.
-    PushNotifications.createChannel({ id: ChannelId, name: channelName, importance: 4, visibility: 1 }),
-    PushNotifications.addListener('registration', token => {
-      for (const { resolve } of waiting) resolve(token.value)
-      waiting = []
-    }),
-    PushNotifications.addListener('registrationError', error => {
-      for (const { reject } of waiting) reject(new Error(error.error))
-      waiting = []
-    }),
-    PushNotifications.addListener('pushNotificationActionPerformed', action => openAppUrl(action.notification.data?.url)),
-    LocalNotifications.addListener('localNotificationActionPerformed', action => openAppUrl(action.notification.extra?.url)),
-    PushNotifications.addListener('pushNotificationReceived', notification => {
-      const { title, body, tag, url } = notification.data ?? {}
-      if (typeof title === 'string' && typeof tag === 'string') {
-        showNative({ title, body: typeof body === 'string' ? body : '', tag, url: typeof url === 'string' ? url : '/' })
-      }
-    }),
-  ])
+  if (!listening) {
+    listening = Promise.all([
+      // Importance 4: pops up and makes a sound. The user can change that per channel in the phone's settings.
+      PushNotifications.createChannel({ id: ChannelId, name: channelName, importance: 4, visibility: 1 }),
+      PushNotifications.addListener('registration', token => {
+        const pending = waiting
+        waiting = []
+        for (const { resolve } of pending) resolve(token.value)
+      }),
+      PushNotifications.addListener('registrationError', error => {
+        const pending = waiting
+        waiting = []
+        for (const { reject } of pending) reject(new Error(error.error))
+      }),
+      PushNotifications.addListener('pushNotificationActionPerformed', action => openAppUrl(action.notification.data?.url)),
+      LocalNotifications.addListener('localNotificationActionPerformed', action => openAppUrl(action.notification.extra?.url)),
+      PushNotifications.addListener('pushNotificationReceived', notification => {
+        const { title, body, tag, url } = notification.data ?? {}
+        if (typeof title === 'string' && typeof tag === 'string') {
+          showNative({ title, body: typeof body === 'string' ? body : '', tag, url: typeof url === 'string' ? url : '/' })
+        }
+      }),
+    ]).catch(err => {
+      // Allow a later attempt if startup failed once.
+      listening = null
+      throw err
+    })
+  }
   return listening
 }
 
@@ -106,7 +116,11 @@ function listen() {
  */
 export function startNativeNotifications(name: string) {
   if (!isNativeApp) return
+  const changed = name !== channelName
   channelName = name
+  if (listening && changed) {
+    void PushNotifications.createChannel({ id: ChannelId, name: channelName, importance: 4, visibility: 1 }).catch(() => {})
+  }
   void listen().catch(() => {})
 }
 
@@ -117,7 +131,18 @@ export function startNativeNotifications(name: string) {
 export async function nativePushToken(): Promise<string> {
   await listen()
   return new Promise<string>((resolve, reject) => {
-    waiting.push({ resolve, reject })
-    PushNotifications.register().catch(reject)
+    const settle = (fn: () => void) => {
+      clearTimeout(timer)
+      waiting = waiting.filter(entry => entry !== waiter)
+      fn()
+    }
+    const waiter = {
+      resolve: (token: string) => settle(() => resolve(token)),
+      reject: (error: Error) => settle(() => reject(error)),
+    }
+    // Never let a silent Firebase registration stall the serial push queue forever.
+    const timer = setTimeout(() => waiter.reject(new Error('Firebase registration timed out')), RegistrationTimeoutMs)
+    waiting.push(waiter)
+    PushNotifications.register().catch(err => waiter.reject(err instanceof Error ? err : new Error(String(err))))
   })
 }

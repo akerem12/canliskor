@@ -13,6 +13,7 @@ export function HeaderTools() {
       {/* Shows the language that is on; the hint, in the other language, says what a click does. */}
       <button
         className="tools__button"
+        aria-label={t.settings.languageTitle}
         title={t.settings.languageTitle}
         onClick={() => setLanguage(otherLanguage(language))}
       >

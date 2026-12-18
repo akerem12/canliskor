@@ -106,6 +106,16 @@ public sealed class FcmPushSenderTests : IDisposable
         Assert.Empty(_google.Sends);
     }
 
+    [Fact]
+    public async Task Unconfirmed_when_firebase_times_out_so_the_phone_is_not_told_twice()
+    {
+        _google.ThrowOnSend = new TaskCanceledException("HttpClient timeout");
+
+        var outcome = await Sender().SendAsync(Phone(), Reminder, CancellationToken.None);
+
+        Assert.Equal(PushOutcome.Unconfirmed, outcome);
+    }
+
     private FcmPushSender Sender(string? serviceAccount = null, bool configured = true)
     {
         serviceAccount ??= configured
@@ -142,6 +152,8 @@ public sealed class FcmPushSenderTests : IDisposable
 
         public (HttpStatusCode Status, string Body) SendAnswer { get; set; } = (HttpStatusCode.OK, """{"name":"projects/canliskor-test/messages/1"}""");
 
+        public Exception? ThrowOnSend { get; set; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var body = await request.Content!.ReadAsStringAsync(cancellationToken);
@@ -150,6 +162,11 @@ public sealed class FcmPushSenderTests : IDisposable
                 var form = body.Split('&').Select(pair => pair.Split('=')).ToDictionary(p => p[0], p => Uri.UnescapeDataString(p[1]));
                 Assertions.Add(form["assertion"]);
                 return Json(HttpStatusCode.OK, $$"""{"access_token":"access-{{Assertions.Count}}","expires_in":3600}""");
+            }
+
+            if (ThrowOnSend is not null)
+            {
+                throw ThrowOnSend;
             }
 
             Sends.Add((request.RequestUri.ToString(), request.Headers.Authorization!.ToString(), JsonDocument.Parse(body).RootElement));

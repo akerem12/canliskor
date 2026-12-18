@@ -55,16 +55,19 @@ public sealed partial class MatchNotifier(
     /// </summary>
     public static readonly TimeSpan NameWait = TimeSpan.FromSeconds(30);
 
+    /// <summary>Bounded concurrency for push delivery so slow endpoints cannot head-of-line block other subscribers.</summary>
+    private const int MaxConcurrentSends = 16;
+
     public async Task RunAsync(CancellationToken cancellationToken)
     {
+        var now = timeProvider.GetUtcNow();
+        log.ForgetOld(now);
+
         var everyone = subscribers.All();
         if (everyone.Count == 0)
         {
             return;
         }
-
-        var now = timeProvider.GetUtcNow();
-        log.ForgetOld(now);
 
         foreach (var match in await UpcomingMatchesAsync(now, cancellationToken))
         {
@@ -279,7 +282,8 @@ public sealed partial class MatchNotifier(
 
         for (var i = 0; i < missing; i++)
         {
-            var number = live.AnnouncedGoals.Count(g => g.Side == side) + 1;
+            // Monotonic sequence per side so a goal scored after a VAR disallowal never collides with the old key.
+            var number = live.NextUnnamedGoalNumber(side);
             var key = $"score:{side}:{number}";
             live.AnnouncedGoals.Add(new AnnouncedGoal(key, side, null));
             if (!silently)
@@ -447,17 +451,24 @@ public sealed partial class MatchNotifier(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        foreach (var subscriber in recipients)
+        var pending = recipients.Where(s => !log.WasSent(notification, s.Recipient)).ToList();
+        if (pending.Count == 0)
         {
-            if (log.WasSent(notification, subscriber.Recipient))
-            {
-                continue;
-            }
+            return;
+        }
 
-            var outcome = await sender.SendAsync(subscriber, write(subscriber), cancellationToken);
+        var options = new ParallelOptions
+        {
+            MaxDegreeOfParallelism = MaxConcurrentSends,
+            CancellationToken = cancellationToken,
+        };
+
+        await Parallel.ForEachAsync(pending, options, async (subscriber, ct) =>
+        {
+            var outcome = await sender.SendAsync(subscriber, write(subscriber), ct);
             if (outcome == PushOutcome.Gone)
             {
-                await subscribers.RemoveAsync(subscriber.Endpoint, cancellationToken);
+                await subscribers.RemoveAsync(subscriber.Endpoint, ct);
             }
 
             // A failed one stays open and is tried again on the next round; an unconfirmed one is taken as sent.
@@ -465,7 +476,7 @@ public sealed partial class MatchNotifier(
             {
                 log.MarkSent(notification, subscriber.Recipient, now);
             }
-        }
+        });
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Loading the events of match {MatchId} ({LeagueCode}) for notifications failed")]

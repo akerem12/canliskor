@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { searchTeams } from '../api/http'
+import { isAbortError, searchTeams } from '../api/http'
 import type { TeamSearchResult } from '../api/types'
 import { FavoriteButton } from '../favorites/FavoriteButton'
 import { localizeNames, searchQueryFor } from '../i18n/names'
@@ -23,54 +23,68 @@ export function TeamSearchBox({ onNavigate }: { onNavigate: (route: Route) => vo
   const { t, language } = useI18n()
   const [text, setText] = useState('')
   const [found, setFound] = useState<Found | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const query = text.trim()
   const searching = query.length >= MinQueryLength
 
   useEffect(() => {
     if (!searching) return
-    let cancelled = false
+    const controller = new AbortController()
     const timer = setTimeout(() => {
-      searchTeams(searchQueryFor(query, language)).then(
+      searchTeams(searchQueryFor(query, language), controller.signal).then(
         results => {
-          if (!cancelled) setFound({ query, results, error: false })
+          if (!controller.signal.aborted) setFound({ query, results, error: false })
         },
-        () => {
-          if (!cancelled) setFound({ query, results: null, error: true })
+        (e: unknown) => {
+          if (!controller.signal.aborted && !isAbortError(e)) setFound({ query, results: null, error: true })
         },
       )
     }, DebounceMs)
     return () => {
-      cancelled = true
       clearTimeout(timer)
+      controller.abort()
     }
-  }, [query, searching, language])
+  }, [query, searching, language, attempt])
 
   // Results of an earlier query aren't this query's results.
   const current = localizeNames(searching && found?.query === query ? found : null, language)
 
+  const retry = () => {
+    setFound(null)
+    setAttempt(n => n + 1)
+  }
+
   return (
     <div className="search">
-      <input
-        className="search__input"
-        type="search"
-        value={text}
-        onChange={e => setText(e.target.value)}
-        placeholder={t.search.placeholder}
-        aria-label={t.search.label}
-        autoComplete="off"
-      />
+      <div className="search__field">
+        <input
+          className="search__input"
+          type="search"
+          value={text}
+          onChange={e => setText(e.target.value)}
+          onKeyDown={e => e.key === 'Escape' && text && setText('')}
+          placeholder={t.search.placeholder}
+          aria-label={t.search.label}
+          autoComplete="off"
+        />
+        {text && (
+          <button type="button" className="search__clear" onClick={() => setText('')} aria-label={t.common.clear}>
+            ×
+          </button>
+        )}
+      </div>
 
       {searching && (
         <div className="search__results" aria-live="polite" aria-busy={current === null}>
           {current === null && <Skeleton rows={3} height={30} />}
-          {current?.error && <EmptyState icon="⚠️" title={t.search.unavailable} hint={t.search.unavailableHint} />}
+          {current?.error && <EmptyState icon="⚠️" title={t.search.unavailable} hint={t.search.unavailableHint} onRetry={retry} />}
           {current?.results?.length === 0 && (
             <EmptyState icon="🔍" title={t.search.none(query)} hint={t.search.noneHint} />
           )}
           {current?.results && current.results.length > 0 && (
             <ul className="search__list">
               {current.results.map(({ league, team }) => (
-                <li key={team.id}>
+                <li key={`${league.code}/${team.id}`}>
                   <button className="search__item" onClick={() => onNavigate({ view: 'team', leagueCode: league.code, teamId: team.id })}>
                     <TeamLogo team={team} size={26} />
                     <span className="search__name">{team.name}</span>

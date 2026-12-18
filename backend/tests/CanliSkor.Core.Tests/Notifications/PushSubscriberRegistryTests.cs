@@ -105,6 +105,30 @@ public class PushSubscriberRegistryTests
         Assert.Null(await _registry.LoadAsync());
     }
 
+    [Fact]
+    public async Task Unsubscribing_before_load_completes_is_not_resurrected()
+    {
+        _store.Stored[Endpoint] = Subscriber();
+        var registry = new PushSubscriberRegistry(_store);
+        await registry.RemoveAsync(Endpoint);
+        // Simulate an in-flight DB snapshot that still had the row when queried.
+        _store.Stored[Endpoint] = Subscriber();
+
+        await registry.LoadAsync();
+
+        Assert.Empty(registry.All());
+    }
+
+    [Theory]
+    [InlineData("https://fcm.googleapis.com:8443/fcm/send/abc")]
+    [InlineData("https://user:pass@fcm.googleapis.com/fcm/send/abc")]
+    [InlineData("https://fcm.googleapis.com")]
+    [InlineData("https://.push.apple.com/token")]
+    public void Malformed_push_service_addresses_are_rejected(string endpoint)
+    {
+        Assert.False(PushSubscriber.IsPushServiceEndpoint(endpoint));
+    }
+
     private static PushSubscriber Subscriber(string endpoint = Endpoint, string[]? teamIds = null, string language = "en", string? deviceId = null) =>
         new(endpoint, "p256dh", "auth", language, new HashSet<string>(teamIds ?? []), new HashSet<string>(), true, true, DeviceId: deviceId);
 }

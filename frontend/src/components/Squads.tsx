@@ -98,6 +98,6 @@ function SquadRow({ player, leagueCode, showSeason }: { player: SquadPlayer; lea
 
 /** A country's flag; nothing at all if the image doesn't load. */
 function Flag({ url }: { url: string }) {
-  const [broken, setBroken] = useState(false)
-  return broken ? null : <img className="squad__flag" src={url} alt="" loading="lazy" onError={() => setBroken(true)} />
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  return failedUrl === url ? null : <img className="squad__flag" src={url} alt="" loading="lazy" onError={() => setFailedUrl(url)} />
 }

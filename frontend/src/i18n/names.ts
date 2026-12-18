@@ -137,8 +137,25 @@ const leagueByCode = new Map(leagues.map(league => [league[0], league]))
 const leagueByEnglish = new Map(leagues.map(league => [league[1].toLowerCase(), league]))
 const clubByEnglish = new Map(clubs)
 const clubByTurkish = new Map<string, string>()
+const clubByFoldedTurkish = new Map<string, string>()
 for (const [english, turkish] of clubs) {
   if (!clubByTurkish.has(turkish)) clubByTurkish.set(turkish, english)
+  const folded = fold(turkish)
+  if (!clubByFoldedTurkish.has(folded)) clubByFoldedTurkish.set(folded, english)
+}
+
+const regionDisplayNames = new Map<Language, Intl.DisplayNames>()
+function regionNamesFor(language: Language): Intl.DisplayNames | null {
+  let instance = regionDisplayNames.get(language)
+  if (!instance) {
+    try {
+      instance = new Intl.DisplayNames(language, { type: 'region' })
+      regionDisplayNames.set(language, instance)
+    } catch {
+      return null
+    }
+  }
+  return instance
 }
 
 interface Countries {
@@ -214,11 +231,7 @@ export function leagueCountryName(countryCode: string, language: Language): stri
   const region = leagueCountries[countryCode]
   if (!region) return null
   const override = language === 'tr' ? turkishCountryOverrides[region] : undefined
-  try {
-    return override ?? new Intl.DisplayNames(language, { type: 'region' }).of(region) ?? null
-  } catch {
-    return null
-  }
+  return override ?? regionNamesFor(language)?.of(region) ?? null
 }
 
 /** A club's Turkish name or spelling, or a national team's country in Turkish ("Norway U21" → "Norveç U21"). */
@@ -291,14 +304,25 @@ function localizeFields(source: Json, result: Json) {
   if ('rank' in source && isText(source.note)) result.note = tablePhraseTr(source.note)
 }
 
+// Memoizes Turkish localization per object reference so unchanged matches/leagues stay referentially stable across SignalR ticks.
+const localizedCache = new WeakMap<object, unknown>()
+
 function localizeValue(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(localizeValue)
   if (typeof value !== 'object' || value === null) return value
+  const cached = localizedCache.get(value)
+  if (cached !== undefined) return cached
+
+  if (Array.isArray(value)) {
+    const mapped = value.map(localizeValue)
+    localizedCache.set(value, mapped)
+    return mapped
+  }
 
   const source = value as Json
   const result: Json = {}
   for (const key of Object.keys(source)) result[key] = localizeValue(source[key])
   localizeFields(source, result)
+  localizedCache.set(value, result)
   return result
 }
 
@@ -326,9 +350,24 @@ export function sourceLeagueName(code: string, name: string): string {
 }
 
 /**
- * What to ask the server for: it only knows English names, so a country typed in Turkish ("almanya") is
- * looked up by its English name. Anything else is searched as typed; accents never matter to the server.
+ * What to ask the server for: it only knows English names, so a country or club typed in Turkish
+ * ("almanya", "kızılyıldız", "bayern münih") is looked up by its English name. Anything else is searched
+ * as typed; accents never matter to the server.
  */
 export function searchQueryFor(query: string, language: Language): string {
-  return language === 'tr' ? countryNames().english.get(fold(query)) ?? query : query
+  if (language !== 'tr') return query
+  const folded = fold(query)
+  const country = countryNames().english.get(folded)
+  if (country) return country
+  const exactClub = clubByFoldedTurkish.get(folded)
+  if (exactClub && !fold(exactClub).includes(folded)) return exactClub
+  // Prefix/substring match when the Turkish spelling diverges from English (e.g. "kizilyil" -> "Red Star Belgrade", "munih" -> "Bayern Munich").
+  if (folded.length >= 4) {
+    for (const [turkishFolded, english] of clubByFoldedTurkish) {
+      if (turkishFolded.includes(folded) && !fold(english).includes(folded)) {
+        return english
+      }
+    }
+  }
+  return query
 }

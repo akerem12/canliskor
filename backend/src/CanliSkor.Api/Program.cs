@@ -26,11 +26,17 @@ builder.Services.AddSignalR()
 builder.Services.AddSingleton<IMatchUpdatePublisher, SignalRMatchUpdatePublisher>();
 builder.Services.AddHealthChecks();
 builder.Services.AddMobileAppCors();
+builder.Services.AddApiHardening();
 
 var app = builder.Build();
 
+app.UseForwardedHeaders();
+app.UseExceptionHandler();
+app.UseSecurityHeaders();
+app.UseResponseCompression();
 app.UseStaticFrontend();
 app.UseCors();
+app.UseRateLimiter();
 
 app.MapHealthChecks("/health");
 app.MapLeagueEndpoints();

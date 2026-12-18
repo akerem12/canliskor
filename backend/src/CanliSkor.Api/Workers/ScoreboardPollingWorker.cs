@@ -25,7 +25,7 @@ internal sealed partial class ScoreboardPollingWorker(
                 await using var scope = scopeFactory.CreateAsyncScope();
                 delay = await scope.ServiceProvider.GetRequiredService<ScoreboardPoller>().PollAsync(stoppingToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 // An unhandled exception would stop the BackgroundService (and by default the host).
                 // A bug in one round must not end live updates for good, so log and try again later.

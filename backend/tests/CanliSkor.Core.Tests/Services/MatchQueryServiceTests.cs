@@ -48,7 +48,22 @@ public class MatchQueryServiceTests
 
         var result = await CreateService().GetLiveAsync();
 
-        Assert.Equal([lateGame, live, halfTime], result.SelectMany(s => s.Scoreboard.Matches));
+        Assert.Equal([live, halfTime, lateGame], result.SelectMany(s => s.Scoreboard.Matches));
+    }
+
+    [Fact]
+    public async Task Live_merges_yesterday_and_today_for_the_same_league_without_duplicates()
+    {
+        var lateGame = Match(MatchStatus.Live, Now.AddHours(-3), "tur.1");
+        var todayGame = Match(MatchStatus.Live, Now.AddMinutes(-15), "tur.1");
+        await Store(Scoreboard("tur.1", Today.AddDays(-1), lateGame));
+        await Store(Scoreboard("tur.1", Today, lateGame, todayGame));
+
+        var result = await CreateService().GetLiveAsync();
+
+        var league = Assert.Single(result);
+        Assert.Equal("tur.1", league.Scoreboard.League.Code);
+        Assert.Equal([lateGame, todayGame], league.Scoreboard.Matches);
     }
 
     [Fact]

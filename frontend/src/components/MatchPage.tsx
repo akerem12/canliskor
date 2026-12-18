@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { Match, MatchEvent, MatchStat, Score, Team } from '../api/types'
 import { isInPlay } from '../api/types'
 import { MatchAlertButton } from '../alerts/AlertControls'
@@ -19,6 +19,7 @@ import { Lineups } from './Lineups'
 import { MatchOverview } from './MatchOverview'
 import { Squads } from './Squads'
 import { StandingsTable } from './StandingsTable'
+import { TabBar } from './TabBar'
 
 interface Props {
   leagueCode: string
@@ -58,20 +59,45 @@ const tabLabel = (tab: Tab, t: Dictionary) => ({
 /** One match on a page of its own: the scoreline, then its details, line-ups, statistics, events, table and squads as tabs. */
 export function MatchPage({ leagueCode, matchId, leagueName, pushed, watchMatch, onNavigate, onClose }: Props) {
   const { t } = useI18n()
-  const { detail, error } = useMatchDetail(leagueCode, matchId, pushed, watchMatch)
-  const [pickedTab, setPickedTab] = useState(() => tabFromUrl(tabs))
+  const tabIdPrefix = useId()
+  const { detail, error, retry } = useMatchDetail(leagueCode, matchId, pushed, watchMatch)
+  const [pickedTab, setPickedTab] = useState<Tab>(() => tabFromUrl(tabs) ?? 'details')
+  // Keep opened tabs mounted so switching back doesn't re-fetch standings, squads or possible line-ups.
+  const [opened, setOpened] = useState<ReadonlySet<Tab>>(() => new Set([pickedTab]))
+
   const pickTab = (picked: Tab) => {
     setPickedTab(picked)
+    setOpened(previous => new Set(previous).add(picked))
     writeTabToUrl(picked)
   }
 
+  // Honor deep-links (e.g. tapping a line-ups notification while this match is already open).
+  useEffect(() => {
+    const onPopState = () => {
+      const fromUrl = tabFromUrl(tabs)
+      if (fromUrl) {
+        setPickedTab(fromUrl)
+        setOpened(previous => new Set(previous).add(fromUrl))
+      }
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
   // The pushed match has the live clock; the detail's copy may be up to one refresh behind.
   const match = pushed ?? detail?.match
+  const tab = pickedTab
 
-  const tab = pickedTab ?? 'details'
+  useEffect(() => {
+    if (!match) return
+    const score = match.score ? `${match.score.home}-${match.score.away}` : 'vs'
+    document.title = `${match.homeTeam.shortName} ${score} ${match.awayTeam.shortName} · CanlıSkor`
+  }, [match])
+
+  const tabOptions = tabs.map(known => ({ id: known, label: tabLabel(known, t) }))
 
   return (
-    <main className="detail" aria-label={match ? t.match.versus(match.homeTeam.name, match.awayTeam.name) : t.match.details}>
+    <main id="main-content" className="detail" aria-label={match ? t.match.versus(match.homeTeam.name, match.awayTeam.name) : t.match.details}>
       <header className="detail__top">
         <button className="page__back" onClick={onClose}>{t.common.back}</button>
         <span className="detail__actions">
@@ -85,26 +111,51 @@ export function MatchPage({ leagueCode, matchId, leagueName, pushed, watchMatch,
         : !error && <Skeleton rows={4} height={22} />}
       {detail && match && <Scorers events={detail.events} leagueCode={match.leagueCode} />}
       {match && !detail && !error && <Skeleton rows={6} />}
-      {error && !detail && <EmptyState icon="⚠️" title={t.match.cantLoad} hint={t.match.cantLoadHint} />}
+      {error && !detail && <EmptyState icon="⚠️" title={t.match.cantLoad} hint={t.match.cantLoadHint} onRetry={retry} />}
 
       {detail && match && (
         <>
-          <nav className="tabs detail__tabs" aria-label={t.match.sections}>
-            {tabs.map(known => (
-              <button key={known} className={known === tab ? 'tab tab--active' : 'tab'} onClick={() => pickTab(known)}>
-                {tabLabel(known, t)}
-              </button>
-            ))}
-          </nav>
+          <TabBar
+            className="tabs detail__tabs"
+            ariaLabel={t.match.sections}
+            options={tabOptions}
+            active={tab}
+            onChange={pickTab}
+            idPrefix={tabIdPrefix}
+          />
 
-          {tab === 'details' && <MatchOverview detail={detail} match={match} />}
-          {tab === 'lineups' && <Lineups lineups={detail.lineups} match={match} />}
-          {tab === 'events' && <Events events={detail.events} match={match} />}
-          {tab === 'stats' && (detail.stats.length > 0
-            ? <Stats stats={detail.stats} />
-            : <p className="detail__empty">{t.match.statsLater}</p>)}
-          {tab === 'standings' && <MatchStandings match={match} onNavigate={onNavigate} />}
-          {tab === 'squads' && <Squads match={match} />}
+          {opened.has('details') && (
+            <div role="tabpanel" id={`${tabIdPrefix}-panel-details`} aria-labelledby={`${tabIdPrefix}-tab-details`} hidden={tab !== 'details'}>
+              <MatchOverview detail={detail} match={match} />
+            </div>
+          )}
+          {opened.has('lineups') && (
+            <div role="tabpanel" id={`${tabIdPrefix}-panel-lineups`} aria-labelledby={`${tabIdPrefix}-tab-lineups`} hidden={tab !== 'lineups'}>
+              <Lineups lineups={detail.lineups} match={match} />
+            </div>
+          )}
+          {opened.has('events') && (
+            <div role="tabpanel" id={`${tabIdPrefix}-panel-events`} aria-labelledby={`${tabIdPrefix}-tab-events`} hidden={tab !== 'events'}>
+              <Events events={detail.events} match={match} />
+            </div>
+          )}
+          {opened.has('stats') && (
+            <div role="tabpanel" id={`${tabIdPrefix}-panel-stats`} aria-labelledby={`${tabIdPrefix}-tab-stats`} hidden={tab !== 'stats'}>
+              {detail.stats.length > 0
+                ? <Stats stats={detail.stats} />
+                : <p className="detail__empty">{t.match.statsLater}</p>}
+            </div>
+          )}
+          {opened.has('standings') && (
+            <div role="tabpanel" id={`${tabIdPrefix}-panel-standings`} aria-labelledby={`${tabIdPrefix}-tab-standings`} hidden={tab !== 'standings'}>
+              <MatchStandings match={match} onNavigate={onNavigate} />
+            </div>
+          )}
+          {opened.has('squads') && (
+            <div role="tabpanel" id={`${tabIdPrefix}-panel-squads`} aria-labelledby={`${tabIdPrefix}-tab-squads`} hidden={tab !== 'squads'}>
+              <Squads match={match} />
+            </div>
+          )}
           {tab !== 'squads' && tab !== 'standings' && <p className="detail__updated">{t.common.updated(formatTime(detail.lastUpdatedUtc))}</p>}
         </>
       )}
@@ -159,11 +210,11 @@ function Scorers({ events, leagueCode }: { events: MatchEvent[]; leagueCode: str
   return (
     <section className="scorers" aria-label={t.match.scorers}>
       <ul className="scorers__side scorers__side--home">
-        {home.map(scorer => <ScorerLine key={scorer.playerId ?? scorer.name} scorer={scorer} leagueCode={leagueCode} />)}
+        {home.map((scorer, i) => <ScorerLine key={scorer.playerId ?? `${scorer.name ?? 'unknown'}-${i}`} scorer={scorer} leagueCode={leagueCode} />)}
       </ul>
       <span className="scorers__ball" aria-hidden>⚽</span>
       <ul className="scorers__side scorers__side--away">
-        {away.map(scorer => <ScorerLine key={scorer.playerId ?? scorer.name} scorer={scorer} leagueCode={leagueCode} />)}
+        {away.map((scorer, i) => <ScorerLine key={scorer.playerId ?? `${scorer.name ?? 'unknown'}-${i}`} scorer={scorer} leagueCode={leagueCode} />)}
       </ul>
     </section>
   )
@@ -219,7 +270,7 @@ function Events({ events: all, match }: { events: MatchEvent[]; match: Match }) 
     <section aria-label={t.match.eventsLabel}>
       <ol className="events">
         {withRunningScore(events).map(({ event, score }, i) => (
-          <EventRow key={i} event={event} score={score} leagueCode={match.leagueCode} />
+          <EventRow key={`${event.type}-${event.side}-${event.clock}-${event.playerId ?? event.player ?? ''}-${i}`} event={event} score={score} leagueCode={match.leagueCode} />
         ))}
       </ol>
     </section>
@@ -270,10 +321,10 @@ function EventText({ event, leagueCode }: { event: MatchEvent; leagueCode: strin
     case 'Substitution':
       return (
         <>
-          <span className="event__in">▲ {player}</span>
+          <span className="event__in"><span aria-hidden>▲</span> {player}</span>
           {event.relatedPlayer && (
             <span className="event__out">
-              ▼ <PlayerName leagueCode={leagueCode} playerId={event.relatedPlayerId} name={event.relatedPlayer} />
+              <span aria-hidden>▼</span> <PlayerName leagueCode={leagueCode} playerId={event.relatedPlayerId} name={event.relatedPlayer} />
             </span>
           )}
         </>

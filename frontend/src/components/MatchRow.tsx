@@ -1,7 +1,9 @@
+import { memo } from 'react'
 import type { Match, Team } from '../api/types'
 import { isInPlay } from '../api/types'
 import type { Dictionary } from '../i18n/en'
 import { useI18n } from '../i18n/useI18n'
+import type { Route } from '../route'
 import { formatTime } from '../time'
 import { TeamLogo } from './common'
 import { OddsStrip } from './Odds'
@@ -31,19 +33,24 @@ interface Props {
   match: Match
   justScored: boolean
   showOdds: boolean
-  onOpen: () => void
+  onOpen?: () => void
+  onNavigate?: (route: Route) => void
 }
 
-export function MatchRow({ match, justScored, showOdds, onOpen }: Props) {
+export const MatchRow = memo(function MatchRow({ match, justScored, showOdds, onOpen, onNavigate }: Props) {
   const { t } = useI18n()
   const live = isInPlay(match.status)
   const minute = match.status === 'Live' ? (match.clock ?? t.status.liveShort) : statusLabel(match.status, t)
+  const handleClick = () => {
+    if (onOpen) onOpen()
+    else onNavigate?.({ view: 'match', leagueCode: match.leagueCode, matchId: match.id })
+  }
 
   return (
     <li>
       <button
         className={['match', live && 'match--live', match.status !== 'Scheduled' && 'match--started', justScored && 'match--goal'].filter(Boolean).join(' ')}
-        onClick={onOpen}
+        onClick={handleClick}
       >
         <span className="match__time">{formatTime(match.kickoff)}</span>
         <span className="match__minute">
@@ -61,4 +68,4 @@ export function MatchRow({ match, justScored, showOdds, onOpen }: Props) {
       </button>
     </li>
   )
-}
+})

@@ -112,7 +112,9 @@ public class LiveScoresHubTests(MatchEndpointsTests.Factory factory) : IClassFix
     [Theory]
     [InlineData("xyz.9", "42")]  // league not followed
     [InlineData("tur.1", "abc")] // not an ESPN id
-    public async Task Subscribing_to_an_unknown_match_fails(string leagueCode, string matchId)
+    [InlineData("tur.1", null)]  // null id from malformed client
+    [InlineData(null, "42")]     // null league from malformed client
+    public async Task Subscribing_to_an_unknown_match_fails(string? leagueCode, string? matchId)
     {
         var ex = await Assert.ThrowsAsync<HubException>(
             () => _connection.InvokeAsync(nameof(LiveScoresHub.SubscribeToMatch), leagueCode, matchId));

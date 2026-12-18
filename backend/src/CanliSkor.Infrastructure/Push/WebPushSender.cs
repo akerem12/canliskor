@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text.Json;
 using CanliSkor.Core.Abstractions;
 using CanliSkor.Core.Notifications;
@@ -33,26 +34,32 @@ internal sealed partial class WebPushSender : IPushSender
 
     public async Task<PushOutcome> SendAsync(PushSubscriber subscriber, PushNotification notification, CancellationToken cancellationToken = default)
     {
-        var subscription = new PushSubscription { Endpoint = subscriber.Endpoint };
-        subscription.SetKey(PushEncryptionKeyName.P256DH, subscriber.P256dh);
-        subscription.SetKey(PushEncryptionKeyName.Auth, subscriber.Auth);
-
-        // What sw.js reads.
-        var payload = JsonSerializer.Serialize(new { notification.Title, notification.Body, notification.Url, notification.Tag, notification.Icon }, PayloadJson);
-        var message = new PushMessage(payload)
-        {
-            TimeToLive = Math.Max(60, (int)notification.TimeToLive.TotalSeconds),
-            Urgency = PushMessageUrgency.High,
-        };
-
         try
         {
+            var subscription = new PushSubscription { Endpoint = subscriber.Endpoint };
+            subscription.SetKey(PushEncryptionKeyName.P256DH, subscriber.P256dh);
+            subscription.SetKey(PushEncryptionKeyName.Auth, subscriber.Auth);
+
+            // What sw.js reads.
+            var payload = JsonSerializer.Serialize(new { notification.Title, notification.Body, notification.Url, notification.Tag, notification.Icon }, PayloadJson);
+            var message = new PushMessage(payload)
+            {
+                TimeToLive = Math.Max(60, (int)notification.TimeToLive.TotalSeconds),
+                Urgency = PushMessageUrgency.High,
+            };
+
             await _client.RequestPushMessageDeliveryAsync(subscription, message, _authentication, cancellationToken);
             return PushOutcome.Sent;
         }
         catch (PushServiceClientException ex) when (ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone or HttpStatusCode.Forbidden)
         {
             // 404/410: the browser no longer has the subscription. 403: it was made for another key of ours.
+            return PushOutcome.Gone;
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException or CryptographicException)
+        {
+            // Corrupt subscription keys can never succeed on retry; drop the subscriber instead of retrying forever.
+            LogSendFailed(ex, new Uri(subscriber.Endpoint).Host);
             return PushOutcome.Gone;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
