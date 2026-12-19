@@ -2,6 +2,7 @@ import { Component } from 'react'
 import type { ErrorInfo, ReactNode } from 'react'
 import { en } from '../i18n/en'
 import type { Dictionary } from '../i18n/en'
+import { AlertTriangleIcon } from './Icons'
 
 interface Props {
   children: ReactNode
@@ -42,7 +43,7 @@ export class ErrorBoundary extends Component<Props, State> {
       <main className="page" role="alert">
         <div className="panel">
           <div className="empty">
-            <span className="empty__icon" aria-hidden>⚠️</span>
+            <span className="empty__icon" aria-hidden><AlertTriangleIcon size={28} /></span>
             <p className="empty__title">{t.common.errorTitle}</p>
             <p className="empty__hint">{t.common.errorHint}</p>
             <button className="empty__retry" onClick={this.handleReset}>

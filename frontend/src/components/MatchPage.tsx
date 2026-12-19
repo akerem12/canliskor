@@ -15,6 +15,7 @@ import { formatTime } from '../time'
 import type { Route } from '../route'
 import { tabFromUrl, writeTabToUrl } from '../urlTab'
 import { EmptyState, OwnGoalMark, Skeleton, TeamLogo } from './common'
+import { AlertTriangleIcon, BallIcon, BarChartIcon, CloseIcon, SubArrowsIcon } from './Icons'
 import { Lineups } from './Lineups'
 import { MatchOverview } from './MatchOverview'
 import { Squads } from './Squads'
@@ -104,20 +105,22 @@ export function MatchPage({ leagueCode, matchId, leagueName, pushed, watchMatch,
 
   return (
     <main id="main-content" className="detail" aria-label={match ? t.match.versus(match.homeTeam.name, match.awayTeam.name) : t.match.details}>
-      <header className="detail__top">
-        <button className="page__back" onClick={onClose}>{t.common.back}</button>
-        <span className="detail__actions">
-          {match && <MatchAlertButton match={match} />}
-          <button className="page__crumb" onClick={() => onNavigate({ view: 'league', leagueCode })}>{leagueName ?? leagueCode}</button>
-        </span>
-      </header>
+      <div className="match-hero">
+        <header className="detail__top">
+          <button className="page__back" onClick={onClose}>{t.common.back}</button>
+          <span className="detail__actions">
+            {match && <MatchAlertButton match={match} />}
+            <button className="page__crumb" onClick={() => onNavigate({ view: 'league', leagueCode })}>{leagueName ?? leagueCode}</button>
+          </span>
+        </header>
 
-      {match
-        ? <Scoreline match={match} onOpenTeam={teamId => onNavigate({ view: 'team', leagueCode, teamId })} />
-        : !error && <Skeleton rows={4} height={22} />}
-      {detail && match && <Scorers events={detail.events} leagueCode={match.leagueCode} />}
+        {match
+          ? <Scoreline match={match} onOpenTeam={teamId => onNavigate({ view: 'team', leagueCode, teamId })} />
+          : !error && <Skeleton rows={4} height={22} />}
+        {detail && match && <Scorers events={detail.events} leagueCode={match.leagueCode} />}
+      </div>
       {match && !detail && !error && <Skeleton rows={6} />}
-      {error && !detail && <EmptyState icon="⚠️" title={t.match.cantLoad} hint={t.match.cantLoadHint} onRetry={retry} />}
+      {error && !detail && <EmptyState icon={<AlertTriangleIcon size={28} />} title={t.match.cantLoad} hint={t.match.cantLoadHint} onRetry={retry} />}
 
       {detail && match && (
         <>
@@ -148,7 +151,7 @@ export function MatchPage({ leagueCode, matchId, leagueName, pushed, watchMatch,
           {opened.has('stats') && (
             <div role="tabpanel" id={`${tabIdPrefix}-panel-stats`} aria-labelledby={`${tabIdPrefix}-tab-stats`} hidden={tab !== 'stats'}>
               {detail.stats.length > 0
-                ? <Stats stats={detail.stats} />
+                ? <Stats stats={detail.stats} match={match} />
                 : <p className="detail__empty">{t.match.statsLater}</p>}
             </div>
           )}
@@ -177,9 +180,9 @@ function MatchStandings({ match, onNavigate }: { match: Match; onNavigate: (rout
   return (
     <section aria-label={t.match.standings}>
       {standings.loading && <Skeleton rows={12} />}
-      {standings.error && <EmptyState icon="📊" title={t.leagues.tableUnavailable} hint={t.leagues.sourceBusy} onRetry={standings.retry} />}
+      {standings.error && <EmptyState icon={<BarChartIcon size={28} />} title={t.leagues.tableUnavailable} hint={t.leagues.sourceBusy} onRetry={standings.retry} />}
       {standings.data && (standings.data.groups.length === 0
-        ? <EmptyState icon="📊" title={t.leagues.noTable} hint={t.leagues.noTableHintTeam} />
+        ? <EmptyState icon={<BarChartIcon size={28} />} title={t.leagues.noTable} hint={t.leagues.noTableHintTeam} />
         : <StandingsTable standings={standings.data} teamIds={[match.homeTeam.id, match.awayTeam.id]} onNavigate={onNavigate} />)}
     </section>
   )
@@ -218,7 +221,7 @@ function Scorers({ events, leagueCode }: { events: MatchEvent[]; leagueCode: str
       <ul className="scorers__side scorers__side--home">
         {home.map((scorer, i) => <ScorerLine key={scorer.playerId ?? `${scorer.name ?? 'unknown'}-${i}`} scorer={scorer} leagueCode={leagueCode} />)}
       </ul>
-      <span className="scorers__ball" aria-hidden>⚽</span>
+      <span className="scorers__ball" aria-hidden><BallIcon size={13} /></span>
       <ul className="scorers__side scorers__side--away">
         {away.map((scorer, i) => <ScorerLine key={scorer.playerId ?? `${scorer.name ?? 'unknown'}-${i}`} scorer={scorer} leagueCode={leagueCode} />)}
       </ul>
@@ -254,7 +257,7 @@ function TeamBadge({ team, onOpen }: { team: Team; onOpen: (teamId: string) => v
 
   return (
     <button className="scoreline__team" onClick={() => onOpen(team.id)} title={t.match.teamTitle(team.name)}>
-      <TeamLogo team={team} size={48} />
+      <TeamLogo team={team} size={56} />
       <span>{team.name}</span>
     </button>
   )
@@ -309,13 +312,13 @@ function EventIcon({ type }: { type: MatchEvent['type'] }) {
     case 'RedCard':
       return <span className="card card--red" role="img" aria-label={t.match.redCard} />
     case 'Substitution':
-      return <span className="event__icon" role="img" aria-label={t.match.substitution}>⇄</span>
+      return <span className="event__icon event__icon--sub" role="img" aria-label={t.match.substitution}><SubArrowsIcon size={14} /></span>
     case 'OwnGoal':
       return <OwnGoalMark />
     case 'PenaltyMissed':
-      return <span className="event__icon" role="img" aria-label={t.match.penaltyMissed}>❌</span>
+      return <span className="event__icon" role="img" aria-label={t.match.penaltyMissed}><CloseIcon size={13} className="event__miss-icon" /></span>
     default:
-      return <span className="event__icon" role="img" aria-label={t.match.goal}>⚽</span>
+      return <span className="event__icon event__icon--goal" role="img" aria-label={t.match.goal}><BallIcon size={14} /></span>
   }
 }
 
@@ -359,30 +362,81 @@ function EventText({ event, leagueCode }: { event: MatchEvent; leagueCode: strin
   }
 }
 
-function Stats({ stats }: { stats: MatchStat[] }) {
+const attackingStatTypes = new Set<MatchStat['type']>(['Shots', 'ShotsOnTarget', 'BlockedShots', 'Corners', 'Offsides'])
+const passingStatTypes = new Set<MatchStat['type']>(['TotalPasses', 'AccuratePasses', 'PassAccuracy', 'Crosses', 'LongBalls'])
+const defenseStatTypes = new Set<MatchStat['type']>(['Tackles', 'Interceptions', 'Clearances', 'Saves', 'Fouls', 'YellowCards', 'RedCards'])
+
+function Stats({ stats, match }: { stats: MatchStat[]; match: Match }) {
   const { t } = useI18n()
+  const possession = stats.find(s => s.type === 'Possession')
+  const attacking = stats.filter(s => attackingStatTypes.has(s.type))
+  const passing = stats.filter(s => passingStatTypes.has(s.type))
+  const defense = stats.filter(s => defenseStatTypes.has(s.type))
+  const other = stats.filter(
+    s => s.type !== 'Possession' && !attackingStatTypes.has(s.type) && !passingStatTypes.has(s.type) && !defenseStatTypes.has(s.type),
+  )
+
+  const formatStat = (type: MatchStat['type'], value: number) =>
+    type === 'PassAccuracy' ? `${value.toFixed(value % 1 === 0 ? 0 : 1)}%` : String(value)
+
+  const renderGroup = (title: string | null, items: MatchStat[]) => {
+    if (items.length === 0) return null
+    return (
+      <div className="stats-group">
+        {title && <h3 className="stats-group__title">{title}</h3>}
+        <dl className="stats">
+          {items.map(stat => {
+            const total = stat.home + stat.away
+            const homeShare = total > 0 ? (stat.home / total) * 100 : 50
+            const awayShare = 100 - homeShare
+            const homeLeads = stat.home > stat.away
+            const awayLeads = stat.away > stat.home
+            return (
+              <div key={stat.type} className="stat">
+                <dt className="stat__label">{t.match.stats[stat.type]}</dt>
+                <dd className="stat__values">
+                  <span className={homeLeads ? 'stat__num stat__num--lead' : awayLeads ? 'stat__num stat__num--trail' : 'stat__num'}>{formatStat(stat.type, stat.home)}</span>
+                  <span className="stat__bar" aria-hidden>
+                    <span className="stat__bar-home" style={{ width: `${homeShare}%` }} />
+                    <span className="stat__bar-away" style={{ width: `${awayShare}%` }} />
+                  </span>
+                  <span className={awayLeads ? 'stat__num stat__num--lead' : homeLeads ? 'stat__num stat__num--trail' : 'stat__num'}>{formatStat(stat.type, stat.away)}</span>
+                </dd>
+              </div>
+            )
+          })}
+        </dl>
+      </div>
+    )
+  }
 
   return (
-    <section aria-label={t.match.statistics}>
-      <dl className="stats">
-        {stats.map(stat => {
-          const total = stat.home + stat.away
-          const homeShare = total > 0 ? (stat.home / total) * 100 : 50
-          const format = (value: number) => (stat.type === 'Possession' ? `${Math.round(value)}%` : String(value))
-          return (
-            <div key={stat.type} className="stat">
-              <dt className="stat__label">{t.match.stats[stat.type]}</dt>
-              <dd className="stat__values">
-                <span>{format(stat.home)}</span>
-                <span className="stat__bar" aria-hidden>
-                  <span className="stat__bar-home" style={{ width: `${homeShare}%` }} />
-                </span>
-                <span>{format(stat.away)}</span>
-              </dd>
+    <section aria-label={t.match.statistics} className="stats-section">
+      {possession && (() => {
+        const homePct = Math.round(possession.home)
+        const awayPct = Math.round(possession.away)
+        return (
+          <div className="stat-possession">
+            <div className="stat-possession__head">
+              <span className="stat-possession__team">{match.homeTeam.shortName}</span>
+              <span className="stat-possession__label">{t.match.stats.Possession}</span>
+              <span className="stat-possession__team">{match.awayTeam.shortName}</span>
             </div>
-          )
-        })}
-      </dl>
+            <div className="stat-possession__nums">
+              <span className={homePct >= awayPct ? 'stat-possession__pct stat-possession__pct--lead' : 'stat-possession__pct'}>{homePct}%</span>
+              <span className={awayPct > homePct ? 'stat-possession__pct stat-possession__pct--lead' : 'stat-possession__pct'}>{awayPct}%</span>
+            </div>
+            <div className="stat-possession__bar" aria-hidden>
+              <span className="stat-possession__fill-home" style={{ width: `${homePct}%` }} />
+              <span className="stat-possession__fill-away" style={{ width: `${awayPct}%` }} />
+            </div>
+          </div>
+        )
+      })()}
+      {renderGroup(t.match.statsGroups.attacking, attacking)}
+      {renderGroup(t.match.statsGroups.passing, passing)}
+      {renderGroup(t.match.statsGroups.defenseDiscipline, defense)}
+      {renderGroup(null, other)}
     </section>
   )
 }

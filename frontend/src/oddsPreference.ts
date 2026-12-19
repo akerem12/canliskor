@@ -2,14 +2,14 @@ import { useCallback, useEffect, useState } from 'react'
 
 export const OddsStorageKey = 'canliskor.odds.v1'
 
-/** Odds show in the match list unless they were switched off earlier. */
-export const initialShowOdds = (stored: string | null): boolean => stored !== 'off'
+/** Odds are hidden in the match list until the visitor switches them on. */
+export const initialShowOdds = (stored: string | null): boolean => stored === 'on'
 
 function readStored(): boolean {
   try {
     return initialShowOdds(window.localStorage.getItem(OddsStorageKey))
   } catch {
-    return true
+    return false
   }
 }
 

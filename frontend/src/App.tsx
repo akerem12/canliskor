@@ -5,12 +5,17 @@ import { ConnectionBadge } from './components/ConnectionBadge'
 import { DateNav, MaxDaysAway } from './components/DateNav'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { HeaderTools } from './components/HeaderTools'
+import { ActivityIcon, CalendarIcon, LayoutGridIcon, StarIcon } from './components/Icons'
 import { LeaguePage, LeaguesPage } from './components/LeaguePages'
 import { LeagueSection } from './components/LeagueSection'
+import { LeftSidebar } from './components/LeftSidebar'
+import { LiveSpotlight } from './components/LiveSpotlight'
 import { MatchPage } from './components/MatchPage'
 import { MatchRow } from './components/MatchRow'
+import { RightRail } from './components/RightRail'
 import { TabBar } from './components/TabBar'
 import { TeamPage } from './components/TeamPage'
+import { TeamSearchBox } from './components/TeamSearchBox'
 import { AlertsContext, useAlertsController } from './alerts/useAlerts'
 import { FavoritesPage } from './favorites/FavoritesPage'
 import { pinFavorites } from './favorites/pinned'
@@ -108,104 +113,169 @@ export default function App() {
 
   const leagueOf = (code: string) => leagues.find(l => l.code === code)
   const routeKey = JSON.stringify(route)
+  const totalLiveCount = useMemo(
+    () => leagues.reduce((sum, league) => sum + league.matches.filter(m => isInPlay(m.status)).length, 0),
+    [leagues],
+  )
+  const matchesNavActive = route.view === 'matches' || route.view === 'match'
+  const leaguesNavActive = route.view === 'leagues' || route.view === 'league' || route.view === 'team'
+  const favNavActive = route.view === 'favorites'
+
+  const handleSelectLive = () => {
+    setDayOffset(0)
+    setFilter('live')
+    navigate({ view: 'matches' })
+  }
 
   return (
     <AlertsContext.Provider value={alerts.value}>
     <div className="app">
       <a className="skip-link" href="#main-content">{t.common.skipToContent}</a>
-      <div className="appbar">
-      <header className="topbar">
-        <div className="topbar__title">
-          <h1>
-            <button className="topbar__home" onClick={() => navigate({ view: 'matches' })}>
-              <LogoMark />
-              <span className="topbar__name">CanlıSkor</span>
-            </button>
-          </h1>
-          <span className="topbar__date">{formatLongDate(date, t)}</span>
-        </div>
-        <div className="topbar__side">
-          <ConnectionBadge status={status} />
-          <HeaderTools />
+      <header className="appbar">
+        <div className="appbar__inner">
+          <div className="appbar__left">
+            <h1 className="topbar__heading">
+              <button className="topbar__home" onClick={() => navigate({ view: 'matches' })}>
+                <LogoMark />
+                <span className="topbar__name">CanlıSkor</span>
+              </button>
+            </h1>
+            <nav className="mainnav" aria-label={t.nav.sections}>
+              <button
+                className={matchesNavActive ? 'mainnav__item mainnav__item--active' : 'mainnav__item'}
+                aria-current={matchesNavActive ? 'page' : undefined}
+                onClick={() => navigate({ view: 'matches' })}
+              >
+                {t.nav.matches}
+              </button>
+              <button
+                className={leaguesNavActive ? 'mainnav__item mainnav__item--active' : 'mainnav__item'}
+                aria-current={leaguesNavActive ? 'page' : undefined}
+                onClick={() => navigate({ view: 'leagues' })}
+              >
+                {t.nav.leagues}
+              </button>
+              <button
+                className={favNavActive ? 'mainnav__item mainnav__item--active' : 'mainnav__item'}
+                aria-current={favNavActive ? 'page' : undefined}
+                onClick={() => navigate({ view: 'favorites' })}
+              >
+                <StarIcon filled={favNavActive} size={14} className="mainnav__star" />
+                {t.nav.favourites}
+                {favoriteCount > 0 && <span className="mainnav__count">{favoriteCount}</span>}
+              </button>
+            </nav>
+          </div>
+
+          <div className="appbar__search">
+            <TeamSearchBox compact onNavigate={navigate} />
+          </div>
+
+          <div className="topbar__side">
+            <span className="topbar__date">{formatLongDate(date, t)}</span>
+            <ConnectionBadge status={status} />
+            <HeaderTools />
+          </div>
         </div>
       </header>
 
-      <nav className="mainnav" aria-label={t.nav.sections}>
+      <div className="shell">
+        <aside className="sidebar" aria-label={t.sidebar.competitions}>
+          <LeftSidebar
+            leagues={leagues}
+            route={route}
+            liveCount={totalLiveCount}
+            onSelectLive={handleSelectLive}
+            onNavigate={navigate}
+          />
+        </aside>
+
+        {/* Keyed by page, so each one fades in, isolates errors and starts with its own state. */}
+        <div className="main-col page-enter" key={routeKey}>
+          <ErrorBoundary key={routeKey} t={t} onReset={() => navigate({ view: 'matches' })}>
+          {route.view === 'match' && (
+            <MatchPage
+              leagueCode={route.leagueCode}
+              matchId={route.matchId}
+              leagueName={leagueOf(route.leagueCode)?.name}
+              pushed={leagueOf(route.leagueCode)?.matches.find(m => m.id === route.matchId)}
+              watchMatch={watchMatch}
+              onNavigate={navigate}
+              onClose={back}
+            />
+          )}
+          {route.view === 'team' && (
+            <TeamPage
+              key={`${route.leagueCode}/${route.teamId}`}
+              leagueCode={route.leagueCode}
+              teamId={route.teamId}
+              leagueName={leagueOf(route.leagueCode)?.name}
+              onNavigate={navigate}
+              onBack={back}
+            />
+          )}
+          {route.view === 'league' && (
+            <LeaguePage leagueCode={route.leagueCode} leagueName={leagueOf(route.leagueCode)?.name} onNavigate={navigate} onBack={back} />
+          )}
+          {route.view === 'leagues' && <LeaguesPage onNavigate={navigate} />}
+          {route.view === 'favorites' && <FavoritesPage onNavigate={navigate} />}
+          {route.view === 'matches' && (
+            <MatchList
+              dayOffset={dayOffset}
+              onDayChange={setDayOffset}
+              filter={filter}
+              onFilterChange={setFilter}
+              leagues={leagues}
+              loaded={loaded}
+              offline={status === 'offline'}
+              error={error}
+              onRetry={retry}
+              recentGoals={recentGoals}
+              onNavigate={navigate}
+            />
+          )}
+          </ErrorBoundary>
+
+          <footer className="footer">
+            {t.footer.line}
+            <span className="footer__note">{t.footer.note}</span>
+          </footer>
+        </div>
+
+        <aside className="aside-col" aria-label={t.rightRail.liveAndNext}>
+          <RightRail leagues={leagues} route={route} onNavigate={navigate} />
+        </aside>
+      </div>
+
+      <nav className="bottomnav" aria-label={t.nav.sections}>
         <button
-          className={route.view === 'matches' || route.view === 'match' ? 'mainnav__item mainnav__item--active' : 'mainnav__item'}
-          aria-current={route.view === 'matches' || route.view === 'match' ? 'page' : undefined}
+          className={matchesNavActive ? 'bottomnav__item bottomnav__item--active' : 'bottomnav__item'}
+          aria-current={matchesNavActive ? 'page' : undefined}
           onClick={() => navigate({ view: 'matches' })}
         >
-          {t.nav.matches}
+          <ActivityIcon size={20} />
+          <span>{t.nav.matches}</span>
         </button>
         <button
-          className={route.view === 'leagues' || route.view === 'league' || route.view === 'team' ? 'mainnav__item mainnav__item--active' : 'mainnav__item'}
-          aria-current={route.view === 'leagues' || route.view === 'league' || route.view === 'team' ? 'page' : undefined}
+          className={leaguesNavActive ? 'bottomnav__item bottomnav__item--active' : 'bottomnav__item'}
+          aria-current={leaguesNavActive ? 'page' : undefined}
           onClick={() => navigate({ view: 'leagues' })}
         >
-          {t.nav.leagues}
+          <LayoutGridIcon size={20} />
+          <span>{t.nav.leagues}</span>
         </button>
         <button
-          className={route.view === 'favorites' ? 'mainnav__item mainnav__item--active' : 'mainnav__item'}
-          aria-current={route.view === 'favorites' ? 'page' : undefined}
+          className={favNavActive ? 'bottomnav__item bottomnav__item--active' : 'bottomnav__item'}
+          aria-current={favNavActive ? 'page' : undefined}
           onClick={() => navigate({ view: 'favorites' })}
         >
-          <span aria-hidden>★</span> {t.nav.favourites}{favoriteCount > 0 && <span className="mainnav__count">{favoriteCount}</span>}
+          <span className="bottomnav__icon-wrap">
+            <StarIcon filled={favNavActive} size={20} />
+            {favoriteCount > 0 && <span className="bottomnav__badge">{favoriteCount}</span>}
+          </span>
+          <span>{t.nav.favourites}</span>
         </button>
       </nav>
-      </div>
-
-      {/* Keyed by page, so each one fades in, isolates errors and starts with its own state. */}
-      <div className="page-enter" key={routeKey}>
-        <ErrorBoundary key={routeKey} t={t} onReset={() => navigate({ view: 'matches' })}>
-        {route.view === 'match' && (
-          <MatchPage
-            leagueCode={route.leagueCode}
-            matchId={route.matchId}
-            leagueName={leagueOf(route.leagueCode)?.name}
-            pushed={leagueOf(route.leagueCode)?.matches.find(m => m.id === route.matchId)}
-            watchMatch={watchMatch}
-            onNavigate={navigate}
-            onClose={back}
-          />
-        )}
-        {route.view === 'team' && (
-          <TeamPage
-            key={`${route.leagueCode}/${route.teamId}`}
-            leagueCode={route.leagueCode}
-            teamId={route.teamId}
-            leagueName={leagueOf(route.leagueCode)?.name}
-            onNavigate={navigate}
-            onBack={back}
-          />
-        )}
-        {route.view === 'league' && (
-          <LeaguePage leagueCode={route.leagueCode} leagueName={leagueOf(route.leagueCode)?.name} onNavigate={navigate} onBack={back} />
-        )}
-        {route.view === 'leagues' && <LeaguesPage onNavigate={navigate} />}
-        {route.view === 'favorites' && <FavoritesPage onNavigate={navigate} />}
-        {route.view === 'matches' && (
-          <MatchList
-            dayOffset={dayOffset}
-            onDayChange={setDayOffset}
-            filter={filter}
-            onFilterChange={setFilter}
-            leagues={leagues}
-            loaded={loaded}
-            offline={status === 'offline'}
-            error={error}
-            onRetry={retry}
-            recentGoals={recentGoals}
-            onNavigate={navigate}
-          />
-        )}
-        </ErrorBoundary>
-      </div>
-
-      <footer className="footer">
-        {t.footer.line}
-        <span className="footer__note">{t.footer.note}</span>
-      </footer>
     </div>
     </AlertsContext.Provider>
   )
@@ -261,6 +331,10 @@ function MatchList({ dayOffset, onDayChange, filter, onFilterChange, leagues, lo
 
   return (
     <>
+      {isToday && liveCount > 0 && (
+        <LiveSpotlight leagues={liveLeagues} recentGoals={recentGoals} onNavigate={onNavigate} />
+      )}
+
       <DateNav offset={dayOffset} onChange={onDayChange} />
 
       <div className="listbar">
@@ -293,7 +367,7 @@ function MatchList({ dayOffset, onDayChange, filter, onFilterChange, leagues, lo
         ) : shown.length === 0 ? (
           <div className="panel">
             <EmptyState
-              icon="📅"
+              icon={<CalendarIcon size={28} />}
               title={emptyTitle}
               hint={effectiveFilter === 'live' ? t.matchList.hintLive : t.matchList.hintOther}
             />
@@ -303,7 +377,7 @@ function MatchList({ dayOffset, onDayChange, filter, onFilterChange, leagues, lo
             {pinned.teamMatches.length > 0 && (
               <section className="league league--pinned" aria-label={t.matchList.yourTeams}>
                 <header className="league__header">
-                  <h2><span aria-hidden>★</span> {t.matchList.yourTeams}</h2>
+                  <h2><StarIcon filled size={14} className="league__star" /> {t.matchList.yourTeams}</h2>
                 </header>
                 <ul className="league__matches">
                   {pinned.teamMatches.map(match => (

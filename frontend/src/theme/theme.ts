@@ -4,7 +4,7 @@ export type Theme = 'dark' | 'light'
 export const ThemeStorageKey = 'canliskor.theme.v1'
 
 /** The browser's own bars (mobile address bar) take the page's colour. */
-export const themeColors: Record<Theme, string> = { dark: '#0a0e17', light: '#f1f5f9' }
+export const themeColors: Record<Theme, string> = { dark: '#0f1115', light: '#f3f4f6' }
 
 /** The theme picked earlier; dark, the site's own look, if none was. */
 export const initialTheme = (stored: string | null): Theme => (stored === 'light' ? 'light' : 'dark')

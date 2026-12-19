@@ -1,6 +1,8 @@
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import type { Team } from '../api/types'
 import { useI18n } from '../i18n/useI18n'
+import { BallIcon } from './Icons'
 
 /** A team's crest. A missing or broken image gives a plain grey shield of the same size, so rows stay aligned. */
 export function TeamLogo({ team, size }: { team: Team; size: number }) {
@@ -14,6 +16,41 @@ export function TeamLogo({ team, size }: { team: Team; size: number }) {
         <path d="M12 2.5 4.5 5v6.2c0 4.6 3 8.4 7.5 10.3 4.5-1.9 7.5-5.7 7.5-10.3V5z" />
       </svg>
     )
+}
+
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return '?'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+}
+
+/** Circular portrait photo for players & coaches, gracefully falling back to initials if missing or broken. */
+export function PlayerAvatar({ photoUrl, name, size = 32 }: { photoUrl: string | null | undefined; name: string; size?: number }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  const valid = photoUrl && failedUrl !== photoUrl
+
+  return valid ? (
+    <img
+      className="avatar"
+      src={photoUrl}
+      alt=""
+      width={size}
+      height={size}
+      style={{ width: size, height: size }}
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      onError={() => setFailedUrl(photoUrl)}
+    />
+  ) : (
+    <span
+      className="avatar avatar--fallback"
+      style={{ width: size, height: size, fontSize: Math.max(10, Math.round(size * 0.36)) }}
+      aria-hidden
+    >
+      {initialsOf(name)}
+    </span>
+  )
 }
 
 /** The site's mark: a goal frame with a ball in the net. Frame and net take their colours from the theme. */
@@ -36,7 +73,7 @@ export function OwnGoalMark({ compact = false, count = 1 }: { compact?: boolean;
 
   return (
     <span className="own-goal" role="img" aria-label={t.lineups.ownGoal} title={t.lineups.ownGoal}>
-      {!compact && <span className="own-goal__ball">⚽</span>}
+      {!compact && <BallIcon size={14} className="own-goal__ball" />}
       <span className="own-goal__badge">{t.match.ownGoalShort}{count > 1 ? count : ''}</span>
     </span>
   )
@@ -54,7 +91,7 @@ export function Skeleton({ rows, height = 18 }: { rows: number; height?: number 
 }
 
 /** Shown where there is nothing to show: no data yet, none at all, or a failed load (then with a retry). */
-export function EmptyState({ icon, title, hint, onRetry }: { icon: string; title: string; hint?: string; onRetry?: () => void }) {
+export function EmptyState({ icon, title, hint, onRetry }: { icon: ReactNode; title: string; hint?: string; onRetry?: () => void }) {
   const { t } = useI18n()
 
   return (

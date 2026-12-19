@@ -8,6 +8,8 @@ public sealed record Squad(string LeagueCode, string TeamId, string TeamName, IR
 /// <param name="Nationality">Country name, e.g. "Türkiye". Null if unknown.</param>
 /// <param name="FlagUrl">That country's flag. Null if unknown.</param>
 /// <param name="Season">Null if the provider has no numbers for the player this season.</param>
+/// <param name="PhotoUrl">Portrait image URL when enriched.</param>
+/// <param name="MarketValue">Formatted market value (e.g. "€65.00M") when enriched.</param>
 public sealed record SquadPlayer(
     string Id,
     string Name,
@@ -16,7 +18,9 @@ public sealed record SquadPlayer(
     int? Age,
     string? Nationality,
     string? FlagUrl = null,
-    SquadPlayerSeason? Season = null);
+    SquadPlayerSeason? Season = null,
+    string? PhotoUrl = null,
+    string? MarketValue = null);
 
 /// <summary>A player's season so far in the league the squad was asked for.</summary>
 /// <param name="Appearances">Matches played in, from the start or as a substitute.</param>

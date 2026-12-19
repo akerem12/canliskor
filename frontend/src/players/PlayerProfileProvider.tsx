@@ -3,7 +3,8 @@ import type { ReactNode } from 'react'
 import { getPlayer } from '../api/http'
 import type { PlayerProfile } from '../api/types'
 import { useFetch } from '../api/useFetch'
-import { EmptyState, Skeleton, TeamLogo } from '../components/common'
+import { EmptyState, PlayerAvatar, Skeleton, TeamLogo } from '../components/common'
+import { CloseIcon, UserIcon } from '../components/Icons'
 import { TabBar } from '../components/TabBar'
 import { useI18n } from '../i18n/useI18n'
 import { competitionLabel, statLines, totalStats } from './playerStats'
@@ -64,6 +65,7 @@ function PlayerProfileDialog({ player, onClose }: { player: PlayerRef; onClose: 
     >
       <div className="sheet__body">
         <header className="profile__top">
+          <PlayerAvatar photoUrl={data?.photoUrl ?? null} name={data?.name ?? player.name} size={56} />
           <div className="sheet__who">
             <h2 id={titleId} className="profile__name">{data?.name ?? player.name}</h2>
             {subtitle && <span>{subtitle}</span>}
@@ -73,12 +75,15 @@ function PlayerProfileDialog({ player, onClose }: { player: PlayerRef; onClose: 
                 {data.team.name}
               </span>
             )}
+            {data?.injuries?.some(item => item.isCurrent) && (
+              <span className="profile__injured-badge">{t.player.injuredNow}</span>
+            )}
           </div>
-          <button className="sheet__close" onClick={() => dialogRef.current?.close()} aria-label={t.common.close}>×</button>
+          <button className="sheet__close" onClick={() => dialogRef.current?.close()} aria-label={t.common.close}><CloseIcon size={16} /></button>
         </header>
 
         {profile.loading && <Skeleton rows={7} />}
-        {profile.error && <EmptyState icon="👤" title={t.player.cantLoad} onRetry={profile.retry} />}
+        {profile.error && <EmptyState icon={<UserIcon size={28} />} title={t.player.cantLoad} onRetry={profile.retry} />}
         {data && <ProfileBody profile={data} />}
       </div>
     </dialog>
@@ -110,6 +115,12 @@ function ProfileBody({ profile }: { profile: PlayerProfile }) {
   if (profile.age !== null) facts.push([t.player.age, profile.age])
   if (profile.heightCm !== null) facts.push([t.player.height, `${profile.heightCm} cm`])
   if (profile.position) facts.push([t.player.position, t.positions[profile.position]])
+  if (profile.preferredFoot) {
+    const key = profile.preferredFoot.toLowerCase() as keyof typeof t.player.foot
+    facts.push([t.player.preferredFoot, t.player.foot[key] ?? profile.preferredFoot])
+  }
+  if (profile.marketValue) facts.push([t.player.marketValue, profile.marketValue])
+  if (profile.contractUntil) facts.push([t.player.contractUntil, profile.contractUntil])
 
   return (
     <>
@@ -153,6 +164,45 @@ function ProfileBody({ profile }: { profile: PlayerProfile }) {
         </>
       ) : (
         <p className="sheet__empty">{t.player.noStats}</p>
+      )}
+
+      {profile.injuries && (
+        <section className="injuries" aria-label={t.player.healthTitle}>
+          <h3 className="detail__heading">{t.player.healthTitle}</h3>
+          {profile.injuries.length === 0 ? (
+            <p className="injuries__empty">{t.player.noInjuries}</p>
+          ) : (
+            <ul className="injuries__list">
+              {profile.injuries.map((item, idx) => (
+                <li
+                  key={`${item.name}-${item.startDate ?? idx}`}
+                  className={[
+                    'injury',
+                    item.isCurrent && 'injury--current',
+                    item.isSuspension && 'injury--suspension',
+                  ].filter(Boolean).join(' ')}
+                >
+                  <div className="injury__main">
+                    <strong className="injury__name">{item.name}</strong>
+                    <div className="injury__badges">
+                      {item.isCurrent && <span className="injury__badge injury__badge--current">{t.player.ongoing}</span>}
+                      {item.isSuspension && <span className="injury__badge">{t.player.suspended}</span>}
+                    </div>
+                  </div>
+                  <div className="injury__meta">
+                    {(item.startDate || item.endDate) && (
+                      <span>{item.startDate ?? '?'} – {item.endDate ?? t.player.ongoing}</span>
+                    )}
+                    {item.duration && <span>{item.duration}</span>}
+                    {item.gamesMissed != null && item.gamesMissed > 0 && (
+                      <span>{t.player.gamesMissed(item.gamesMissed)}</span>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
     </>
   )

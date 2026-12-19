@@ -85,7 +85,24 @@ export interface MatchAssist {
 }
 
 export type MatchStatType =
-  | 'Possession' | 'Shots' | 'ShotsOnTarget' | 'Corners' | 'Fouls' | 'Offsides' | 'YellowCards' | 'RedCards' | 'Saves'
+  | 'Possession'
+  | 'Shots'
+  | 'ShotsOnTarget'
+  | 'BlockedShots'
+  | 'Corners'
+  | 'Offsides'
+  | 'TotalPasses'
+  | 'AccuratePasses'
+  | 'PassAccuracy'
+  | 'Crosses'
+  | 'LongBalls'
+  | 'Tackles'
+  | 'Interceptions'
+  | 'Clearances'
+  | 'Fouls'
+  | 'YellowCards'
+  | 'RedCards'
+  | 'Saves'
 
 export interface MatchStat {
   type: MatchStatType
@@ -227,6 +244,24 @@ export interface StandingsRow {
   noteColor: string | null
 }
 
+export interface CoachInfo {
+  name: string
+  age: number | null
+  photoUrl: string | null
+  since: string | null
+  license: string | null
+}
+
+export interface PlayerInjury {
+  name: string
+  startDate: string | null
+  endDate: string | null
+  duration: string | null
+  gamesMissed: number | null
+  isCurrent: boolean
+  isSuspension: boolean
+}
+
 export interface TeamProfile {
   leagueCode: string
   team: Team
@@ -243,6 +278,8 @@ export interface TeamProfile {
   /** Names of the competitions those matches belong to; not all of them are followed. */
   competitions: Competition[]
   lastUpdatedUtc: string
+  coach?: CoachInfo | null
+  marketValue?: string | null
 }
 
 /** A team found by name, with the league it was found in (its page opens under that one). */
@@ -278,6 +315,8 @@ export interface SquadPlayer {
   flagUrl: string | null
   /** This season in the squad's league; null if the data source has no numbers for the player. */
   season: SquadPlayerSeason | null
+  photoUrl?: string | null
+  marketValue?: string | null
 }
 
 export interface SquadPlayerSeason {
@@ -302,6 +341,11 @@ export interface PlayerProfile {
   /** This season, one entry per competition, the player's main league first. */
   competitions: PlayerCompetitionStats[]
   lastUpdatedUtc: string
+  photoUrl?: string | null
+  preferredFoot?: string | null
+  marketValue?: string | null
+  contractUntil?: string | null
+  injuries?: PlayerInjury[] | null
 }
 
 export interface PlayerCompetitionStats {

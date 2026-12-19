@@ -11,6 +11,7 @@ import type { Route } from '../route'
 import { formatDayLabel, formatLongDate, istanbulToday } from '../time'
 import { tabFromUrl, writeTabToUrl } from '../urlTab'
 import { EmptyState, Skeleton } from './common'
+import { BarChartIcon, CalendarIcon, ChevronRightIcon, TrophyIcon } from './Icons'
 import { MatchRow } from './MatchRow'
 import { StandingsTable } from './StandingsTable'
 import { TabBar } from './TabBar'
@@ -32,14 +33,14 @@ export function LeaguesPage({ onNavigate }: { onNavigate: (route: Route) => void
       <p className="page__intro">{t.leagues.intro}</p>
 
       {competitions.loading && <Skeleton rows={8} height={44} />}
-      {competitions.error && <EmptyState icon="🏆" title={t.leagues.cantLoad} onRetry={competitions.retry} />}
+      {competitions.error && <EmptyState icon={<TrophyIcon size={28} />} title={t.leagues.cantLoad} onRetry={competitions.retry} />}
       {competitions.data && (
         <ul className="league-list">
           {competitions.data.map(league => (
             <li key={league.code}>
               <button className="league-list__item" onClick={() => onNavigate({ view: 'league', leagueCode: league.code })}>
                 <span>{league.name}</span>
-                <span aria-hidden>›</span>
+                <ChevronRightIcon size={16} className="league-list__chevron" />
               </button>
               <FavoriteButton league={league} size="large" />
             </li>
@@ -111,9 +112,9 @@ export function LeaguePage({ leagueCode, leagueName, onNavigate, onBack }: Leagu
           hidden={tab !== 'standings'}
         >
           {standings.loading && <Skeleton rows={12} />}
-          {standings.error && <EmptyState icon="📊" title={t.leagues.tableUnavailable} hint={t.leagues.sourceBusy} onRetry={standings.retry} />}
+          {standings.error && <EmptyState icon={<BarChartIcon size={28} />} title={t.leagues.tableUnavailable} hint={t.leagues.sourceBusy} onRetry={standings.retry} />}
           {standings.data && (standings.data.groups.length === 0
-            ? <EmptyState icon="📊" title={t.leagues.noTable} hint={t.leagues.noTableHintLeague} />
+            ? <EmptyState icon={<BarChartIcon size={28} />} title={t.leagues.noTable} hint={t.leagues.noTableHintLeague} />
             : <StandingsTable standings={standings.data} onNavigate={onNavigate} />)}
         </section>
       )}
@@ -203,12 +204,12 @@ function SeasonMatches({ leagueCode, active, onNavigate }: { leagueCode: string;
   if (season.error && !data) {
     return (
       <section className="panel">
-        <EmptyState icon="📅" title={t.leagues.seasonUnavailable} hint={t.leagues.sourceBusy} onRetry={season.retry} />
+        <EmptyState icon={<CalendarIcon size={28} />} title={t.leagues.seasonUnavailable} hint={t.leagues.sourceBusy} onRetry={season.retry} />
       </section>
     )
   }
   if (days.length === 0) {
-    return <section className="panel"><EmptyState icon="📅" title={t.leagues.noSeasonMatches} /></section>
+    return <section className="panel"><EmptyState icon={<CalendarIcon size={28} />} title={t.leagues.noSeasonMatches} /></section>
   }
 
   return (

@@ -14,20 +14,43 @@ namespace CanliSkor.Infrastructure.Espn;
 /// </summary>
 internal static partial class EspnSummaryMapper
 {
-    // ESPN statistic name → ours. Other statistics (passes, tackles, ...) aren't shown.
-    // Before kickoff ESPN sends season totals here instead (goal difference etc.), which don't match any name.
+    // ESPN statistic name → ours. Before kickoff ESPN sends season totals here instead (goal difference etc.),
+    // which don't match any name.
     private static readonly Dictionary<string, MatchStatType> StatNames = new()
     {
         ["possessionPct"] = MatchStatType.Possession,
         ["totalShots"] = MatchStatType.Shots,
         ["shotsOnTarget"] = MatchStatType.ShotsOnTarget,
+        ["blockedShots"] = MatchStatType.BlockedShots,
         ["wonCorners"] = MatchStatType.Corners,
-        ["foulsCommitted"] = MatchStatType.Fouls,
         ["offsides"] = MatchStatType.Offsides,
+        ["totalPasses"] = MatchStatType.TotalPasses,
+        ["accuratePasses"] = MatchStatType.AccuratePasses,
+        ["passPct"] = MatchStatType.PassAccuracy,
+        ["totalCrosses"] = MatchStatType.Crosses,
+        ["totalLongBalls"] = MatchStatType.LongBalls,
+        ["totalTackles"] = MatchStatType.Tackles,
+        ["interceptions"] = MatchStatType.Interceptions,
+        ["totalClearance"] = MatchStatType.Clearances,
+        ["foulsCommitted"] = MatchStatType.Fouls,
         ["yellowCards"] = MatchStatType.YellowCards,
         ["redCards"] = MatchStatType.RedCards,
         ["saves"] = MatchStatType.Saves,
     };
+
+    // Extended stats are omitted when both sides report 0 (some leagues leave tracking empty in ESPN's feed).
+    private static readonly HashSet<MatchStatType> ExtendedStats =
+    [
+        MatchStatType.BlockedShots,
+        MatchStatType.TotalPasses,
+        MatchStatType.AccuratePasses,
+        MatchStatType.PassAccuracy,
+        MatchStatType.Crosses,
+        MatchStatType.LongBalls,
+        MatchStatType.Tackles,
+        MatchStatType.Interceptions,
+        MatchStatType.Clearances,
+    ];
 
     /// <returns>Null if the summary has no usable match header, or the match belongs to another league.</returns>
     public static MatchDetail? Map(EspnSummaryResponse response, string leagueCode)
@@ -351,6 +374,7 @@ internal static partial class EspnSummaryMapper
 
         return Enum.GetValues<MatchStatType>()
             .Where(type => home.ContainsKey(type) && away.ContainsKey(type))
+            .Where(type => !ExtendedStats.Contains(type) || home[type] > 0 || away[type] > 0)
             .Select(type => new MatchStat(type, home[type], away[type]))
             .ToList();
     }
@@ -366,6 +390,18 @@ internal static partial class EspnSummaryMapper
             {
                 values[type] = value;
             }
+        }
+
+        // Compute pass accuracy from exact counts when available (ESPN rounds passPct to one decimal fraction like 0.8).
+        if (values.TryGetValue(MatchStatType.TotalPasses, out var total)
+            && values.TryGetValue(MatchStatType.AccuratePasses, out var accurate)
+            && total > 0)
+        {
+            values[MatchStatType.PassAccuracy] = Math.Round(accurate / total * 100, 1);
+        }
+        else if (values.TryGetValue(MatchStatType.PassAccuracy, out var pct) && pct > 0 && pct <= 1)
+        {
+            values[MatchStatType.PassAccuracy] = Math.Round(pct * 100, 1);
         }
 
         return values;

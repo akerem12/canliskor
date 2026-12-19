@@ -1,5 +1,6 @@
 import { useContext } from 'react'
 import { AlertsContext } from '../alerts/useAlerts'
+import { StarIcon } from '../components/Icons'
 import { useI18n } from '../i18n/useI18n'
 import type { FavoriteLeague, FavoriteTeam } from './favorites'
 import { isFavoriteLeague, isFavoriteTeam } from './favorites'
@@ -41,7 +42,7 @@ export function FavoriteButton(props: Props) {
         }
       }}
     >
-      {active ? '★' : '☆'}
+      <StarIcon filled={active} size={props.size === 'large' ? 20 : 16} />
     </button>
   )
 }

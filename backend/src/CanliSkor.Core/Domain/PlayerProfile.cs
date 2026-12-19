@@ -1,5 +1,15 @@
 namespace CanliSkor.Core.Domain;
 
+/// <summary>An injury or absence (suspension, national call-up) entry for a player.</summary>
+public sealed record PlayerInjury(
+    string Name,
+    string? StartDate,
+    string? EndDate,
+    string? Duration,
+    int? GamesMissed,
+    bool IsCurrent,
+    bool IsSuspension);
+
 /// <summary>Who a player is, and what they have done this season in each competition.</summary>
 /// <param name="Position">Null if the provider doesn't say.</param>
 /// <param name="Nationality">Country name, e.g. "Germany". Null if unknown.</param>
@@ -7,6 +17,11 @@ namespace CanliSkor.Core.Domain;
 /// <param name="HeightCm">Null if unknown.</param>
 /// <param name="Team">The club the player is registered with. Null if unknown.</param>
 /// <param name="Competitions">This season's competitions with at least one statistic, the player's main league first.</param>
+/// <param name="PhotoUrl">Portrait image URL when enriched.</param>
+/// <param name="PreferredFoot">e.g. "right", "left", "both" when enriched.</param>
+/// <param name="MarketValue">Formatted market value (e.g. "€65.00M") when enriched.</param>
+/// <param name="ContractUntil">ISO date string (e.g. "2029-06-30") when enriched.</param>
+/// <param name="Injuries">Recent injuries and absences (newest first) when enriched; null if enrichment wasn't available.</param>
 public sealed record PlayerProfile(
     string Id,
     string Name,
@@ -17,7 +32,12 @@ public sealed record PlayerProfile(
     int? Age,
     int? HeightCm,
     Team? Team,
-    IReadOnlyList<PlayerCompetitionStats> Competitions);
+    IReadOnlyList<PlayerCompetitionStats> Competitions,
+    string? PhotoUrl = null,
+    string? PreferredFoot = null,
+    string? MarketValue = null,
+    string? ContractUntil = null,
+    IReadOnlyList<PlayerInjury>? Injuries = null);
 
 /// <summary>One player's season in one competition. All counts.</summary>
 /// <param name="Name">E.g. "2026-27 Turkish Super Lig".</param>

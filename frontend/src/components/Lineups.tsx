@@ -7,7 +7,8 @@ import type { Shirt } from '../lineups'
 import { pitchName, pitchRows, shirtColors } from '../lineups'
 import { usePlayerProfile } from '../players/usePlayerProfile'
 import { formatMatchDate, formatTime } from '../time'
-import { OwnGoalMark, Skeleton } from './common'
+import { OwnGoalMark, Skeleton, TeamLogo } from './common'
+import { BallIcon, CloseIcon } from './Icons'
 
 interface Props {
   lineups: MatchLineups | null
@@ -61,9 +62,23 @@ export function Lineups({ lineups, match }: Props) {
 
   return (
     <section aria-label={t.lineups.title}>
+      <div className="pitch-header">
+        <div className="pitch-header__side">
+          <TeamLogo team={match.homeTeam} size={22} />
+          <span className="pitch-header__name">{match.homeTeam.shortName}</span>
+          <span className="pitch-header__formation">{lineups.home.formation}</span>
+        </div>
+        <div className="pitch-header__side pitch-header__side--away">
+          <span className="pitch-header__formation">{lineups.away.formation}</span>
+          <span className="pitch-header__name">{match.awayTeam.shortName}</span>
+          <TeamLogo team={match.awayTeam} size={22} />
+        </div>
+      </div>
+
       <div className="pitch">
         {sides.map(({ side, lineup, team, shirt }) => (
           <div key={side} className={`pitch__half pitch__half--${side}`} aria-label={t.lineups.startingEleven(team.name)}>
+            <span className={`pitch__box pitch__box--${side}`} aria-hidden />
             <span className="pitch__team">{team.shortName} · {lineup.formation}</span>
             {pitchRows(lineup, side).map((row, i) => (
               <div key={i} className="pitch__row">
@@ -119,6 +134,7 @@ function PossibleLineups({ match }: { match: Match }) {
       <div className={home && away ? 'pitch pitch--possible' : 'pitch pitch--possible pitch--single'}>
         {sides.map(({ side, expected: known, team, shirt }) => known && (
           <div key={side} className={`pitch__half pitch__half--${side}`} aria-label={t.lineups.startingEleven(team.name)}>
+            <span className={`pitch__box pitch__box--${side}`} aria-hidden />
             <span className="pitch__team" title={source(known)}>{team.shortName} · {known.lineup.formation}</span>
             {pitchRows(known.lineup, side).map((row, i) => (
               <div key={i} className="pitch__row">
@@ -189,7 +205,7 @@ function PlayerMarks({ player, className }: { player: LineupPlayer; className?: 
 
   return (
     <span className={className ? `marks ${className}` : 'marks'}>
-      {goals > 0 && <span role="img" aria-label={t.lineups.goals(goals)}>⚽{goals > 1 ? goals : ''}</span>}
+      {goals > 0 && <span className="marks__goal" role="img" aria-label={t.lineups.goals(goals)}><BallIcon size={11} />{goals > 1 ? goals : ''}</span>}
       {assists > 0 && (
         <span className="assist-badge" role="img" aria-label={t.lineups.assists(assists)} title={t.match.assist}>
           A{assists > 1 ? assists : ''}
@@ -245,7 +261,7 @@ function PlayerSheet({ player, team, shirt, leagueCode, onClose }: Selected & { 
             <h2 id={titleId}>{player.name}</h2>
             <span>{[team.name, player.position && t.positions[player.position]].filter(Boolean).join(' · ')}</span>
           </div>
-          <button className="sheet__close" onClick={() => dialogRef.current?.close()} aria-label={t.common.close}>×</button>
+          <button className="sheet__close" onClick={() => dialogRef.current?.close()} aria-label={t.common.close}><CloseIcon size={16} /></button>
         </header>
 
         {played ? (

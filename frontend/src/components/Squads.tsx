@@ -4,7 +4,8 @@ import type { Match, PlayerPosition, SquadPlayer, Team } from '../api/types'
 import { useFetch } from '../api/useFetch'
 import { useI18n } from '../i18n/useI18n'
 import { PlayerName } from '../players/PlayerName'
-import { EmptyState, Skeleton } from './common'
+import { EmptyState, PlayerAvatar, Skeleton } from './common'
+import { UsersIcon } from './Icons'
 
 /** The order the groups are listed in; null collects players without a known position. */
 const positions: (PlayerPosition | null)[] = ['Goalkeeper', 'Defender', 'Midfielder', 'Forward', null]
@@ -41,8 +42,8 @@ export function TeamSquad({ leagueCode, team, showName = true, showSeason = fals
     <div className="squad">
       {showName && <h3 className="squad__team">{team.name}</h3>}
       {squad.loading && <Skeleton rows={8} />}
-      {squad.error && <EmptyState icon="👥" title={t.squad.unavailable} onRetry={squad.retry} />}
-      {allPlayers?.length === 0 && <EmptyState icon="👥" title={t.squad.empty} />}
+      {squad.error && <EmptyState icon={<UsersIcon size={28} />} title={t.squad.unavailable} onRetry={squad.retry} />}
+      {allPlayers?.length === 0 && <EmptyState icon={<UsersIcon size={28} />} title={t.squad.empty} />}
       {allPlayers && positions.map(position => {
         const players = allPlayers.filter(p => p.position === position)
         return players.length > 0 && (
@@ -75,6 +76,7 @@ function SquadRow({ player, leagueCode, showSeason }: { player: SquadPlayer; lea
   return (
     <li className="squad__player">
       <span className="squad__number">{player.jersey ?? '–'}</span>
+      <PlayerAvatar photoUrl={player.photoUrl} name={player.name} size={30} />
       <span className="squad__name">
         <PlayerName leagueCode={leagueCode} playerId={player.id} name={player.name} />
         {player.nationality && (
@@ -84,6 +86,7 @@ function SquadRow({ player, leagueCode, showSeason }: { player: SquadPlayer; lea
           </span>
         )}
       </span>
+      {player.marketValue && <span className="squad__value">{player.marketValue}</span>}
       {player.age !== null && <span className="squad__age">{t.squad.age(player.age)}</span>}
       {showSeason && (
         <span className="squad__season">

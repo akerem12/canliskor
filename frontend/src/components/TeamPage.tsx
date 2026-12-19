@@ -9,12 +9,14 @@ import type { Dictionary } from '../i18n/en'
 import { leagueCountryName } from '../i18n/names'
 import { useI18n } from '../i18n/useI18n'
 import { countryFlagUrl, domesticLeague, leagueCountryCode } from '../leagueCountry'
+import { useShowOdds } from '../oddsPreference'
 import type { Route } from '../route'
 import { formGuide, isFriendly, resultFor } from '../teamForm'
 import { seasonTimeline, timelinePoints } from '../teamTimeline'
 import { formatMatchDate, formatNumericDate, formatTime } from '../time'
 import { tabFromUrl, writeTabToUrl } from '../urlTab'
-import { EmptyState, Skeleton, TeamLogo } from './common'
+import { EmptyState, PlayerAvatar, Skeleton, TeamLogo } from './common'
+import { BarChartIcon, CalendarIcon, MapPinIcon, ShieldIcon, StadiumIcon, TrophyIcon } from './Icons'
 import { OddsStrip } from './Odds'
 import { TeamSquad } from './Squads'
 import { StandingsTable } from './StandingsTable'
@@ -101,7 +103,7 @@ export function TeamPage({ leagueCode, teamId, leagueName, onNavigate, onBack }:
 
       {team.loading && <TeamSkeleton />}
       {team.error && (
-        <EmptyState icon="🛡️" title={t.team.unavailable} hint={t.team.unavailableHint} onRetry={team.retry} />
+        <EmptyState icon={<ShieldIcon size={28} />} title={t.team.unavailable} hint={t.team.unavailableHint} onRetry={team.retry} />
       )}
 
       {team.data && (
@@ -146,9 +148,9 @@ function TeamStandings({ leagueCode, league, teamId, onNavigate }: {
     <section className="panel" aria-label={t.leagues.standings}>
       <h3 className="panel__title">{t.team.standingsOf(name)}</h3>
       {standings.loading && <Skeleton rows={8} />}
-      {standings.error && <EmptyState icon="📊" title={t.leagues.tableUnavailable} onRetry={standings.retry} />}
+      {standings.error && <EmptyState icon={<BarChartIcon size={28} />} title={t.leagues.tableUnavailable} onRetry={standings.retry} />}
       {standings.data && (standings.data.groups.length === 0
-        ? <EmptyState icon="📊" title={t.leagues.noTable} hint={t.leagues.noTableHintTeam} />
+        ? <EmptyState icon={<BarChartIcon size={28} />} title={t.leagues.noTable} hint={t.leagues.noTableHintTeam} />
         : <StandingsTable standings={standings.data} teamId={teamId} onNavigate={onNavigate} />)}
     </section>
   )
@@ -207,13 +209,41 @@ function Hero({ profile, league, competitions, onNavigate }: {
         {profile.stadium && (
           <span title={[profile.stadium, profile.stadiumCity].filter(Boolean).join(', ')}>
             <span className="visually-hidden">{t.team.stadium}: </span>
-            <span aria-hidden>🏟️</span> {profile.stadium}
+            <StadiumIcon size={15} /> {profile.stadium}
           </span>
         )}
         <span>
-          {homeFlag ? <Flag url={homeFlag} className="hero__league-icon" /> : <span aria-hidden>🏆</span>} {leagueLine}
+          {homeFlag ? <Flag url={homeFlag} className="hero__league-icon" /> : <TrophyIcon size={14} />} {leagueLine}
         </span>
       </div>
+
+      {(profile.coach || profile.marketValue) && (
+        <div className="hero__coach">
+          {profile.coach && (
+            <div className="hero__coach-info">
+              <PlayerAvatar photoUrl={profile.coach.photoUrl} name={profile.coach.name} size={36} />
+              <div className="hero__coach-text">
+                <span className="hero__coach-label">{t.team.manager}</span>
+                <strong className="hero__coach-name">{profile.coach.name}</strong>
+                {(profile.coach.age || profile.coach.since) && (
+                  <span className="hero__coach-meta">
+                    {[
+                      profile.coach.age ? t.squad.age(profile.coach.age) : null,
+                      profile.coach.since ? t.team.since(profile.coach.since) : null,
+                    ].filter(Boolean).join(' · ')}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+          {profile.marketValue && (
+            <div className="hero__value">
+              <span className="hero__coach-label">{t.team.squadValue}</span>
+              <strong className="hero__value-num">{profile.marketValue}</strong>
+            </div>
+          )}
+        </div>
+      )}
 
       {(previous || next) && (
         <div className="hero__matches">
@@ -258,6 +288,7 @@ function MatchCard({ label, match, competitions, onNavigate }: {
   onNavigate: (route: Route) => void
 }) {
   const { t } = useI18n()
+  const { showOdds } = useShowOdds()
   const canOpen = competitions.followed?.has(match.leagueCode) ?? true
   const live = isInPlay(match.status)
   const finished = match.status === 'Finished'
@@ -316,9 +347,9 @@ function MatchCard({ label, match, competitions, onNavigate }: {
       ) : (
         <div className="match-card__box match-card__box--static" title={t.team.notFollowed}>{content}</div>
       )}
-      {match.odds
+      {showOdds && (match.odds
         ? <OddsStrip odds={match.odds} className="match-card__odds" />
-        : mayHaveOdds && <NextMatchOdds match={match} />}
+        : mayHaveOdds && <NextMatchOdds match={match} />)}
     </div>
   )
 }
@@ -359,7 +390,7 @@ function Fixtures({ profile, competitions, onNavigate }: {
     <section className="panel" aria-label={t.team.fixtures}>
       <h3 className="panel__title">{t.team.fixturesTitle(played, shown.length - played)}</h3>
       {season.length === 0 ? (
-        <EmptyState icon="📅" title={t.team.noFixtures} hint={t.team.noFixturesHint} />
+        <EmptyState icon={<CalendarIcon size={28} />} title={t.team.noFixtures} hint={t.team.noFixturesHint} />
       ) : (
         <>
           {codes.length > 1 && (
@@ -444,7 +475,7 @@ function FixtureRow({ match, teamId, competitions, onNavigate }: {
           {t.team.resultLetter[result]}
         </span>
       ) : <span className="fixture__spacer" aria-hidden />}
-      {match.venue && !result && <span className="fixture__venue"><span aria-hidden>📍</span> {match.venue}</span>}
+      {match.venue && !result && <span className="fixture__venue"><MapPinIcon size={12} /> {match.venue}</span>}
     </>
   )
   const className = isInPlay(match.status) ? 'fixture fixture--live' : 'fixture'

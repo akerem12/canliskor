@@ -146,7 +146,9 @@ public sealed record SquadPlayerResponse(
     int? Age,
     string? Nationality,
     string? FlagUrl,
-    SquadPlayerSeasonResponse? Season);
+    SquadPlayerSeasonResponse? Season,
+    string? PhotoUrl = null,
+    string? MarketValue = null);
 
 public sealed record SquadPlayerSeasonResponse(int Appearances, int Goals, int Assists);
 
@@ -180,6 +182,17 @@ public sealed record StandingsRowResponse(
 /// <param name="Matches">Matches still to be played this month and next, soonest first.</param>
 public sealed record LeagueFixturesResponse(string LeagueCode, string LeagueName, IReadOnlyList<MatchResponse> Matches, DateTimeOffset LastUpdatedUtc);
 
+public sealed record CoachResponse(string Name, int? Age, string? PhotoUrl, string? Since, string? License);
+
+public sealed record PlayerInjuryResponse(
+    string Name,
+    string? StartDate,
+    string? EndDate,
+    string? Duration,
+    int? GamesMissed,
+    bool IsCurrent,
+    bool IsSuspension);
+
 /// <param name="StandingSummary">E.g. "3rd in Turkish Super Lig"; null if the competition has no table.</param>
 /// <param name="Stadium">Null if unknown, and for national teams.</param>
 /// <param name="RecentMatches">This season's played matches in all competitions, newest first.</param>
@@ -195,7 +208,9 @@ public sealed record TeamProfileResponse(
     IReadOnlyList<MatchResponse> RecentMatches,
     IReadOnlyList<MatchResponse> UpcomingMatches,
     IReadOnlyList<LeagueResponse> Competitions,
-    DateTimeOffset LastUpdatedUtc);
+    DateTimeOffset LastUpdatedUtc,
+    CoachResponse? Coach = null,
+    string? MarketValue = null);
 
 /// <param name="FlagUrl">Picture of the country's flag, or null.</param>
 /// <param name="Team">The player's club, or null if unknown.</param>
@@ -211,7 +226,12 @@ public sealed record PlayerProfileResponse(
     int? HeightCm,
     TeamResponse? Team,
     IReadOnlyList<PlayerCompetitionStatsResponse> Competitions,
-    DateTimeOffset LastUpdatedUtc);
+    DateTimeOffset LastUpdatedUtc,
+    string? PhotoUrl = null,
+    string? PreferredFoot = null,
+    string? MarketValue = null,
+    string? ContractUntil = null,
+    IReadOnlyList<PlayerInjuryResponse>? Injuries = null);
 
 /// <param name="LeagueCode">E.g. "tur.1", or null if unknown; not necessarily a followed league.</param>
 /// <param name="TeamName">The team played for there: the club, or the national team.</param>
@@ -280,7 +300,9 @@ public static class ContractMappings
         snapshot.Squad.TeamName,
         snapshot.Squad.Players.Select(p => new SquadPlayerResponse(
             p.Id, p.Name, p.Jersey, p.Position, p.Age, p.Nationality, p.FlagUrl,
-            p.Season is null ? null : new SquadPlayerSeasonResponse(p.Season.Appearances, p.Season.Goals, p.Season.Assists))).ToList(),
+            p.Season is null ? null : new SquadPlayerSeasonResponse(p.Season.Appearances, p.Season.Goals, p.Season.Assists),
+            p.PhotoUrl,
+            p.MarketValue)).ToList(),
         snapshot.FetchedAtUtc);
 
     public static StandingsResponse ToResponse(this Timestamped<LeagueStandings> entry) => new(
@@ -313,7 +335,9 @@ public static class ContractMappings
         entry.Value.RecentMatches.Select(ToResponse).ToList(),
         entry.Value.UpcomingMatches.Select(ToResponse).ToList(),
         entry.Value.Competitions.Select(l => new LeagueResponse(l.Code, l.Name)).ToList(),
-        entry.FetchedAtUtc);
+        entry.FetchedAtUtc,
+        entry.Value.Coach is { } coach ? new CoachResponse(coach.Name, coach.Age, coach.PhotoUrl, coach.Since, coach.License) : null,
+        entry.Value.MarketValue);
 
     public static PlayerProfileResponse ToResponse(this Timestamped<PlayerProfile> entry) => new(
         entry.Value.Id,
@@ -328,7 +352,13 @@ public static class ContractMappings
         entry.Value.Competitions.Select(c => new PlayerCompetitionStatsResponse(
             c.Name, c.LeagueCode, c.TeamName, c.Starts, c.SubstituteAppearances, c.Goals, c.Assists, c.Shots, c.ShotsOnTarget,
             c.YellowCards, c.RedCards, c.FoulsCommitted, c.FoulsSuffered, c.Offsides, c.CleanSheets, c.Saves, c.GoalsConceded)).ToList(),
-        entry.FetchedAtUtc);
+        entry.FetchedAtUtc,
+        entry.Value.PhotoUrl,
+        entry.Value.PreferredFoot,
+        entry.Value.MarketValue,
+        entry.Value.ContractUntil,
+        entry.Value.Injuries?.Select(i => new PlayerInjuryResponse(
+            i.Name, i.StartDate, i.EndDate, i.Duration, i.GamesMissed, i.IsCurrent, i.IsSuspension)).ToList());
 
     public static MatchUpdatedMessage ToMessage(this MatchChange change) => new(
         change.Match.ToResponse(),

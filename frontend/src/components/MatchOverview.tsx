@@ -4,6 +4,7 @@ import { tallyMeetings, winnerOf } from '../headToHead'
 import { useI18n } from '../i18n/useI18n'
 import { formatDate, formatDateWithWeekday, formatTime } from '../time'
 import { TeamLogo } from './common'
+import { CalendarIcon, MapPinIcon, StadiumIcon, UsersIcon, WhistleIcon } from './Icons'
 import { OddsBoard } from './Odds'
 
 /** The match at a glance: events, odds, the two teams' earlier meetings, and when and where it is played. */
@@ -16,10 +17,10 @@ export function MatchOverview({ detail, match, events, eventsFirst = false }: {
   return (
     <div className="overview">
       {eventsFirst && events}
-      {match.odds && <OddsBoard odds={match.odds} match={match} />}
       <HeadToHead meetings={detail.previousMeetings ?? []} match={match} />
       <MatchInfoCard info={detail.info ?? null} match={match} />
       {!eventsFirst && events}
+      {match.odds && <OddsBoard odds={match.odds} match={match} />}
     </div>
   )
 }
@@ -95,7 +96,7 @@ function MatchInfoCard({ info, match }: { info: MatchInfo | null; match: Match }
   const venue = info?.venue ?? match.venue
   const place = [info?.city, info?.country].filter(Boolean).join(', ')
 
-  const row = (icon: string, label: string, value: ReactNode, note?: string) => (
+  const row = (icon: ReactNode, label: string, value: ReactNode, note?: string) => (
     <div className="info__row">
       <span className="info__icon" aria-hidden>{icon}</span>
       <dt>{label}</dt>
@@ -112,10 +113,10 @@ function MatchInfoCard({ info, match }: { info: MatchInfo | null; match: Match }
         <h3>{t.info.title}</h3>
       </header>
       <dl className="info">
-        {row('📅', t.info.kickoff, `${formatDateWithWeekday(match.kickoff, t)} · ${formatTime(match.kickoff)}`, t.info.istanbulTime)}
-        {venue ? row('🏟️', t.info.venue, venue, place || undefined) : place && row('📍', t.info.venue, place)}
-        {info?.referee && row('🧑‍⚖️', t.info.referee, info.referee)}
-        {info?.attendance != null && row('👥', t.info.attendance, info.attendance.toLocaleString(t.locale))}
+        {row(<CalendarIcon size={15} />, t.info.kickoff, `${formatDateWithWeekday(match.kickoff, t)} · ${formatTime(match.kickoff)}`, t.info.istanbulTime)}
+        {venue ? row(<StadiumIcon size={15} />, t.info.venue, venue, place || undefined) : place && row(<MapPinIcon size={15} />, t.info.venue, place)}
+        {info?.referee && row(<WhistleIcon size={15} />, t.info.referee, info.referee)}
+        {info?.attendance != null && row(<UsersIcon size={15} />, t.info.attendance, info.attendance.toLocaleString(t.locale))}
       </dl>
     </section>
   )

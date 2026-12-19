@@ -23,6 +23,9 @@ public sealed record StandingsRow(
     string? Note,
     string? NoteColor);
 
+/// <summary>The club's current head coach / manager, enriched from Transfermarkt when available.</summary>
+public sealed record CoachInfo(string Name, int? Age, string? PhotoUrl, string? Since, string? License);
+
 /// <summary>One team: who they are, how they have been doing and what comes next, across every competition they play in.</summary>
 /// <param name="LeagueCode">The competition the team was looked up in.</param>
 /// <param name="StandingSummary">E.g. "3rd in Turkish Super Lig" (the team's main league). Null if it has no table.</param>
@@ -30,6 +33,8 @@ public sealed record StandingsRow(
 /// <param name="RecentMatches">This season's played matches in all competitions, newest first.</param>
 /// <param name="UpcomingMatches">Every scheduled match in all competitions, soonest first.</param>
 /// <param name="Competitions">The competitions those matches belong to, with their names; not all of them are followed.</param>
+/// <param name="Coach">Current head coach when enriched.</param>
+/// <param name="MarketValue">Formatted squad market value (e.g. "€381.50M") when enriched.</param>
 public sealed record TeamProfile(
     string LeagueCode,
     Team Team,
@@ -39,7 +44,9 @@ public sealed record TeamProfile(
     string? StadiumCity,
     IReadOnlyList<Match> RecentMatches,
     IReadOnlyList<Match> UpcomingMatches,
-    IReadOnlyList<League> Competitions);
+    IReadOnlyList<League> Competitions,
+    CoachInfo? Coach = null,
+    string? MarketValue = null);
 
 /// <summary>A competition's matches around now: the ones this month and next, in kickoff order.</summary>
 public sealed record LeagueFixtures(string LeagueCode, string LeagueName, IReadOnlyList<Match> Matches);

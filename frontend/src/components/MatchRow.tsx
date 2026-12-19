@@ -19,9 +19,10 @@ function statusLabel(status: Match['status'], t: Dictionary): string {
   }
 }
 
-function TeamName({ team, align }: { team: Team; align: 'home' | 'away' }) {
+function TeamName({ team, align, outcome }: { team: Team; align: 'home' | 'away'; outcome?: 'won' | 'lost' }) {
+  const classes = ['team', `team--${align}`, outcome && `team--${outcome}`].filter(Boolean).join(' ')
   return (
-    <span className={`team team--${align}`} title={team.name}>
+    <span className={classes} title={team.name}>
       <TeamLogo team={team} size={20} />
       <span className="team__name team__name--full">{team.name}</span>
       <span className="team__name team__name--short">{team.shortName}</span>
@@ -40,6 +41,13 @@ interface Props {
 export const MatchRow = memo(function MatchRow({ match, justScored, showOdds, onOpen, onNavigate }: Props) {
   const { t } = useI18n()
   const live = isInPlay(match.status)
+  const finished = match.status === 'Finished' && match.score !== null
+  const homeOutcome = finished && match.score
+    ? match.score.home > match.score.away ? 'won' : match.score.home < match.score.away ? 'lost' : undefined
+    : undefined
+  const awayOutcome = finished && match.score
+    ? match.score.away > match.score.home ? 'won' : match.score.away < match.score.home ? 'lost' : undefined
+    : undefined
   const minute = match.status === 'Live' ? (match.clock ?? t.status.liveShort) : statusLabel(match.status, t)
   const handleClick = () => {
     if (onOpen) onOpen()
@@ -57,11 +65,11 @@ export const MatchRow = memo(function MatchRow({ match, justScored, showOdds, on
           {match.status === 'Live' && <span className="pulse" aria-hidden />}
           {minute}
         </span>
-        <TeamName team={match.homeTeam} align="home" />
+        <TeamName team={match.homeTeam} align="home" outcome={homeOutcome} />
         <span className="match__score" aria-label={match.score ? t.matchList.score(match.score.home, match.score.away) : t.matchList.notStarted}>
           {match.score ? `${match.score.home} - ${match.score.away}` : '-'}
         </span>
-        <TeamName team={match.awayTeam} align="away" />
+        <TeamName team={match.awayTeam} align="away" outcome={awayOutcome} />
         {/* Prices are for what is still to come: once the match has kicked off they are history. */}
         {showOdds && match.status === 'Scheduled' && match.odds && <OddsStrip odds={match.odds} className="match__odds" />}
         {justScored && <span className="match__goal-badge">{t.matchList.goal}</span>}

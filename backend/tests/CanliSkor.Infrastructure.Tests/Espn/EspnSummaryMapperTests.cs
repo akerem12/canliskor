@@ -262,13 +262,37 @@ public class EspnSummaryMapperTests
             new MatchStat(MatchStatType.Possession, 54.1, 45.9),
             new MatchStat(MatchStatType.Shots, 22, 21),
             new MatchStat(MatchStatType.ShotsOnTarget, 5, 6),
+            new MatchStat(MatchStatType.BlockedShots, 8, 7),
             new MatchStat(MatchStatType.Corners, 7, 5),
-            new MatchStat(MatchStatType.Fouls, 9, 12),
             new MatchStat(MatchStatType.Offsides, 2, 2),
+            new MatchStat(MatchStatType.TotalPasses, 425, 370),
+            new MatchStat(MatchStatType.AccuratePasses, 358, 303),
+            new MatchStat(MatchStatType.PassAccuracy, 84.2, 81.9),
+            new MatchStat(MatchStatType.Crosses, 25, 14),
+            new MatchStat(MatchStatType.LongBalls, 53, 52),
+            new MatchStat(MatchStatType.Tackles, 21, 16),
+            new MatchStat(MatchStatType.Interceptions, 11, 12),
+            new MatchStat(MatchStatType.Clearances, 18, 28),
+            new MatchStat(MatchStatType.Fouls, 9, 12),
             new MatchStat(MatchStatType.YellowCards, 2, 1),
             new MatchStat(MatchStatType.RedCards, 0, 1),
             new MatchStat(MatchStatType.Saves, 3, 4),
         ], MapFinished().Stats);
+    }
+
+    [Fact]
+    public void Omits_untracked_extended_statistics_that_are_zero_for_both_teams()
+    {
+        var stats = EspnSummaryMapper.Map(FixtureLoader.LoadSummary("summary-tur1-lineups.json"), "tur.1")!.Stats;
+
+        Assert.Contains(stats, s => s.Type == MatchStatType.TotalPasses && s.Home == 271 && s.Away == 593);
+        Assert.Contains(stats, s => s.Type == MatchStatType.AccuratePasses && s.Home == 200 && s.Away == 529);
+        Assert.Contains(stats, s => s.Type == MatchStatType.PassAccuracy && s.Home == 73.8 && s.Away == 89.2);
+        Assert.Contains(stats, s => s.Type == MatchStatType.Tackles && s.Home == 22 && s.Away == 14);
+        Assert.Contains(stats, s => s.Type == MatchStatType.Clearances && s.Home == 34 && s.Away == 4);
+        Assert.DoesNotContain(stats, s => s.Type == MatchStatType.Crosses);
+        Assert.DoesNotContain(stats, s => s.Type == MatchStatType.LongBalls);
+        Assert.DoesNotContain(stats, s => s.Type == MatchStatType.Interceptions);
     }
 
     [Fact]

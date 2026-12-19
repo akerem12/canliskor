@@ -6,8 +6,8 @@ const timeFormat = new Intl.DateTimeFormat('en-GB', { timeZone: TimeZone, hour: 
 // en-CA formats dates as YYYY-MM-DD, the same shape the API uses.
 const dateFormat = new Intl.DateTimeFormat('en-CA', { timeZone: TimeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
 
-/** Formatters are costly to build, so each locale's pair is built once. */
-const formats = new Map<string, Record<'long' | 'short' | 'date' | 'weekdayDate' | 'numeric', Intl.DateTimeFormat>>()
+/** Formatters are costly to build, so each locale's set is built once. */
+const formats = new Map<string, Record<'long' | 'short' | 'date' | 'weekdayDate' | 'numeric' | 'weekday' | 'dayMonth', Intl.DateTimeFormat>>()
 
 function formatsFor(locale: string) {
   let entry = formats.get(locale)
@@ -18,6 +18,8 @@ function formatsFor(locale: string) {
       date: new Intl.DateTimeFormat(locale, { timeZone: TimeZone, day: 'numeric', month: 'short', year: 'numeric' }),
       weekdayDate: new Intl.DateTimeFormat(locale, { timeZone: TimeZone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
       numeric: new Intl.DateTimeFormat(locale, { timeZone: TimeZone, day: '2-digit', month: '2-digit', year: '2-digit' }),
+      weekday: new Intl.DateTimeFormat(locale, { timeZone: TimeZone, weekday: 'short' }),
+      dayMonth: new Intl.DateTimeFormat(locale, { timeZone: TimeZone, day: 'numeric', month: 'short' }),
     }
     formats.set(locale, entry)
   }
@@ -58,6 +60,18 @@ export function formatDayLabel(yyyyMmDd: string, offset: number, t: Dictionary):
   if (relative[offset]) return relative[offset]
   const date = parseDate(`${yyyyMmDd}T12:00:00+03:00`)
   return date ? formatsFor(t.locale).short.format(date) : yyyyMmDd
+}
+
+/** Two-line calendar tile label: `{ top: "Today", bottom: "19 Dec" }` or `{ top: "Sat", bottom: "20 Dec" }`. */
+export function formatDayParts(yyyyMmDd: string, offset: number, t: Dictionary): { top: string; bottom: string } {
+  const relative: Record<number, string> = { [-1]: t.days.yesterday, 0: t.days.today, 1: t.days.tomorrow }
+  const date = parseDate(`${yyyyMmDd}T12:00:00+03:00`)
+  if (!date) return { top: relative[offset] ?? '', bottom: yyyyMmDd }
+  const fmt = formatsFor(t.locale)
+  return {
+    top: relative[offset] ?? fmt.weekday.format(date),
+    bottom: fmt.dayMonth.format(date),
+  }
 }
 
 /** "Sat 10 Oct" in Istanbul, for a match's kickoff. */

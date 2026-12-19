@@ -6,8 +6,10 @@ import { isInPlay } from '../api/types'
 import { useFetch } from '../api/useFetch'
 import { OddsStrip } from '../components/Odds'
 import { EmptyState, Skeleton, TeamLogo } from '../components/common'
+import { CalendarIcon, MapPinIcon, StarIcon, TrophyIcon } from '../components/Icons'
 import { localizeNames } from '../i18n/names'
 import { useI18n } from '../i18n/useI18n'
+import { useShowOdds } from '../oddsPreference'
 import type { Route } from '../route'
 import { formatMatchDate, formatTime } from '../time'
 import type { Favorites, FavoriteTeam } from './favorites'
@@ -160,7 +162,7 @@ export function FavoritesPage({ onNavigate }: { onNavigate: (route: Route) => vo
         <h2 className="page__title">{t.favourites.title}</h2>
         <div className="panel">
           <EmptyState
-            icon="⭐"
+            icon={<StarIcon size={28} />}
             title={t.favourites.emptyTitle}
             hint={t.favourites.emptyHint}
           />
@@ -219,7 +221,7 @@ export function FavoritesPage({ onNavigate }: { onNavigate: (route: Route) => vo
         ) : matches.length === 0 ? (
           failed.length === 0 && (
             <EmptyState
-              icon="📅"
+              icon={<CalendarIcon size={28} />}
               title={t.favourites.nothingPlanned}
               hint={activeFilter ? t.favourites.nothingForThis : t.favourites.nothingForAny}
             />
@@ -291,7 +293,7 @@ function QuickBar({ favorites, filter, onPick, onNavigate }: {
               aria-pressed={active}
               onClick={() => onPick(active ? null : { kind: 'league', code: league.code })}
             >
-              <span aria-hidden>🏆</span>
+              <TrophyIcon size={14} />
               {league.name}
             </button>
           )
@@ -324,6 +326,7 @@ function FeedCard({ item, teamLeague, canOpenMatch, onNavigate }: {
   onNavigate: (route: Route) => void
 }) {
   const { t } = useI18n()
+  const { showOdds } = useShowOdds()
   const { match, leagueName } = item
   const live = isInPlay(match.status)
   const finished = match.status === 'Finished'
@@ -368,10 +371,10 @@ function FeedCard({ item, teamLeague, canOpenMatch, onNavigate }: {
         </span>
         {side(match.awayTeam, 'away')}
       </span>
-      {match.status === 'Scheduled' && match.odds && <OddsStrip odds={match.odds} className="feed__odds" />}
+      {showOdds && match.status === 'Scheduled' && match.odds && <OddsStrip odds={match.odds} className="feed__odds" />}
       {(match.venue || canOpenMatch) && (
         <span className="feed__foot">
-          <span className="feed__venue">{match.venue ? <><span aria-hidden>📍</span> {match.venue}</> : ''}</span>
+          <span className="feed__venue">{match.venue ? <><MapPinIcon size={12} /> {match.venue}</> : ''}</span>
           {canOpenMatch && <span className="feed__open" aria-hidden>{t.favourites.matchPage}</span>}
         </span>
       )}

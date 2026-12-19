@@ -3,6 +3,7 @@ using CanliSkor.Infrastructure.Caching;
 using CanliSkor.Infrastructure.Espn;
 using CanliSkor.Infrastructure.Push;
 using CanliSkor.Infrastructure.Storage;
+using CanliSkor.Infrastructure.Transfermarkt;
 using Lib.Net.Http.WebPush.Authentication;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,12 +21,30 @@ public static class DependencyInjection
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
-        services.AddHttpClient<IFootballDataProvider, EspnFootballDataProvider>((sp, client) =>
+        services.AddHttpClient<EspnFootballDataProvider>((sp, client) =>
             {
                 client.BaseAddress = new Uri(sp.GetRequiredService<IOptions<EspnOptions>>().Value.BaseUrl);
             })
             // Retry with exponential backoff + jitter, per-attempt and total timeouts, circuit breaker.
             .AddStandardResilienceHandler();
+
+        services.AddOptions<TransfermarktOptions>().Bind(configuration.GetSection(TransfermarktOptions.SectionName));
+        services.AddHttpClient(TransfermarktEnrichmentService.ApiClientName, (sp, client) =>
+        {
+            client.BaseAddress = new Uri(sp.GetRequiredService<IOptions<TransfermarktOptions>>().Value.ApiBaseUrl);
+            client.Timeout = TimeSpan.FromSeconds(6);
+            client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+        });
+        services.AddHttpClient(TransfermarktEnrichmentService.WebClientName, (sp, client) =>
+        {
+            client.BaseAddress = new Uri(sp.GetRequiredService<IOptions<TransfermarktOptions>>().Value.WebBaseUrl);
+            client.Timeout = TimeSpan.FromSeconds(6);
+            client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+        });
+        services.AddSingleton<TransfermarktEnrichmentService>();
+        services.AddTransient<IFootballDataProvider, HybridFootballDataProvider>();
 
         services.AddOptions<PushOptions>()
             .Bind(configuration.GetSection(PushOptions.SectionName))
