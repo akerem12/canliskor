@@ -16,8 +16,11 @@ internal sealed class HybridFootballDataProvider(
     public Task<LeagueScoreboard> GetScoreboardAsync(string leagueCode, DateOnly date, CancellationToken cancellationToken = default) =>
         espn.GetScoreboardAsync(leagueCode, date, cancellationToken);
 
-    public Task<MatchDetail?> GetMatchDetailAsync(string leagueCode, string matchId, CancellationToken cancellationToken = default) =>
-        espn.GetMatchDetailAsync(leagueCode, matchId, cancellationToken);
+    public async Task<MatchDetail?> GetMatchDetailAsync(string leagueCode, string matchId, CancellationToken cancellationToken = default)
+    {
+        var detail = await espn.GetMatchDetailAsync(leagueCode, matchId, cancellationToken);
+        return detail?.Lineups is null ? detail : await transfermarkt.EnrichMatchLineupsAsync(detail, cancellationToken);
+    }
 
     public async Task<Squad?> GetSquadAsync(string leagueCode, string teamId, CancellationToken cancellationToken = default)
     {

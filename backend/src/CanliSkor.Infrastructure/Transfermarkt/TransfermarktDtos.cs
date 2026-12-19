@@ -66,6 +66,26 @@ internal sealed record TmInjuriesData(IReadOnlyList<TmInjuryRecord>? Injuries);
 
 internal sealed record TmAbsencesData(IReadOnlyList<TmInjuryRecord>? Absences);
 
+internal sealed record TmTransferHistoryData(TmTransferHistoryGroup? History);
+
+internal sealed record TmTransferHistoryGroup(IReadOnlyList<TmTransferItem>? Terminated);
+
+internal sealed record TmTransferParty(string? ClubId);
+
+internal sealed record TmTransferSeason(string? Display);
+
+internal sealed record TmTransferDetails(string? Date, TmMoneyValue? Fee, TmTransferSeason? Season);
+
+internal sealed record TmTransferType(string? Type, string? Name, string? FeeDescription);
+
+internal sealed record TmTransferItem(
+    TmTransferParty? TransferSource,
+    TmTransferParty? TransferDestination,
+    TmTransferDetails? Details,
+    TmTransferType? TypeDetails);
+
+internal sealed record TmClubBrief(string? Id, string? Name, string? CrestUrl);
+
 internal sealed class TmFlexibleIdConverter : JsonConverter<string?>
 {
     public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>

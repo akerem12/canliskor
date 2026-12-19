@@ -288,4 +288,47 @@ internal static class TransfermarktMatcher
             .Take(8)
             .ToList();
     }
+
+    public static IReadOnlyList<PlayerTransfer> MapTransfers(
+        IReadOnlyList<TmTransferItem>? items,
+        IReadOnlyDictionary<string, TmClubBrief> clubs)
+    {
+        if (items is null || items.Count == 0)
+        {
+            return [];
+        }
+
+        var mapped = new List<PlayerTransfer>();
+        foreach (var item in items)
+        {
+            var fromBrief = item.TransferSource?.ClubId is { Length: > 0 } fromId && clubs.TryGetValue(fromId, out var fb) ? fb : null;
+            var toBrief = item.TransferDestination?.ClubId is { Length: > 0 } toId && clubs.TryGetValue(toId, out var tb) ? tb : null;
+            if (fromBrief?.Name is null && toBrief?.Name is null)
+            {
+                continue;
+            }
+
+            var date = item.Details?.Date is { Length: >= 10 } d ? d[..10] : null;
+            var season = string.IsNullOrWhiteSpace(item.Details?.Season?.Display) ? null : item.Details.Season.Display.Trim();
+            var fee = FormatMoney(item.Details?.Fee?.Compact)
+                ?? (string.IsNullOrWhiteSpace(item.TypeDetails?.FeeDescription) ? null : item.TypeDetails.FeeDescription.Trim())
+                ?? (string.IsNullOrWhiteSpace(item.TypeDetails?.Name) ? null : item.TypeDetails.Name.Trim());
+            var isLoan = item.TypeDetails?.Type?.Contains("LOAN", StringComparison.OrdinalIgnoreCase) == true;
+
+            mapped.Add(new PlayerTransfer(
+                season,
+                date,
+                fromBrief?.Name?.Trim(),
+                ValidPortraitUrl(fromBrief?.CrestUrl),
+                toBrief?.Name?.Trim(),
+                ValidPortraitUrl(toBrief?.CrestUrl),
+                fee,
+                isLoan));
+        }
+
+        return mapped
+            .OrderByDescending(t => t.Date ?? string.Empty, StringComparer.Ordinal)
+            .Take(10)
+            .ToList();
+    }
 }

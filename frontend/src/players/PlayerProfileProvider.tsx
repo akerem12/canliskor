@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { getPlayer } from '../api/http'
-import type { PlayerProfile } from '../api/types'
+import type { PlayerCompetitionStats, PlayerProfile } from '../api/types'
 import { useFetch } from '../api/useFetch'
 import { EmptyState, PlayerAvatar, Skeleton, TeamLogo } from '../components/common'
-import { CloseIcon, UserIcon } from '../components/Icons'
+import { CloseIcon } from '../components/Icons'
 import { TabBar } from '../components/TabBar'
 import { useI18n } from '../i18n/useI18n'
-import { competitionLabel, statLines, totalStats } from './playerStats'
+import { competitionLabel, totalStats } from './playerStats'
 import type { PlayerRef } from './usePlayerProfile'
 import { PlayerProfileContext } from './usePlayerProfile'
 
@@ -65,13 +65,13 @@ function PlayerProfileDialog({ player, onClose }: { player: PlayerRef; onClose: 
     >
       <div className="sheet__body">
         <header className="profile__top">
-          <PlayerAvatar photoUrl={data?.photoUrl ?? null} name={data?.name ?? player.name} size={56} />
+          <PlayerAvatar photoUrl={data?.photoUrl ?? null} name={data?.name ?? player.name} size={42} />
           <div className="sheet__who">
             <h2 id={titleId} className="profile__name">{data?.name ?? player.name}</h2>
             {subtitle && <span>{subtitle}</span>}
             {data?.team && (
               <span className="profile__club">
-                <TeamLogo team={data.team} size={18} />
+                <TeamLogo team={data.team} size={16} />
                 {data.team.name}
               </span>
             )}
@@ -83,17 +83,80 @@ function PlayerProfileDialog({ player, onClose }: { player: PlayerRef; onClose: 
         </header>
 
         {profile.loading && <Skeleton rows={7} />}
-        {profile.error && <EmptyState icon={<UserIcon size={28} />} title={t.player.cantLoad} onRetry={profile.retry} />}
+        {profile.error && <EmptyState icon={<CloseIcon size={24} />} title={t.player.cantLoad} onRetry={profile.retry} />}
         {data && <ProfileBody profile={data} />}
       </div>
     </dialog>
   )
 }
 
+type ModalSection = 'season' | 'career' | 'health'
+
 function ProfileBody({ profile }: { profile: PlayerProfile }) {
   const { t } = useI18n()
+  const sectionIdPrefix = useId()
+
+  const hasCareer = (profile.seasonHistory?.length ?? 0) > 0 || (profile.transfers?.length ?? 0) > 0
+  const hasHealth = profile.injuries !== undefined && profile.injuries !== null
+
+  const sectionOptions: { id: ModalSection; label: string }[] = [
+    { id: 'season', label: t.player.tabs.season },
+    ...(hasCareer ? [{ id: 'career' as const, label: t.player.tabs.career }] : []),
+    ...(hasHealth ? [{ id: 'health' as const, label: t.player.tabs.health }] : []),
+  ]
+  const [section, setSection] = useState<ModalSection>('season')
+
+  const nationality = profile.nationality && (
+    <span className="profile__nation">
+      {profile.flagUrl && <Flag url={profile.flagUrl} />}
+      {profile.nationality}
+    </span>
+  )
+  const bioItems: { label: string; value: ReactNode; accent?: boolean }[] = []
+  if (nationality) bioItems.push({ label: t.player.nationality, value: nationality })
+  if (profile.age !== null) bioItems.push({ label: t.player.age, value: profile.age })
+  if (profile.heightCm !== null) bioItems.push({ label: t.player.height, value: `${profile.heightCm} cm` })
+  if (profile.preferredFoot) {
+    const key = profile.preferredFoot.toLowerCase() as keyof typeof t.player.foot
+    bioItems.push({ label: t.player.preferredFoot, value: t.player.foot[key] ?? profile.preferredFoot })
+  }
+  if (profile.marketValue) bioItems.push({ label: t.player.marketValue, value: profile.marketValue, accent: true })
+  if (profile.contractUntil) bioItems.push({ label: t.player.contractUntil, value: profile.contractUntil })
+
+  return (
+    <>
+      {bioItems.length > 0 && (
+        <dl className="profile__bio">
+          {bioItems.map(item => (
+            <div key={item.label} className={item.accent ? 'profile__bio-item profile__bio-item--accent' : 'profile__bio-item'}>
+              <dt>{item.label}</dt>
+              <dd>{item.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+
+      {sectionOptions.length > 1 && (
+        <TabBar
+          className="tabs profile__main-tabs"
+          ariaLabel={t.player.thisSeason}
+          options={sectionOptions}
+          active={section}
+          onChange={setSection}
+          idPrefix={sectionIdPrefix}
+        />
+      )}
+
+      {section === 'season' && <SeasonSection profile={profile} />}
+      {section === 'career' && <CareerSection profile={profile} />}
+      {section === 'health' && <HealthSection profile={profile} />}
+    </>
+  )
+}
+
+function SeasonSection({ profile }: { profile: PlayerProfile }) {
+  const { t } = useI18n()
   const tabIdPrefix = useId()
-  // The first tab is everything added up; with a single competition that would only repeat it.
   const hasTotal = profile.competitions.length > 1
   const tabs = hasTotal
     ? [{ id: 'total', label: t.player.total, heading: t.player.allCompetitions, stats: totalStats(profile.competitions) }]
@@ -104,107 +167,233 @@ function ProfileBody({ profile }: { profile: PlayerProfile }) {
   const [picked, setPicked] = useState(0)
   const tab = tabs[picked]
 
-  const nationality = profile.nationality && (
-    <span className="profile__nation">
-      {profile.flagUrl && <Flag url={profile.flagUrl} />}
-      {profile.nationality}
-    </span>
-  )
-  const facts: [string, ReactNode][] = []
-  if (nationality) facts.push([t.player.nationality, nationality])
-  if (profile.age !== null) facts.push([t.player.age, profile.age])
-  if (profile.heightCm !== null) facts.push([t.player.height, `${profile.heightCm} cm`])
-  if (profile.position) facts.push([t.player.position, t.positions[profile.position]])
-  if (profile.preferredFoot) {
-    const key = profile.preferredFoot.toLowerCase() as keyof typeof t.player.foot
-    facts.push([t.player.preferredFoot, t.player.foot[key] ?? profile.preferredFoot])
+  if (!tab) {
+    return <p className="sheet__empty">{t.player.noStats}</p>
   }
-  if (profile.marketValue) facts.push([t.player.marketValue, profile.marketValue])
-  if (profile.contractUntil) facts.push([t.player.contractUntil, profile.contractUntil])
 
   return (
-    <>
-      {facts.length > 0 && (
-        <dl className="profile__facts">
-          {facts.map(([label, value]) => (
-            <div key={label}>
+    <div>
+      {tabs.length > 1 && (
+        <TabBar
+          className="quickbar profile__tabs"
+          buttonClass="chip"
+          activeButtonClass="chip chip--active"
+          ariaLabel={t.player.competitions}
+          options={tabs.map(item => ({ id: item.id, label: item.label }))}
+          active={tab.id}
+          onChange={id => setPicked(Math.max(0, tabs.findIndex(item => item.id === id)))}
+          idPrefix={tabIdPrefix}
+        />
+      )}
+      <p className="profile__for">{tab.heading}</p>
+      <SeasonStatsView stats={tab.stats} />
+      <p className="profile__note">{t.player.note}</p>
+    </div>
+  )
+}
+
+function SeasonStatsView({ stats }: { stats: PlayerCompetitionStats }) {
+  const { t } = useI18n()
+  const isGk = stats.saves !== null || stats.cleanSheets !== null || stats.goalsConceded !== null
+  const apps = stats.substituteAppearances !== null ? stats.starts + stats.substituteAppearances : stats.starts
+  const appsLabel = stats.substituteAppearances !== null ? t.player.stats.played : t.player.stats.starts
+
+  const kpis: { label: string; value: number }[] = isGk
+    ? [
+        { label: appsLabel, value: apps },
+        { label: t.player.stats.cleanSheets, value: stats.cleanSheets ?? 0 },
+        { label: t.player.stats.saves, value: stats.saves ?? 0 },
+        { label: t.player.stats.goalsConceded, value: stats.goalsConceded ?? 0 },
+      ]
+    : [
+        { label: appsLabel, value: apps },
+        { label: t.player.stats.goals, value: stats.goals },
+        { label: t.player.stats.assists, value: stats.assists },
+        { label: t.player.stats.shotsOnTarget, value: stats.shotsOnTarget },
+      ]
+
+  const appearanceRows: [string, number][] = [
+    ...(stats.substituteAppearances !== null ? [[t.player.stats.played, apps] as [string, number]] : []),
+    [t.player.stats.starts, stats.starts],
+    ...(stats.substituteAppearances !== null ? [[t.player.stats.substituteAppearances, stats.substituteAppearances] as [string, number]] : []),
+  ]
+
+  const attackingRows: [string, number][] = [
+    [t.player.stats.goals, stats.goals],
+    [t.player.stats.assists, stats.assists],
+    [t.player.stats.shots, stats.shots],
+    [t.player.stats.shotsOnTarget, stats.shotsOnTarget],
+    [t.player.stats.offsides, stats.offsides],
+  ]
+
+  const gkRows: [string, number][] = isGk
+    ? [
+        ...(stats.cleanSheets !== null ? [[t.player.stats.cleanSheets, stats.cleanSheets] as [string, number]] : []),
+        ...(stats.saves !== null ? [[t.player.stats.saves, stats.saves] as [string, number]] : []),
+        ...(stats.goalsConceded !== null ? [[t.player.stats.goalsConceded, stats.goalsConceded] as [string, number]] : []),
+      ]
+    : []
+
+  const disciplineRows: [string, number][] = [
+    [t.player.stats.yellowCards, stats.yellowCards],
+    [t.player.stats.redCards, stats.redCards],
+    [t.player.stats.foulsCommitted, stats.foulsCommitted],
+    [t.player.stats.foulsSuffered, stats.foulsSuffered],
+  ]
+
+  const group = (title: string, rows: [string, number][]) =>
+    rows.length > 0 && (
+      <div className="profile__stat-group">
+        <h4>{title}</h4>
+        <dl>
+          {rows.map(([label, value]) => (
+            <div key={label} className="profile__stat-row">
               <dt>{label}</dt>
               <dd>{value}</dd>
             </div>
           ))}
         </dl>
-      )}
+      </div>
+    )
 
-      <h3 className="detail__heading">{t.player.thisSeason}</h3>
-      {tab ? (
-        <>
-          <TabBar
-            className="quickbar profile__tabs"
-            buttonClass="chip"
-            activeButtonClass="chip chip--active"
-            ariaLabel={t.player.competitions}
-            options={tabs.map(item => ({ id: item.id, label: item.label }))}
-            active={tab.id}
-            onChange={id => setPicked(Math.max(0, tabs.findIndex(item => item.id === id)))}
-            idPrefix={tabIdPrefix}
-          />
-
-          <div role="tabpanel" id={`${tabIdPrefix}-panel-${tab.id}`} aria-labelledby={`${tabIdPrefix}-tab-${tab.id}`}>
-            <p className="profile__for">{tab.heading}</p>
-            <dl className="profile__stats">
-              {statLines(tab.stats).map(line => (
-                <div key={line.key} className="profile__stat">
-                  <dd>{line.value}</dd>
-                  <dt>{t.player.stats[line.key]}</dt>
-                </div>
-              ))}
-            </dl>
+  return (
+    <>
+      <div className="profile__kpis">
+        {kpis.map(kpi => (
+          <div key={kpi.label} className="profile__kpi">
+            <strong>{kpi.value}</strong>
+            <span>{kpi.label}</span>
           </div>
-          <p className="profile__note">{t.player.note}</p>
-        </>
-      ) : (
-        <p className="sheet__empty">{t.player.noStats}</p>
-      )}
+        ))}
+      </div>
+      <div className="profile__groups">
+        {group(t.player.statGroups.appearances, appearanceRows)}
+        {isGk && group(t.player.statGroups.goalkeeping, gkRows)}
+        {(!isGk || stats.goals > 0 || stats.assists > 0 || stats.shots > 0) && group(t.player.statGroups.attacking, attackingRows)}
+        {group(t.player.statGroups.discipline, disciplineRows)}
+      </div>
+    </>
+  )
+}
 
-      {profile.injuries && (
-        <section className="injuries" aria-label={t.player.healthTitle}>
-          <h3 className="detail__heading">{t.player.healthTitle}</h3>
-          {profile.injuries.length === 0 ? (
-            <p className="injuries__empty">{t.player.noInjuries}</p>
-          ) : (
-            <ul className="injuries__list">
-              {profile.injuries.map((item, idx) => (
-                <li
-                  key={`${item.name}-${item.startDate ?? idx}`}
-                  className={[
-                    'injury',
-                    item.isCurrent && 'injury--current',
-                    item.isSuspension && 'injury--suspension',
-                  ].filter(Boolean).join(' ')}
-                >
-                  <div className="injury__main">
-                    <strong className="injury__name">{item.name}</strong>
-                    <div className="injury__badges">
-                      {item.isCurrent && <span className="injury__badge injury__badge--current">{t.player.ongoing}</span>}
-                      {item.isSuspension && <span className="injury__badge">{t.player.suspended}</span>}
-                    </div>
-                  </div>
-                  <div className="injury__meta">
-                    {(item.startDate || item.endDate) && (
-                      <span>{item.startDate ?? '?'} – {item.endDate ?? t.player.ongoing}</span>
-                    )}
-                    {item.duration && <span>{item.duration}</span>}
-                    {item.gamesMissed != null && item.gamesMissed > 0 && (
-                      <span>{t.player.gamesMissed(item.gamesMissed)}</span>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
+function CareerSection({ profile }: { profile: PlayerProfile }) {
+  const { t } = useI18n()
+  const seasons = profile.seasonHistory ?? []
+  const transfers = profile.transfers ?? []
+
+  if (seasons.length === 0 && transfers.length === 0) {
+    return <p className="sheet__empty">{t.player.noCareerData}</p>
+  }
+
+  return (
+    <div className="career">
+      {seasons.length > 0 && (
+        <section className="career__block">
+          <h3 className="detail__heading">{t.player.previousSeasons}</h3>
+          <div className="table-wrap">
+            <table className="career-table">
+              <thead>
+                <tr>
+                  <th className="career-table__season">{t.player.seasonCol}</th>
+                  <th>{t.player.appsCol}</th>
+                  <th>{t.player.startsCol}</th>
+                  <th>{t.player.goalsCol}</th>
+                  <th>{t.player.assistsCol}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {seasons.map(row => (
+                  <tr key={row.season}>
+                    <td className="career-table__season">{row.season}</td>
+                    <td>{row.appearances}</td>
+                    <td>{row.starts}</td>
+                    <td className={row.goals > 0 ? 'career-table__hi' : undefined}>{row.goals}</td>
+                    <td className={row.assists > 0 ? 'career-table__hi' : undefined}>{row.assists}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       )}
-    </>
+
+      {transfers.length > 0 && (
+        <section className="career__block">
+          <h3 className="detail__heading">{t.player.clubHistory}</h3>
+          <ul className="transfers">
+            {transfers.map((tr, idx) => (
+              <li key={`${tr.date ?? tr.season ?? idx}-${tr.toClub ?? ''}`} className="transfer">
+                <div className="transfer__clubs">
+                  <ClubChip name={tr.fromClub} logoUrl={tr.fromClubLogoUrl} />
+                  <span className="transfer__arrow" aria-hidden>→</span>
+                  <ClubChip name={tr.toClub} logoUrl={tr.toClubLogoUrl} bold />
+                </div>
+                <div className="transfer__meta">
+                  <span>{[tr.season, tr.date].filter(Boolean).join(' · ')}</span>
+                  <span className={tr.isLoan ? 'transfer__fee transfer__fee--loan' : 'transfer__fee'}>
+                    {tr.fee ?? (tr.isLoan ? t.player.loan : t.player.freeTransfer)}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  )
+}
+
+function ClubChip({ name, logoUrl, bold = false }: { name: string | null; logoUrl: string | null; bold?: boolean }) {
+  const [failed, setFailed] = useState<string | null>(null)
+  const label = name ?? '—'
+  return (
+    <span className={bold ? 'transfer__club transfer__club--bold' : 'transfer__club'}>
+      {logoUrl && failed !== logoUrl && (
+        <img src={logoUrl} alt="" width={16} height={16} loading="lazy" onError={() => setFailed(logoUrl)} />
+      )}
+      <span>{label}</span>
+    </span>
+  )
+}
+
+function HealthSection({ profile }: { profile: PlayerProfile }) {
+  const { t } = useI18n()
+  const injuries = profile.injuries ?? []
+
+  if (injuries.length === 0) {
+    return <p className="injuries__empty">{t.player.noInjuries}</p>
+  }
+
+  return (
+    <ul className="injuries__list">
+      {injuries.map((item, idx) => (
+        <li
+          key={`${item.name}-${item.startDate ?? idx}`}
+          className={[
+            'injury',
+            item.isCurrent && 'injury--current',
+            item.isSuspension && 'injury--suspension',
+          ].filter(Boolean).join(' ')}
+        >
+          <div className="injury__main">
+            <strong className="injury__name">{item.name}</strong>
+            <div className="injury__badges">
+              {item.isCurrent && <span className="injury__badge injury__badge--current">{t.player.ongoing}</span>}
+              {item.isSuspension && <span className="injury__badge">{t.player.suspended}</span>}
+            </div>
+          </div>
+          <div className="injury__meta">
+            {(item.startDate || item.endDate) && (
+              <span>{item.startDate ?? '?'} – {item.endDate ?? t.player.ongoing}</span>
+            )}
+            {item.duration && <span>{item.duration}</span>}
+            {item.gamesMissed != null && item.gamesMissed > 0 && (
+              <span>{t.player.gamesMissed(item.gamesMissed)}</span>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
   )
 }
 

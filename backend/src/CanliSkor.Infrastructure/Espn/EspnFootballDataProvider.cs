@@ -201,10 +201,11 @@ internal sealed class EspnFootballDataProvider(HttpClient httpClient) : IFootbal
     public async Task<PlayerProfile?> GetPlayerProfileAsync(string leagueCode, string playerId, CancellationToken cancellationToken = default)
     {
         var url = AthletesPath + $"{Uri.EscapeDataString(leagueCode)}/athletes/{Uri.EscapeDataString(playerId)}";
-        // The season's numbers per competition are a page of their own; fetch both at once.
+        // The season's numbers per competition and previous seasons' logs load in parallel.
         var athleteTask = GetOrNullAsync<EspnAthleteResponse>(url, $"player '{playerId}'", cancellationToken);
         var overviewTask = GetOrNullAsync<EspnAthleteOverviewResponse>(url + "/overview", $"statistics of player '{playerId}'", cancellationToken);
-        await Task.WhenAll(athleteTask, overviewTask);
+        var historyTask = FetchSeasonHistoryAsync(playerId, cancellationToken);
+        await Task.WhenAll(athleteTask, overviewTask, historyTask);
 
         var athlete = await athleteTask;
         if (athlete is null)
@@ -213,7 +214,173 @@ internal sealed class EspnFootballDataProvider(HttpClient httpClient) : IFootbal
         }
 
         var overview = await overviewTask;
-        return EspnAthleteMapper.Map(athlete, overview) is { } profile ? EspnCorrections.Apply(profile) : null;
+        var profile = EspnAthleteMapper.Map(athlete, overview) is { } mapped ? EspnCorrections.Apply(mapped) : null;
+        if (profile is null)
+        {
+            return null;
+        }
+
+        var history = await historyTask;
+        return history is { Count: > 0 } ? profile with { SeasonHistory = history } : profile;
+    }
+
+    private async Task<IReadOnlyList<PlayerSeasonHistory>?> FetchSeasonHistoryAsync(string playerId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var logUrl = $"https://sports.core.api.espn.com/v2/sports/soccer/athletes/{Uri.EscapeDataString(playerId)}/statisticslog";
+            using var logResponse = await httpClient.GetAsync(logUrl, cancellationToken);
+            if (!logResponse.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            using var logDoc = await JsonDocument.ParseAsync(await logResponse.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+            if (!logDoc.RootElement.TryGetProperty("entries", out var entries) || entries.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            // Pick up to the 5 most recent previous seasons (skip friendlies and the active season).
+            var currentYear = DateTime.UtcNow.Month >= 7 ? DateTime.UtcNow.Year : DateTime.UtcNow.Year - 1;
+            var targets = new List<(int Year, bool IsDomestic, string Url)>();
+            foreach (var entry in entries.EnumerateArray())
+            {
+                if (!entry.TryGetProperty("season", out var seasonEl) || !seasonEl.TryGetProperty("$ref", out var refEl))
+                {
+                    continue;
+                }
+
+                var seasonRef = refEl.GetString() ?? string.Empty;
+                var parsed = ParseSeasonRef(seasonRef);
+                if (parsed is not { } info || info.Year >= currentYear || info.League == "fifa.friendly")
+                {
+                    continue;
+                }
+
+                if (!entry.TryGetProperty("statistics", out var statsArr) || statsArr.ValueKind != JsonValueKind.Array)
+                {
+                    continue;
+                }
+
+                string? totalUrl = null;
+                foreach (var st in statsArr.EnumerateArray())
+                {
+                    if (st.TryGetProperty("type", out var tEl) && tEl.GetString() == "total"
+                        && st.TryGetProperty("statistics", out var sObj)
+                        && sObj.TryGetProperty("$ref", out var sRef))
+                    {
+                        totalUrl = sRef.GetString()?.Replace("http://", "https://", StringComparison.OrdinalIgnoreCase);
+                        break;
+                    }
+                }
+
+                if (totalUrl is not null)
+                {
+                    var isDomestic = info.League.EndsWith(".1", StringComparison.Ordinal) || info.League.EndsWith(".2", StringComparison.Ordinal);
+                    targets.Add((info.Year, isDomestic, totalUrl));
+                }
+            }
+
+            var recentYears = targets.Select(t => t.Year).Distinct().OrderByDescending(y => y).Take(5).ToHashSet();
+            var selected = targets
+                .Where(t => recentYears.Contains(t.Year))
+                // ESPN repeats the same `type=total` URL when a player changed clubs mid-season in a league.
+                .DistinctBy(t => t.Url, StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(t => t.Year)
+                .ThenByDescending(t => t.IsDomestic)
+                .Take(10)
+                .ToList();
+            if (selected.Count == 0)
+            {
+                return null;
+            }
+
+            var fetches = selected.Select(async target =>
+            {
+                try
+                {
+                    using var resp = await httpClient.GetAsync(target.Url, cancellationToken);
+                    if (!resp.IsSuccessStatusCode) return null;
+                    using var doc = await JsonDocument.ParseAsync(await resp.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+                    return ReadSeasonStatLine(target.Year, doc.RootElement);
+                }
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is HttpRequestException or JsonException or TaskCanceledException)
+                {
+                    return null;
+                }
+            });
+
+            var results = await Task.WhenAll(fetches);
+            var aggregated = results
+                .OfType<(int Year, int Apps, int Starts, int Goals, int Assists, int Yellows, int Reds)>()
+                .GroupBy(r => r.Year)
+                .Select(g => new PlayerSeasonHistory(
+                    $"{g.Key}-{(g.Key + 1) % 100:D2}",
+                    g.Sum(x => x.Apps),
+                    g.Sum(x => x.Starts),
+                    g.Sum(x => x.Goals),
+                    g.Sum(x => x.Assists),
+                    g.Sum(x => x.Yellows),
+                    g.Sum(x => x.Reds)))
+                .Where(s => s.Appearances > 0 || s.Starts > 0)
+                .OrderByDescending(s => s.Season, StringComparer.Ordinal)
+                .ToList();
+
+            return aggregated.Count > 0 ? aggregated : null;
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is HttpRequestException or JsonException or TaskCanceledException)
+        {
+            return null;
+        }
+    }
+
+    private static (string League, int Year)? ParseSeasonRef(string url)
+    {
+        const string leagueMarker = "/leagues/";
+        const string seasonMarker = "/seasons/";
+        var lIdx = url.IndexOf(leagueMarker, StringComparison.OrdinalIgnoreCase);
+        var sIdx = url.IndexOf(seasonMarker, StringComparison.OrdinalIgnoreCase);
+        if (lIdx < 0 || sIdx <= lIdx) return null;
+
+        var league = url[(lIdx + leagueMarker.Length)..sIdx];
+        var afterSeason = url[(sIdx + seasonMarker.Length)..];
+        var qIdx = afterSeason.IndexOfAny(['?', '/']);
+        var yearStr = qIdx >= 0 ? afterSeason[..qIdx] : afterSeason;
+        return int.TryParse(yearStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var year) && year is >= 2000 and <= 2100
+            ? (league, year)
+            : null;
+    }
+
+    private static (int Year, int Apps, int Starts, int Goals, int Assists, int Yellows, int Reds)? ReadSeasonStatLine(int year, JsonElement root)
+    {
+        if (!root.TryGetProperty("splits", out var splits) || !splits.TryGetProperty("categories", out var categories) || categories.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        int apps = 0, starts = 0, goals = 0, assists = 0, yellows = 0, reds = 0;
+        foreach (var cat in categories.EnumerateArray())
+        {
+            if (!cat.TryGetProperty("stats", out var stats) || stats.ValueKind != JsonValueKind.Array) continue;
+            foreach (var stat in stats.EnumerateArray())
+            {
+                var name = stat.TryGetProperty("name", out var nEl) ? nEl.GetString() : null;
+                if (name is null || !stat.TryGetProperty("value", out var vEl) || vEl.ValueKind != JsonValueKind.Number) continue;
+                var val = (int)Math.Round(vEl.GetDouble());
+                switch (name)
+                {
+                    case "appearances": apps = val; break;
+                    case "starts": starts = val; break;
+                    case "totalGoals": goals = val; break;
+                    case "goalAssists": assists = val; break;
+                    case "yellowCards": yellows = val; break;
+                    case "redCards": reds = val; break;
+                }
+            }
+        }
+
+        return (year, apps, starts, goals, assists, yellows, reds);
     }
 
     /// <returns>Null if ESPN doesn't know the resource: it answers an unknown id with 404 (and some malformed ids with 400).</returns>

@@ -159,6 +159,7 @@ export interface TeamLineup {
   rows: LineupPlayer[][]
   /** Substitutes, whether they came on or not. */
   bench: LineupPlayer[]
+  coach?: CoachInfo | null
 }
 
 /** Possible line-ups before the real ones are announced: each team as it started its last match. */
@@ -262,6 +263,27 @@ export interface PlayerInjury {
   isSuspension: boolean
 }
 
+export interface PlayerTransfer {
+  season: string | null
+  date: string | null
+  fromClub: string | null
+  fromClubLogoUrl: string | null
+  toClub: string | null
+  toClubLogoUrl: string | null
+  fee: string | null
+  isLoan: boolean
+}
+
+export interface PlayerSeasonHistory {
+  season: string
+  appearances: number
+  starts: number
+  goals: number
+  assists: number
+  yellowCards: number
+  redCards: number
+}
+
 export interface TeamProfile {
   leagueCode: string
   team: Team
@@ -346,6 +368,8 @@ export interface PlayerProfile {
   marketValue?: string | null
   contractUntil?: string | null
   injuries?: PlayerInjury[] | null
+  transfers?: PlayerTransfer[] | null
+  seasonHistory?: PlayerSeasonHistory[] | null
 }
 
 export interface PlayerCompetitionStats {

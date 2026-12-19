@@ -87,4 +87,39 @@ public class TransfermarktMatcherTests
         Assert.Contains(merged, i => i.Name == "Old unclosed issue" && !i.IsCurrent);
         Assert.Contains(merged, i => i.Name == "Yellow card suspension" && i.IsSuspension && !i.IsCurrent);
     }
+
+    [Fact]
+    public void Maps_transfer_history_with_club_logos_fees_and_loan_flags()
+    {
+        var clubs = new Dictionary<string, TmClubBrief>
+        {
+            ["141"] = new("141", "Galatasaray", "https://tmssl.akamaized.net/images/wappen/head/141.png"),
+            ["6195"] = new("6195", "SSC Napoli", "https://tmssl.akamaized.net/images/wappen/head/6195.png"),
+        };
+        List<TmTransferItem> items =
+        [
+            new(
+                new TmTransferParty("6195"),
+                new TmTransferParty("141"),
+                new TmTransferDetails("2025-07-31T00:00:00+02:00", new TmMoneyValue(new TmCompactMoney("€", "75.00", "M")), new TmTransferSeason("25/26")),
+                new TmTransferType("STANDARD", "", "")),
+            new(
+                new TmTransferParty("6195"),
+                new TmTransferParty("141"),
+                new TmTransferDetails("2024-09-04T00:00:00+02:00", null, new TmTransferSeason("24/25")),
+                new TmTransferType("ACTIVE_LOAN_TRANSFER", "loan transfer", "loan transfer")),
+        ];
+
+        var mapped = TransfermarktMatcher.MapTransfers(items, clubs);
+
+        Assert.Equal(2, mapped.Count);
+        Assert.Equal("25/26", mapped[0].Season);
+        Assert.Equal("2025-07-31", mapped[0].Date);
+        Assert.Equal("SSC Napoli", mapped[0].FromClub);
+        Assert.Equal("Galatasaray", mapped[0].ToClub);
+        Assert.Equal("€75.00M", mapped[0].Fee);
+        Assert.False(mapped[0].IsLoan);
+        Assert.True(mapped[1].IsLoan);
+        Assert.Equal("loan transfer", mapped[1].Fee);
+    }
 }

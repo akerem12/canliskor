@@ -99,7 +99,8 @@ public sealed record TeamLineupResponse(
     string Formation,
     string? ShirtColor,
     IReadOnlyList<IReadOnlyList<LineupPlayerResponse>> Rows,
-    IReadOnlyList<LineupPlayerResponse> Bench);
+    IReadOnlyList<LineupPlayerResponse> Bench,
+    CoachResponse? Coach = null);
 
 /// <param name="Position">A substitute who came on has the position of the player they replaced; null if they stayed on the bench.</param>
 /// <param name="CameOnAt">Match minute, e.g. "76'"; null for starters and unused substitutes.</param>
@@ -193,6 +194,25 @@ public sealed record PlayerInjuryResponse(
     bool IsCurrent,
     bool IsSuspension);
 
+public sealed record PlayerTransferResponse(
+    string? Season,
+    string? Date,
+    string? FromClub,
+    string? FromClubLogoUrl,
+    string? ToClub,
+    string? ToClubLogoUrl,
+    string? Fee,
+    bool IsLoan);
+
+public sealed record PlayerSeasonHistoryResponse(
+    string Season,
+    int Appearances,
+    int Starts,
+    int Goals,
+    int Assists,
+    int YellowCards,
+    int RedCards);
+
 /// <param name="StandingSummary">E.g. "3rd in Turkish Super Lig"; null if the competition has no table.</param>
 /// <param name="Stadium">Null if unknown, and for national teams.</param>
 /// <param name="RecentMatches">This season's played matches in all competitions, newest first.</param>
@@ -231,7 +251,9 @@ public sealed record PlayerProfileResponse(
     string? PreferredFoot = null,
     string? MarketValue = null,
     string? ContractUntil = null,
-    IReadOnlyList<PlayerInjuryResponse>? Injuries = null);
+    IReadOnlyList<PlayerInjuryResponse>? Injuries = null,
+    IReadOnlyList<PlayerTransferResponse>? Transfers = null,
+    IReadOnlyList<PlayerSeasonHistoryResponse>? SeasonHistory = null);
 
 /// <param name="LeagueCode">E.g. "tur.1", or null if unknown; not necessarily a followed league.</param>
 /// <param name="TeamName">The team played for there: the club, or the national team.</param>
@@ -358,7 +380,11 @@ public static class ContractMappings
         entry.Value.MarketValue,
         entry.Value.ContractUntil,
         entry.Value.Injuries?.Select(i => new PlayerInjuryResponse(
-            i.Name, i.StartDate, i.EndDate, i.Duration, i.GamesMissed, i.IsCurrent, i.IsSuspension)).ToList());
+            i.Name, i.StartDate, i.EndDate, i.Duration, i.GamesMissed, i.IsCurrent, i.IsSuspension)).ToList(),
+        entry.Value.Transfers?.Select(t => new PlayerTransferResponse(
+            t.Season, t.Date, t.FromClub, t.FromClubLogoUrl, t.ToClub, t.ToClubLogoUrl, t.Fee, t.IsLoan)).ToList(),
+        entry.Value.SeasonHistory?.Select(s => new PlayerSeasonHistoryResponse(
+            s.Season, s.Appearances, s.Starts, s.Goals, s.Assists, s.YellowCards, s.RedCards)).ToList());
 
     public static MatchUpdatedMessage ToMessage(this MatchChange change) => new(
         change.Match.ToResponse(),
@@ -371,7 +397,8 @@ public static class ContractMappings
         lineup.Formation,
         lineup.ShirtColor,
         lineup.Rows.Select(row => (IReadOnlyList<LineupPlayerResponse>)row.Select(ToResponse).ToList()).ToList(),
-        lineup.Bench.Select(ToResponse).ToList());
+        lineup.Bench.Select(ToResponse).ToList(),
+        lineup.Coach is { } coach ? new CoachResponse(coach.Name, coach.Age, coach.PhotoUrl, coach.Since, coach.License) : null);
 
     private static LineupPlayerResponse ToResponse(LineupPlayer player) => new(
         player.Id,

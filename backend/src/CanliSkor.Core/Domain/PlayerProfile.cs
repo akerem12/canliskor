@@ -10,6 +10,27 @@ public sealed record PlayerInjury(
     bool IsCurrent,
     bool IsSuspension);
 
+/// <summary>A player's club transfer / loan history entry.</summary>
+public sealed record PlayerTransfer(
+    string? Season,
+    string? Date,
+    string? FromClub,
+    string? FromClubLogoUrl,
+    string? ToClub,
+    string? ToClubLogoUrl,
+    string? Fee,
+    bool IsLoan);
+
+/// <summary>Modest aggregated stats for a player in a previous season.</summary>
+public sealed record PlayerSeasonHistory(
+    string Season,
+    int Appearances,
+    int Starts,
+    int Goals,
+    int Assists,
+    int YellowCards,
+    int RedCards);
+
 /// <summary>Who a player is, and what they have done this season in each competition.</summary>
 /// <param name="Position">Null if the provider doesn't say.</param>
 /// <param name="Nationality">Country name, e.g. "Germany". Null if unknown.</param>
@@ -22,6 +43,8 @@ public sealed record PlayerInjury(
 /// <param name="MarketValue">Formatted market value (e.g. "€65.00M") when enriched.</param>
 /// <param name="ContractUntil">ISO date string (e.g. "2029-06-30") when enriched.</param>
 /// <param name="Injuries">Recent injuries and absences (newest first) when enriched; null if enrichment wasn't available.</param>
+/// <param name="Transfers">Club transfer &amp; loan history (newest first) when enriched.</param>
+/// <param name="SeasonHistory">Modest aggregated performance totals from previous seasons (newest first).</param>
 public sealed record PlayerProfile(
     string Id,
     string Name,
@@ -37,7 +60,9 @@ public sealed record PlayerProfile(
     string? PreferredFoot = null,
     string? MarketValue = null,
     string? ContractUntil = null,
-    IReadOnlyList<PlayerInjury>? Injuries = null);
+    IReadOnlyList<PlayerInjury>? Injuries = null,
+    IReadOnlyList<PlayerTransfer>? Transfers = null,
+    IReadOnlyList<PlayerSeasonHistory>? SeasonHistory = null);
 
 /// <summary>One player's season in one competition. All counts.</summary>
 /// <param name="Name">E.g. "2026-27 Turkish Super Lig".</param>

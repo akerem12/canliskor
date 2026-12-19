@@ -76,7 +76,7 @@ function SquadRow({ player, leagueCode, showSeason }: { player: SquadPlayer; lea
   return (
     <li className="squad__player">
       <span className="squad__number">{player.jersey ?? '–'}</span>
-      <PlayerAvatar photoUrl={player.photoUrl} name={player.name} size={30} />
+      <PlayerAvatar photoUrl={player.photoUrl} name={player.name} size={22} />
       <span className="squad__name">
         <PlayerName leagueCode={leagueCode} playerId={player.id} name={player.name} />
         {player.nationality && (

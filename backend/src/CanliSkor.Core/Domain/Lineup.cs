@@ -17,11 +17,13 @@ public sealed record ExpectedLineup(TeamLineup Lineup, Match BasedOn);
 /// each row from the team's own left to right.
 /// </param>
 /// <param name="Bench">Substitutes, whether they came on or not.</param>
+/// <param name="Coach">The team's head coach / manager, when enriched.</param>
 public sealed record TeamLineup(
     string Formation,
     string? ShirtColor,
     IReadOnlyList<IReadOnlyList<LineupPlayer>> Rows,
-    IReadOnlyList<LineupPlayer> Bench);
+    IReadOnlyList<LineupPlayer> Bench,
+    CoachInfo? Coach = null);
 
 /// <param name="ShortName">E.g. "G. Orban".</param>
 /// <param name="Position">

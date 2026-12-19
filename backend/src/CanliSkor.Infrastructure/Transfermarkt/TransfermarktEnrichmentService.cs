@@ -35,7 +35,55 @@ internal sealed partial class TransfermarktEnrichmentService(
         string? PreferredFoot,
         string? MarketValue,
         string? ContractUntil,
-        IReadOnlyList<PlayerInjury>? Injuries);
+        IReadOnlyList<PlayerInjury>? Injuries,
+        IReadOnlyList<PlayerTransfer>? Transfers);
+
+    public async Task<MatchDetail> EnrichMatchLineupsAsync(MatchDetail detail, CancellationToken cancellationToken)
+    {
+        if (!options.CurrentValue.Enabled || detail.Lineups is null)
+        {
+            return detail;
+        }
+
+        try
+        {
+            var homeTask = ResolveCoachAsync(detail.Match.HomeTeam.Name, detail.Match.LeagueCode, cancellationToken);
+            var awayTask = ResolveCoachAsync(detail.Match.AwayTeam.Name, detail.Match.LeagueCode, cancellationToken);
+            await Task.WhenAll(homeTask, awayTask);
+
+            var homeCoach = await homeTask;
+            var awayCoach = await awayTask;
+            if (homeCoach is null && awayCoach is null)
+            {
+                return detail;
+            }
+
+            return detail with
+            {
+                Lineups = detail.Lineups with
+                {
+                    Home = detail.Lineups.Home with { Coach = homeCoach },
+                    Away = detail.Lineups.Away with { Coach = awayCoach },
+                },
+            };
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogEnrichmentFailed(ex, "lineups", $"{detail.Match.HomeTeam.Name} vs {detail.Match.AwayTeam.Name}");
+            return detail;
+        }
+    }
+
+    private async Task<CoachInfo?> ResolveCoachAsync(string teamName, string leagueCode, CancellationToken cancellationToken)
+    {
+        var clubId = await ResolveClubIdAsync(teamName, [leagueCode], cancellationToken);
+        if (clubId is null)
+        {
+            return null;
+        }
+
+        return (await GetClubMetaAsync(clubId, cancellationToken))?.Coach;
+    }
 
     public async Task<TeamProfile> EnrichTeamAsync(TeamProfile profile, CancellationToken cancellationToken)
     {
@@ -162,6 +210,7 @@ internal sealed partial class TransfermarktEnrichmentService(
                 MarketValue = enrichment.MarketValue,
                 ContractUntil = enrichment.ContractUntil,
                 Injuries = enrichment.Injuries,
+                Transfers = enrichment.Transfers,
             };
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -329,19 +378,34 @@ internal sealed partial class TransfermarktEnrichmentService(
         var profileTask = GetOptionalAsync<TmEnvelope<TmPlayerData>>(client, $"player/{escaped}", cancellationToken);
         var injuryTask = GetOptionalAsync<TmEnvelope<TmInjuriesData>>(client, $"player/{escaped}/injury", cancellationToken);
         var absenceTask = GetOptionalAsync<TmEnvelope<TmAbsencesData>>(client, $"player/{escaped}/absence", cancellationToken);
-        await Task.WhenAll(profileTask, injuryTask, absenceTask);
+        var transferTask = GetOptionalAsync<TmEnvelope<TmTransferHistoryData>>(client, $"transfer/history/player/{escaped}", cancellationToken);
+        await Task.WhenAll(profileTask, injuryTask, absenceTask, transferTask);
 
         var playerData = (await profileTask)?.Data;
         var injuriesData = (await injuryTask)?.Data?.Injuries;
         var absencesData = (await absenceTask)?.Data?.Absences;
+        var transferItems = (await transferTask)?.Data?.History?.Terminated?
+            .OrderByDescending(t => t.Details?.Date ?? string.Empty, StringComparer.Ordinal)
+            .Take(10)
+            .ToList() ?? [];
+
+        var clubIds = transferItems
+            .SelectMany(t => new[] { t.TransferSource?.ClubId, t.TransferDestination?.ClubId })
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => id!)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var clubs = clubIds.Count > 0 ? await GetBatchClubsAsync(client, clubIds, cancellationToken) : [];
 
         var mergedInjuries = TransfermarktMatcher.MergeInjuries(injuriesData, absencesData);
+        var transfers = TransfermarktMatcher.MapTransfers(transferItems, clubs);
         var result = new CachedPlayerEnrichment(
             TransfermarktMatcher.ValidPortraitUrl(playerData?.PortraitUrl),
             string.IsNullOrWhiteSpace(playerData?.Attributes?.PreferredFoot?.Name) ? null : playerData.Attributes.PreferredFoot.Name.Trim(),
             TransfermarktMatcher.FormatMoney(playerData?.MarketValueDetails?.Current?.Compact),
             string.IsNullOrWhiteSpace(playerData?.Attributes?.ContractUntil) ? null : playerData.Attributes.ContractUntil.Trim(),
-            mergedInjuries);
+            mergedInjuries,
+            transfers);
 
         cache.Set(key, result, new MemoryCacheEntryOptions
         {
@@ -349,6 +413,49 @@ internal sealed partial class TransfermarktEnrichmentService(
             AbsoluteExpirationRelativeToNow = playerData is not null ? PlayerEnrichCacheTtl : NegativeCacheTtl,
         });
         return result;
+    }
+
+    private async Task<Dictionary<string, TmClubBrief>> GetBatchClubsAsync(HttpClient client, IReadOnlyList<string> clubIds, CancellationToken cancellationToken)
+    {
+        var map = new Dictionary<string, TmClubBrief>(StringComparer.Ordinal);
+        var missing = new List<string>();
+        foreach (var id in clubIds)
+        {
+            if (cache.TryGetValue($"tm:club-brief:{id}", out TmClubBrief? brief) && brief is not null)
+            {
+                map[id] = brief;
+            }
+            else
+            {
+                missing.Add(id);
+            }
+        }
+
+        if (missing.Count == 0)
+        {
+            return map;
+        }
+
+        for (var i = 0; i < missing.Count; i += BatchSize)
+        {
+            var chunk = missing.Skip(i).Take(BatchSize);
+            var query = string.Join('&', chunk.Select(id => $"ids[]={Uri.EscapeDataString(id)}"));
+            var response = await GetOptionalAsync<TmEnvelope<List<TmClubBrief>>>(client, $"clubs?{query}", cancellationToken);
+            foreach (var brief in response?.Data ?? [])
+            {
+                if (!string.IsNullOrEmpty(brief.Id))
+                {
+                    map[brief.Id] = brief;
+                    cache.Set($"tm:club-brief:{brief.Id}", brief, new MemoryCacheEntryOptions
+                    {
+                        Size = 1,
+                        AbsoluteExpirationRelativeToNow = CompetitionCacheTtl,
+                    });
+                }
+            }
+        }
+
+        return map;
     }
 
     private static async Task<T?> GetOptionalAsync<T>(HttpClient client, string url, CancellationToken cancellationToken)

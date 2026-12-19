@@ -1316,13 +1316,146 @@ main.is-loading { opacity: 0.55; transition: opacity 0.15s; }
 
 /* Avatars, coach strip, squad market values, and injury history */
 .avatar {
-  flex: none; border-radius: 50%; object-fit: cover; object-position: top center;
+  display: block; flex: none; aspect-ratio: 1 / 1;
+  border-radius: 50%; object-fit: cover; object-position: 50% 18%;
   border: 1px solid var(--border); background: var(--surface-alt);
 }
 .avatar--fallback {
   display: inline-grid; place-items: center;
   font-family: var(--font-display); font-weight: 700; color: var(--muted);
   background: var(--surface-alt); letter-spacing: 0.02em;
+}
+
+/* Player match ratings: exact 7-tier color scale (starting at 6.5) */
+.rating-pill {
+  display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+  min-width: 1.95rem; padding: 1px 5px; border-radius: 5px;
+  font-family: var(--font-display); font-size: 0.64rem; font-weight: 800; line-height: 1.3;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+}
+.rating-pill__star { flex: none; }
+.rating-pill--elite { background: #1e40af; color: #ffffff; }
+.rating-pill--great { background: #0284c7; color: #ffffff; }
+.rating-pill--very-good { background: #15803d; color: #ffffff; }
+.rating-pill--good { background: #22c55e; color: #052e16; }
+.rating-pill--average { background: #eab308; color: #111827; }
+.rating-pill--below { background: #ea580c; color: #ffffff; }
+.rating-pill--poor { background: #dc2626; color: #ffffff; }
+
+.rating-pill--large { min-width: 3rem; padding: 4px 10px; border-radius: 8px; font-size: 1.15rem; box-shadow: none; }
+.player__rating { position: absolute; top: -6px; right: -12px; z-index: 2; }
+
+/* Coaches in line-ups */
+.lineup-coaches-wrap { margin-top: 6px; }
+.lineup-coaches { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.coach-card {
+  display: flex; align-items: center; gap: 10px; min-width: 0;
+  padding: 9px 12px; border-radius: 10px;
+  border: 1px solid var(--hairline); background: var(--bg);
+}
+.coach-card--empty { color: var(--subtle); font-size: 0.82rem; }
+.coach-card__text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.coach-card__name { font-size: 0.84rem; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.coach-card__meta { font-size: 0.72rem; color: var(--subtle); }
+
+/* Match player sheet summary grid */
+.sheet__summary-grid {
+  display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 8px;
+}
+.sheet__summary-cell { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.sheet__summary-cell + .sheet__summary-cell { border-left: 1px solid var(--hairline); }
+
+/* Redesigned Player Profile modal */
+.profile { width: min(500px, calc(100% - 24px)); max-height: calc(100dvh - 32px); }
+.profile__bio {
+  display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px;
+}
+.profile__bio-item {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 9px; border-radius: 8px;
+  border: 1px solid var(--hairline); background: var(--surface-alt);
+  font-size: 0.74rem;
+}
+.profile__bio-item dt { color: var(--subtle); font-weight: 500; }
+.profile__bio-item dd { margin: 0; color: var(--text); font-weight: 600; }
+.profile__bio-item--accent { border-color: var(--accent-soft); background: var(--accent-soft); }
+.profile__bio-item--accent dd { color: var(--accent); font-weight: 700; }
+
+.profile__main-tabs { display: flex; width: 100%; margin: 0 0 12px; }
+.profile__main-tabs .tab { flex: 1; justify-content: center; }
+
+.profile__kpis {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px;
+}
+.profile__kpi {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 10px 6px; border-radius: 10px;
+  border: 1px solid var(--hairline); background: var(--bg); text-align: center;
+}
+.profile__kpi strong {
+  font-family: var(--font-display); font-size: 1.3rem; font-weight: 800;
+  color: var(--text); font-variant-numeric: tabular-nums; line-height: 1.1;
+}
+.profile__kpi span { font-size: 0.66rem; font-weight: 600; color: var(--subtle); line-height: 1.2; }
+
+.profile__groups { display: grid; gap: 10px; }
+.profile__stat-group {
+  padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--hairline); background: var(--bg);
+}
+.profile__stat-group h4 {
+  margin: 0 0 6px; font-size: 0.66rem; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.06em; color: var(--subtle);
+}
+.profile__stat-group dl { margin: 0; }
+.profile__stat-row {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 5px 0; border-top: 1px solid var(--hairline); font-size: 0.83rem;
+}
+.profile__stat-row:first-child { border-top: none; }
+.profile__stat-row dt { color: var(--muted); }
+.profile__stat-row dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); }
+
+/* Career: previous seasons table & club transfer history */
+.career { display: grid; gap: 14px; }
+.career__block .detail__heading { margin: 4px 0 8px; }
+.career-table {
+  width: 100%; border-collapse: collapse; font-size: 0.82rem; font-variant-numeric: tabular-nums;
+  border: 1px solid var(--hairline); border-radius: 10px; overflow: hidden; background: var(--bg);
+}
+.career-table th {
+  padding: 7px 8px; font-size: 0.66rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.04em; color: var(--subtle); text-align: center; background: var(--surface-alt);
+}
+.career-table td { padding: 7px 8px; text-align: center; border-top: 1px solid var(--hairline); color: var(--muted); }
+.career-table th.career-table__season, .career-table td.career-table__season { text-align: left; font-weight: 600; color: var(--text); }
+.career-table__hi { font-weight: 700; color: var(--accent) !important; }
+
+.transfers { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.transfer {
+  padding: 9px 11px; border-radius: 10px;
+  border: 1px solid var(--hairline); background: var(--bg);
+}
+.transfer__clubs { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 0.82rem; }
+.transfer__club { display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: var(--muted); }
+.transfer__club img { width: 16px; height: 16px; object-fit: contain; flex: none; }
+.transfer__club--bold { color: var(--text); font-weight: 600; }
+.transfer__arrow { color: var(--subtle); font-size: 0.8rem; }
+.transfer__meta {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-top: 4px; font-size: 0.72rem; color: var(--subtle); font-variant-numeric: tabular-nums;
+}
+.transfer__fee {
+  padding: 1px 7px; border-radius: 6px;
+  background: var(--accent-soft); color: var(--accent); font-weight: 700;
+}
+.transfer__fee--loan { background: var(--surface-alt); color: var(--muted); border: 1px solid var(--border); }
+
+@media (max-width: 520px) {
+  .lineup-coaches { grid-template-columns: 1fr; }
+  .profile__kpis { grid-template-columns: repeat(2, 1fr); }
+  .player__rating { top: -5px; right: -10px; font-size: 0.6rem; min-width: 1.7rem; padding: 1px 3px; }
 }
 
 .hero__coach {
