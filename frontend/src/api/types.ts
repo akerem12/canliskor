@@ -192,6 +192,7 @@ export interface LineupPlayer {
   sentOffAt: string | null
   minutesPlayed: number | null
   stats: PlayerStats
+  photoUrl?: string | null
 }
 
 export interface PlayerStats {
@@ -253,6 +254,8 @@ export interface CoachInfo {
   license: string | null
 }
 
+export type AbsenceCategory = 'Injury' | 'RedCardSuspension' | 'YellowCardSuspension' | 'Absence'
+
 export interface PlayerInjury {
   name: string
   startDate: string | null
@@ -261,6 +264,8 @@ export interface PlayerInjury {
   gamesMissed: number | null
   isCurrent: boolean
   isSuspension: boolean
+  category?: AbsenceCategory
+  competition?: string | null
 }
 
 export interface PlayerTransfer {

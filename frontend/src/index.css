@@ -1314,16 +1314,31 @@ main.is-loading { opacity: 0.55; transition: opacity 0.15s; }
   .spotlight__card:hover { transform: none; }
 }
 
-/* Avatars, coach strip, squad market values, and injury history */
-.avatar {
-  display: block; flex: none; aspect-ratio: 1 / 1;
-  border-radius: 50%; object-fit: cover; object-position: 50% 18%;
+/* Avatars: strictly centered 1:1 circular frames so portraits never skew or misalign */
+.avatar-wrap {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  border-radius: 50%; overflow: hidden; aspect-ratio: 1 / 1;
   border: 1px solid var(--border); background: var(--surface-alt);
+  line-height: 1;
 }
-.avatar--fallback {
-  display: inline-grid; place-items: center;
+.avatar__img {
+  display: block; width: 100%; height: 100%;
+  object-fit: cover; object-position: 50% 20%;
+}
+.avatar__initials {
   font-family: var(--font-display); font-weight: 700; color: var(--muted);
-  background: var(--surface-alt); letter-spacing: 0.02em;
+  letter-spacing: 0.02em; user-select: none;
+}
+
+/* Line-up player photo rings (unclipped outer wrapper so rating & marks sit outside cleanly) */
+.player__token {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+}
+.player__shirt--photo, .bench__shirt--photo {
+  padding: 0; border-width: 2px; border-style: solid; overflow: visible;
+}
+.lineup-photo-clip {
+  display: block; width: 100%; height: 100%; border-radius: 50%; overflow: hidden;
 }
 
 /* Player match ratings: exact 7-tier color scale (starting at 6.5) */
@@ -1483,13 +1498,23 @@ main.is-loading { opacity: 0.55; transition: opacity 0.15s; }
   font-size: 0.7rem; font-weight: 700; font-variant-numeric: tabular-nums;
 }
 
-.profile__injured-badge {
-  display: inline-flex; align-items: center; width: fit-content; margin-top: 5px;
+.profile__status-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.profile__status-badge {
+  display: inline-flex; align-items: center; gap: 5px; width: fit-content;
   padding: 2px 8px; border-radius: 999px;
-  background: var(--live-soft); color: var(--live);
-  font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+  font-size: 0.66rem; font-weight: 700; letter-spacing: 0.02em;
 }
+.profile__status-badge--injury, .profile__status-badge--red {
+  background: var(--live-soft); color: var(--live); border: 1px solid rgb(239 68 68 / 0.3);
+}
+.profile__status-badge--yellow {
+  background: rgb(234 179 8 / 0.14); color: #eab308; border: 1px solid rgb(234 179 8 / 0.35);
+}
+:root[data-theme='light'] .profile__status-badge--yellow { color: #a16207; }
+.card--mini { width: 8px; height: 11px; margin: 0; border-radius: 1.5px; }
 
+.health-groups { display: grid; gap: 12px; }
+.health-groups .detail__heading { margin: 2px 0 7px; }
 .injuries { margin-top: 14px; padding-top: 4px; border-top: 1px solid var(--hairline); }
 .injuries__empty { margin: 4px 0 2px; font-size: 0.82rem; color: var(--subtle); }
 .injuries__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
@@ -1498,17 +1523,25 @@ main.is-loading { opacity: 0.55; transition: opacity 0.15s; }
   border: 1px solid var(--hairline); background: var(--surface-alt);
 }
 .injury--current { border-color: var(--live); background: var(--live-soft); }
+.injury--current-yellow { border-color: #eab308; background: rgb(234 179 8 / 0.12); }
 .injury__main { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.injury__title-row { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .injury__name { font-size: 0.84rem; font-weight: 600; color: var(--text); }
-.injury__badges { display: inline-flex; align-items: center; gap: 5px; }
+.injury__badges { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.injury__comp {
+  padding: 1px 7px; border-radius: 6px;
+  background: var(--surface); border: 1px solid var(--border);
+  font-size: 0.64rem; font-weight: 600; color: var(--muted);
+}
 .injury__badge {
   padding: 1px 6px; border-radius: 999px;
   background: var(--surface); border: 1px solid var(--border);
   font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted);
 }
 .injury__badge--current { background: var(--live); border-color: var(--live); color: #fff; }
+.injury__badge--yellow { background: #eab308; border-color: #eab308; color: #111827; }
 .injury__meta {
   display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 3px;
   font-size: 0.72rem; color: var(--subtle); font-variant-numeric: tabular-nums;
 }
-.injury--current .injury__meta { color: var(--muted); }
+.injury--current .injury__meta, .injury--current-yellow .injury__meta { color: var(--muted); }

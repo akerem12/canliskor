@@ -25,30 +25,31 @@ function initialsOf(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
 }
 
-/** Circular portrait photo for players & coaches, gracefully falling back to initials if missing or broken. */
-export function PlayerAvatar({ photoUrl, name, size = 32 }: { photoUrl: string | null | undefined; name: string; size?: number }) {
+/** Circular portrait photo for players & coaches, strictly centered 1:1 with initials fallback. */
+export function PlayerAvatar({ photoUrl, name, size = 28 }: { photoUrl: string | null | undefined; name: string; size?: number }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
   const valid = photoUrl && failedUrl !== photoUrl
 
-  return valid ? (
-    <img
-      className="avatar"
-      src={photoUrl}
-      alt=""
-      width={size}
-      height={size}
-      style={{ width: size, height: size }}
-      loading="lazy"
-      referrerPolicy="no-referrer"
-      onError={() => setFailedUrl(photoUrl)}
-    />
-  ) : (
-    <span
-      className="avatar avatar--fallback"
-      style={{ width: size, height: size, fontSize: Math.max(10, Math.round(size * 0.36)) }}
-      aria-hidden
-    >
-      {initialsOf(name)}
+  return (
+    <span className="avatar-wrap" style={{ width: size, height: size }}>
+      {valid ? (
+        <img
+          className="avatar__img"
+          src={photoUrl}
+          alt=""
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setFailedUrl(photoUrl)}
+        />
+      ) : (
+        <span
+          className="avatar__initials"
+          style={{ fontSize: Math.max(9, Math.round(size * 0.36)) }}
+          aria-hidden
+        >
+          {initialsOf(name)}
+        </span>
+      )}
     </span>
   )
 }

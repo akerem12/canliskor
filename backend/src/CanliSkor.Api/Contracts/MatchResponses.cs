@@ -117,7 +117,8 @@ public sealed record LineupPlayerResponse(
     string? WentOffAt,
     string? SentOffAt,
     int? MinutesPlayed,
-    PlayerStatsResponse Stats);
+    PlayerStatsResponse Stats,
+    string? PhotoUrl = null);
 
 /// <param name="GoalsConceded">Goals the team conceded while the player was on the pitch.</param>
 public sealed record PlayerStatsResponse(
@@ -192,7 +193,9 @@ public sealed record PlayerInjuryResponse(
     string? Duration,
     int? GamesMissed,
     bool IsCurrent,
-    bool IsSuspension);
+    bool IsSuspension,
+    AbsenceCategory Category = AbsenceCategory.Injury,
+    string? Competition = null);
 
 public sealed record PlayerTransferResponse(
     string? Season,
@@ -380,7 +383,7 @@ public static class ContractMappings
         entry.Value.MarketValue,
         entry.Value.ContractUntil,
         entry.Value.Injuries?.Select(i => new PlayerInjuryResponse(
-            i.Name, i.StartDate, i.EndDate, i.Duration, i.GamesMissed, i.IsCurrent, i.IsSuspension)).ToList(),
+            i.Name, i.StartDate, i.EndDate, i.Duration, i.GamesMissed, i.IsCurrent, i.IsSuspension, i.Category, i.Competition)).ToList(),
         entry.Value.Transfers?.Select(t => new PlayerTransferResponse(
             t.Season, t.Date, t.FromClub, t.FromClubLogoUrl, t.ToClub, t.ToClubLogoUrl, t.Fee, t.IsLoan)).ToList(),
         entry.Value.SeasonHistory?.Select(s => new PlayerSeasonHistoryResponse(
@@ -410,7 +413,8 @@ public static class ContractMappings
         player.WentOffAt,
         player.SentOffAt,
         player.MinutesPlayed,
-        ToResponse(player.Stats));
+        ToResponse(player.Stats),
+        player.PhotoUrl);
 
     private static PlayerStatsResponse ToResponse(PlayerMatchStats s) => new(
         s.Goals, s.Assists, s.Shots, s.ShotsOnTarget, s.FoulsCommitted, s.FoulsSuffered,

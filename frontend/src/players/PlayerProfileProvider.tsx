@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { getPlayer } from '../api/http'
-import type { PlayerCompetitionStats, PlayerProfile } from '../api/types'
+import type { AbsenceCategory, PlayerCompetitionStats, PlayerInjury, PlayerProfile } from '../api/types'
 import { useFetch } from '../api/useFetch'
 import { EmptyState, PlayerAvatar, Skeleton, TeamLogo } from '../components/common'
 import { CloseIcon } from '../components/Icons'
@@ -50,6 +50,11 @@ function PlayerProfileDialog({ player, onClose }: { player: PlayerRef; onClose: 
 
   const data = profile.data
   const subtitle = data && [data.jersey && `#${data.jersey}`, data.position && t.positions[data.position]].filter(Boolean).join(' · ')
+  const categoryOf = (item: PlayerInjury): AbsenceCategory => item.category ?? (item.isSuspension ? 'Absence' : 'Injury')
+  const currentInjuries = (data?.injuries ?? []).filter(item => item.isCurrent && categoryOf(item) === 'Injury')
+  const currentSuspensions = (data?.injuries ?? []).filter(
+    item => item.isCurrent && (categoryOf(item) === 'RedCardSuspension' || categoryOf(item) === 'YellowCardSuspension'),
+  )
 
   return (
     <dialog
@@ -65,7 +70,7 @@ function PlayerProfileDialog({ player, onClose }: { player: PlayerRef; onClose: 
     >
       <div className="sheet__body">
         <header className="profile__top">
-          <PlayerAvatar photoUrl={data?.photoUrl ?? null} name={data?.name ?? player.name} size={42} />
+          <PlayerAvatar photoUrl={data?.photoUrl ?? null} name={data?.name ?? player.name} size={34} />
           <div className="sheet__who">
             <h2 id={titleId} className="profile__name">{data?.name ?? player.name}</h2>
             {subtitle && <span>{subtitle}</span>}
@@ -75,8 +80,26 @@ function PlayerProfileDialog({ player, onClose }: { player: PlayerRef; onClose: 
                 {data.team.name}
               </span>
             )}
-            {data?.injuries?.some(item => item.isCurrent) && (
-              <span className="profile__injured-badge">{t.player.injuredNow}</span>
+            {(currentInjuries.length > 0 || currentSuspensions.length > 0) && (
+              <div className="profile__status-row">
+                {currentInjuries.map((item, idx) => (
+                  <span key={`inj-${idx}`} className="profile__status-badge profile__status-badge--injury">
+                    {t.player.injuredNow} · {item.name}
+                  </span>
+                ))}
+                {currentSuspensions.map((item, idx) => {
+                  const isRed = categoryOf(item) === 'RedCardSuspension'
+                  return (
+                    <span
+                      key={`sus-${idx}`}
+                      className={isRed ? 'profile__status-badge profile__status-badge--red' : 'profile__status-badge profile__status-badge--yellow'}
+                    >
+                      <span className={isRed ? 'card card--red card--mini' : 'card card--yellow card--mini'} aria-hidden />
+                      {item.competition ? t.player.suspendedIn(item.competition) : t.player.suspendedNow}
+                    </span>
+                  )
+                })}
+              </div>
             )}
           </div>
           <button className="sheet__close" onClick={() => dialogRef.current?.close()} aria-label={t.common.close}><CloseIcon size={16} /></button>
@@ -358,42 +381,71 @@ function ClubChip({ name, logoUrl, bold = false }: { name: string | null; logoUr
 
 function HealthSection({ profile }: { profile: PlayerProfile }) {
   const { t } = useI18n()
-  const injuries = profile.injuries ?? []
+  const items = profile.injuries ?? []
 
-  if (injuries.length === 0) {
+  if (items.length === 0) {
     return <p className="injuries__empty">{t.player.noInjuries}</p>
   }
 
-  return (
-    <ul className="injuries__list">
-      {injuries.map((item, idx) => (
-        <li
-          key={`${item.name}-${item.startDate ?? idx}`}
-          className={[
-            'injury',
-            item.isCurrent && 'injury--current',
-            item.isSuspension && 'injury--suspension',
-          ].filter(Boolean).join(' ')}
-        >
-          <div className="injury__main">
+  const categoryOf = (item: PlayerInjury): AbsenceCategory => item.category ?? (item.isSuspension ? 'Absence' : 'Injury')
+  const physicalInjuries = items.filter(item => categoryOf(item) === 'Injury')
+  const suspensions = items.filter(item => categoryOf(item) !== 'Injury')
+
+  const renderItem = (item: PlayerInjury, idx: number) => {
+    const cat = categoryOf(item)
+    const isRed = cat === 'RedCardSuspension'
+    const isYellow = cat === 'YellowCardSuspension'
+    return (
+      <li
+        key={`${cat}-${item.name}-${item.startDate ?? idx}`}
+        className={[
+          'injury',
+          item.isCurrent && (isYellow ? 'injury--current-yellow' : 'injury--current'),
+        ].filter(Boolean).join(' ')}
+      >
+        <div className="injury__main">
+          <div className="injury__title-row">
+            {isRed && <span className="card card--red card--mini" role="img" aria-label={t.player.redCardSuspension} />}
+            {isYellow && <span className="card card--yellow card--mini" role="img" aria-label={t.player.yellowCardSuspension} />}
             <strong className="injury__name">{item.name}</strong>
-            <div className="injury__badges">
-              {item.isCurrent && <span className="injury__badge injury__badge--current">{t.player.ongoing}</span>}
-              {item.isSuspension && <span className="injury__badge">{t.player.suspended}</span>}
-            </div>
           </div>
-          <div className="injury__meta">
-            {(item.startDate || item.endDate) && (
-              <span>{item.startDate ?? '?'} – {item.endDate ?? t.player.ongoing}</span>
-            )}
-            {item.duration && <span>{item.duration}</span>}
-            {item.gamesMissed != null && item.gamesMissed > 0 && (
-              <span>{t.player.gamesMissed(item.gamesMissed)}</span>
+          <div className="injury__badges">
+            {item.competition && <span className="injury__comp">{item.competition}</span>}
+            {item.isCurrent && (
+              <span className={isYellow ? 'injury__badge injury__badge--yellow' : 'injury__badge injury__badge--current'}>
+                {t.player.ongoing}
+              </span>
             )}
           </div>
-        </li>
-      ))}
-    </ul>
+        </div>
+        <div className="injury__meta">
+          {(item.startDate || item.endDate) && (
+            <span>{item.startDate ?? '?'} – {item.endDate ?? t.player.ongoing}</span>
+          )}
+          {item.duration && <span>{item.duration}</span>}
+          {item.gamesMissed != null && item.gamesMissed > 0 && (
+            <span>{t.player.gamesMissed(item.gamesMissed)}</span>
+          )}
+        </div>
+      </li>
+    )
+  }
+
+  return (
+    <div className="health-groups">
+      {suspensions.length > 0 && (
+        <section>
+          <h3 className="detail__heading">{t.player.suspensionsHeading}</h3>
+          <ul className="injuries__list">{suspensions.map(renderItem)}</ul>
+        </section>
+      )}
+      {physicalInjuries.length > 0 && (
+        <section>
+          <h3 className="detail__heading">{t.player.injuriesHeading}</h3>
+          <ul className="injuries__list">{physicalInjuries.map(renderItem)}</ul>
+        </section>
+      )}
+    </div>
   )
 }
 

@@ -1,3 +1,4 @@
+using CanliSkor.Core.Domain;
 using CanliSkor.Infrastructure.Transfermarkt;
 
 namespace CanliSkor.Infrastructure.Tests.Transfermarkt;
@@ -74,18 +75,19 @@ public class TransfermarktMatcherTests
         };
         var absences = new List<TmInjuryRecord>
         {
-            new("Yellow card suspension", "2026-05-10", "2026-05-18", 1, new TmDurationDetails("8 Days")),
+            new("Red card suspension", "2026-12-09", null, 0, new TmDurationDetails("Unknown"), "CL"),
+            new("Yellow card suspension", "2026-05-10", "2026-05-18", 1, new TmDurationDetails("8 Days"), "TR1"),
+            new("special leave", "2026-05-16", "2026-05-18", 1, new TmDurationDetails("2 Days"), "TR1"),
         };
 
         var merged = TransfermarktMatcher.MergeInjuries(injuries, absences, today);
 
-        Assert.Equal(4, merged.Count);
-        Assert.True(merged[0].IsCurrent);
-        Assert.Equal("Arthroscopy", merged[0].Name);
-        Assert.Null(merged[0].Duration);
-        Assert.False(merged[0].IsSuspension);
-        Assert.Contains(merged, i => i.Name == "Old unclosed issue" && !i.IsCurrent);
-        Assert.Contains(merged, i => i.Name == "Yellow card suspension" && i.IsSuspension && !i.IsCurrent);
+        Assert.Equal(6, merged.Count);
+        Assert.Contains(merged, i => i.Name == "Arthroscopy" && i.IsCurrent && i.Category == AbsenceCategory.Injury && i.Competition is null);
+        Assert.Contains(merged, i => i.Name == "Old unclosed issue" && !i.IsCurrent && i.Category == AbsenceCategory.Injury);
+        Assert.Contains(merged, i => i.Name == "Red card suspension" && i.IsCurrent && i.Category == AbsenceCategory.RedCardSuspension && i.Competition == "UEFA Champions League");
+        Assert.Contains(merged, i => i.Name == "Yellow card suspension" && !i.IsCurrent && i.Category == AbsenceCategory.YellowCardSuspension && i.Competition == "Süper Lig");
+        Assert.Contains(merged, i => i.Name == "special leave" && !i.IsCurrent && i.Category == AbsenceCategory.Absence && i.Competition == "Süper Lig");
     }
 
     [Fact]

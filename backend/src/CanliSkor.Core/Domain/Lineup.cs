@@ -33,6 +33,7 @@ public sealed record TeamLineup(
 /// <param name="WentOffAt">Match minute the player was substituted off. Null if they weren't.</param>
 /// <param name="SentOffAt">Match minute of the player's red card. Null if they weren't sent off.</param>
 /// <param name="MinutesPlayed">Null for a substitute who hasn't come on, and before kickoff.</param>
+/// <param name="PhotoUrl">Portrait image URL when enriched.</param>
 public sealed record LineupPlayer(
     string Id,
     string Name,
@@ -43,7 +44,8 @@ public sealed record LineupPlayer(
     string? WentOffAt,
     PlayerMatchStats Stats,
     string? SentOffAt = null,
-    int? MinutesPlayed = null);
+    int? MinutesPlayed = null,
+    string? PhotoUrl = null);
 
 public enum PlayerPosition
 {

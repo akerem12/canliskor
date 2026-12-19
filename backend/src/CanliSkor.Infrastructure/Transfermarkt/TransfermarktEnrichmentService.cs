@@ -47,24 +47,13 @@ internal sealed partial class TransfermarktEnrichmentService(
 
         try
         {
-            var homeTask = ResolveCoachAsync(detail.Match.HomeTeam.Name, detail.Match.LeagueCode, cancellationToken);
-            var awayTask = ResolveCoachAsync(detail.Match.AwayTeam.Name, detail.Match.LeagueCode, cancellationToken);
+            var homeTask = EnrichTeamLineupAsync(detail.Lineups.Home, detail.Match.HomeTeam.Name, detail.Match.LeagueCode, cancellationToken);
+            var awayTask = EnrichTeamLineupAsync(detail.Lineups.Away, detail.Match.AwayTeam.Name, detail.Match.LeagueCode, cancellationToken);
             await Task.WhenAll(homeTask, awayTask);
-
-            var homeCoach = await homeTask;
-            var awayCoach = await awayTask;
-            if (homeCoach is null && awayCoach is null)
-            {
-                return detail;
-            }
 
             return detail with
             {
-                Lineups = detail.Lineups with
-                {
-                    Home = detail.Lineups.Home with { Coach = homeCoach },
-                    Away = detail.Lineups.Away with { Coach = awayCoach },
-                },
+                Lineups = new MatchLineups(await homeTask, await awayTask),
             };
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -74,15 +63,53 @@ internal sealed partial class TransfermarktEnrichmentService(
         }
     }
 
-    private async Task<CoachInfo?> ResolveCoachAsync(string teamName, string leagueCode, CancellationToken cancellationToken)
+    private async Task<TeamLineup> EnrichTeamLineupAsync(TeamLineup lineup, string teamName, string leagueCode, CancellationToken cancellationToken)
     {
         var clubId = await ResolveClubIdAsync(teamName, [leagueCode], cancellationToken);
         if (clubId is null)
         {
-            return null;
+            return lineup;
         }
 
-        return (await GetClubMetaAsync(clubId, cancellationToken))?.Coach;
+        var metaTask = GetClubMetaAsync(clubId, cancellationToken);
+        var playersTask = GetClubPlayersAsync(clubId, cancellationToken);
+        await Task.WhenAll(metaTask, playersTask);
+
+        var coach = (await metaTask)?.Coach;
+        var tmPlayers = await playersTask;
+        if (tmPlayers.Count == 0)
+        {
+            return coach is null ? lineup : lineup with { Coach = coach };
+        }
+
+        var allPlayers = lineup.Rows.SelectMany(r => r).Concat(lineup.Bench).ToList();
+        var matches = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var player in allPlayers)
+        {
+            var tmId = TransfermarktMatcher.MatchPlayerId(player.Name, player.Jersey, tmPlayers);
+            if (tmId is not null)
+            {
+                matches[player.Id] = tmId;
+            }
+        }
+
+        var details = matches.Count > 0
+            ? await GetBatchPlayerDetailsAsync(clubId, matches.Values.Distinct().ToList(), cancellationToken)
+            : [];
+
+        LineupPlayer WithPhoto(LineupPlayer player) =>
+            matches.TryGetValue(player.Id, out var tmId)
+            && details.TryGetValue(tmId, out var data)
+            && TransfermarktMatcher.ValidPortraitUrl(data.PortraitUrl) is { } url
+                ? player with { PhotoUrl = url }
+                : player;
+
+        return lineup with
+        {
+            Coach = coach ?? lineup.Coach,
+            Rows = lineup.Rows.Select(row => (IReadOnlyList<LineupPlayer>)row.Select(WithPhoto).ToList()).ToList(),
+            Bench = lineup.Bench.Select(WithPhoto).ToList(),
+        };
     }
 
     public async Task<TeamProfile> EnrichTeamAsync(TeamProfile profile, CancellationToken cancellationToken)

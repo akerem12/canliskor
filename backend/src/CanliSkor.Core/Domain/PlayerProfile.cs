@@ -1,6 +1,14 @@
 namespace CanliSkor.Core.Domain;
 
-/// <summary>An injury or absence (suspension, national call-up) entry for a player.</summary>
+public enum AbsenceCategory
+{
+    Injury,
+    RedCardSuspension,
+    YellowCardSuspension,
+    Absence,
+}
+
+/// <summary>An injury or absence (red/yellow card suspension, national call-up, etc.) entry for a player.</summary>
 public sealed record PlayerInjury(
     string Name,
     string? StartDate,
@@ -8,7 +16,9 @@ public sealed record PlayerInjury(
     string? Duration,
     int? GamesMissed,
     bool IsCurrent,
-    bool IsSuspension);
+    bool IsSuspension,
+    AbsenceCategory Category = AbsenceCategory.Injury,
+    string? Competition = null);
 
 /// <summary>A player's club transfer / loan history entry.</summary>
 public sealed record PlayerTransfer(

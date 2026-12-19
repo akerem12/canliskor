@@ -171,6 +171,37 @@ export function Lineups({ lineups, match }: Props) {
   )
 }
 
+function LineupAvatar({ player, shirt, size, className }: { player: LineupPlayer; shirt: Shirt; size: number; className: string }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  const hasPhoto = Boolean(player.photoUrl && failedUrl !== player.photoUrl)
+
+  if (hasPhoto) {
+    return (
+      <span
+        className={`${className} ${className}--photo`}
+        style={{ width: size, height: size, borderColor: shirt.fill, background: '#171a21' }}
+      >
+        <span className="lineup-photo-clip">
+          <img
+            className="avatar__img"
+            src={player.photoUrl!}
+            alt=""
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            onError={() => setFailedUrl(player.photoUrl ?? null)}
+          />
+        </span>
+      </span>
+    )
+  }
+
+  return (
+    <span className={className} style={{ width: size, height: size, background: shirt.fill, color: shirt.text }}>
+      {player.jersey ?? ''}
+    </span>
+  )
+}
+
 function CoachCard({ coach, team }: { coach: CoachInfo | null; team: Team }) {
   const { t } = useI18n()
   if (!coach) {
@@ -184,7 +215,7 @@ function CoachCard({ coach, team }: { coach: CoachInfo | null; team: Team }) {
 
   return (
     <div className="coach-card">
-      <PlayerAvatar photoUrl={coach.photoUrl} name={coach.name} size={28} />
+      <PlayerAvatar photoUrl={coach.photoUrl} name={coach.name} size={24} />
       <div className="coach-card__text">
         <span className="coach-card__name">{coach.name}</span>
         <span className="coach-card__meta">
@@ -257,9 +288,9 @@ function PitchPlayer({ player, shirt, rating, isMotm, onSelect }: {
   onSelect: () => void
 }) {
   return (
-    <button className="player" onClick={onSelect} title={player.name}>
-      <span className="player__shirt" style={{ background: shirt.fill, color: shirt.text }}>
-        {player.jersey ?? ''}
+    <button className="player" onClick={onSelect} title={player.jersey ? `#${player.jersey} ${player.name}` : player.name}>
+      <span className="player__token">
+        <LineupAvatar player={player} shirt={shirt} size={34} className="player__shirt" />
         <PlayerMarks player={player} className="player__marks" />
         {rating !== null && <RatingBadge rating={rating} isMotm={isMotm} className="player__rating" />}
       </span>
@@ -288,7 +319,7 @@ function Bench({ lineup, team, shirt, ratings, motmId, onSelect }: {
         return (
           <li key={player.id}>
             <button className={player.cameOnAt ? 'bench__player' : 'bench__player bench__player--unused'} onClick={() => onSelect(player)}>
-              <span className="bench__shirt" style={{ background: shirt.fill, color: shirt.text }}>{player.jersey ?? ''}</span>
+              <LineupAvatar player={player} shirt={shirt} size={24} className="bench__shirt" />
               <span className="bench__name">
                 {player.shortName}
                 <PlayerMarks player={player} />
@@ -362,7 +393,7 @@ function PlayerSheet({ player, team, shirt, rating, isMotm, leagueCode, onClose 
     >
       <div className="sheet__body">
         <header className="sheet__top">
-          <span className="bench__shirt" style={{ background: shirt.fill, color: shirt.text }}>{player.jersey ?? ''}</span>
+          <LineupAvatar player={player} shirt={shirt} size={32} className="bench__shirt" />
           <div className="sheet__who">
             <h2 id={titleId}>{player.name}</h2>
             <span>{[team.name, player.position && t.positions[player.position]].filter(Boolean).join(' · ')}</span>

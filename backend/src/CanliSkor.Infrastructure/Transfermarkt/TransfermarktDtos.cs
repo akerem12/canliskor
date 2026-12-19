@@ -60,7 +60,8 @@ internal sealed record TmInjuryRecord(
     string? Start,
     string? End,
     int? MissedGamesCount,
-    TmDurationDetails? DurationDetails);
+    TmDurationDetails? DurationDetails,
+    string? CompetitionId = null);
 
 internal sealed record TmInjuriesData(IReadOnlyList<TmInjuryRecord>? Injuries);
 

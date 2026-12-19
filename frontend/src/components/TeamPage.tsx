@@ -221,7 +221,7 @@ function Hero({ profile, league, competitions, onNavigate }: {
         <div className="hero__coach">
           {profile.coach && (
             <div className="hero__coach-info">
-              <PlayerAvatar photoUrl={profile.coach.photoUrl} name={profile.coach.name} size={28} />
+              <PlayerAvatar photoUrl={profile.coach.photoUrl} name={profile.coach.name} size={24} />
               <div className="hero__coach-text">
                 <span className="hero__coach-label">{t.team.manager}</span>
                 <strong className="hero__coach-name">{profile.coach.name}</strong>

@@ -244,21 +244,95 @@ internal static class TransfermarktMatcher
             : trimmed;
     }
 
+    private static readonly Dictionary<string, string> CompetitionNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["TR1"] = "Süper Lig",
+        ["TR2"] = "1. Lig",
+        ["TRPO"] = "Turkish Cup",
+        ["TRS"] = "Turkish Super Cup",
+        ["GB1"] = "Premier League",
+        ["FAC"] = "FA Cup",
+        ["CGB"] = "EFL Cup",
+        ["ES1"] = "La Liga",
+        ["CDR"] = "Copa del Rey",
+        ["L1"] = "Bundesliga",
+        ["IT1"] = "Serie A",
+        ["FR1"] = "Ligue 1",
+        ["CL"] = "UEFA Champions League",
+        ["CLQ"] = "Champions League Qualifiers",
+        ["EL"] = "UEFA Europa League",
+        ["UCOL"] = "UEFA Conference League",
+        ["UNLA"] = "UEFA Nations League",
+        ["UNLB"] = "UEFA Nations League",
+        ["UNLC"] = "UEFA Nations League",
+        ["UNLD"] = "UEFA Nations League",
+        ["WMQ1"] = "World Cup Qualifiers",
+        ["WMQ2"] = "World Cup Qualifiers",
+        ["WMQ3"] = "World Cup Qualifiers",
+        ["WMQ4"] = "World Cup Qualifiers",
+        ["WMQ5"] = "World Cup Qualifiers",
+        ["WMQ6"] = "World Cup Qualifiers",
+        ["EMQ"] = "Euro Qualifiers",
+        ["EM"] = "UEFA Euro",
+        ["WM"] = "FIFA World Cup",
+        ["CLI"] = "Copa Libertadores",
+        ["CS"] = "Copa Sudamericana",
+        ["AR1N"] = "Liga Profesional",
+        ["BRA1"] = "Série A",
+        ["COLP"] = "Primera A",
+        ["CLPD"] = "Primera División",
+    };
+
+    public static string? CompetitionName(string? tmCompetitionId)
+    {
+        if (string.IsNullOrWhiteSpace(tmCompetitionId))
+        {
+            return null;
+        }
+
+        var trimmed = tmCompetitionId.Trim();
+        return CompetitionNames.TryGetValue(trimmed, out var friendly) ? friendly : trimmed;
+    }
+
+    public static AbsenceCategory ClassifyAbsence(string name, bool fromAbsenceEndpoint)
+    {
+        if (!fromAbsenceEndpoint)
+        {
+            return AbsenceCategory.Injury;
+        }
+
+        if (name.Contains("red card", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("indirect card", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("ban", StringComparison.OrdinalIgnoreCase))
+        {
+            return AbsenceCategory.RedCardSuspension;
+        }
+
+        if (name.Contains("yellow card", StringComparison.OrdinalIgnoreCase))
+        {
+            return AbsenceCategory.YellowCardSuspension;
+        }
+
+        return AbsenceCategory.Absence;
+    }
+
     public static IReadOnlyList<PlayerInjury> MergeInjuries(
         IReadOnlyList<TmInjuryRecord>? injuries,
         IReadOnlyList<TmInjuryRecord>? absences,
         DateOnly? today = null)
     {
         var cutoff = (today ?? DateOnly.FromDateTime(DateTime.UtcNow)).AddMonths(-18);
-        var items = new List<PlayerInjury>();
 
-        void AddRange(IReadOnlyList<TmInjuryRecord>? source, bool isSuspension)
+        List<PlayerInjury> MapList(IReadOnlyList<TmInjuryRecord>? source, bool isAbsenceEndpoint)
         {
-            if (source is null) return;
+            var bucket = new List<PlayerInjury>();
+            if (source is null) return bucket;
+
             foreach (var r in source)
             {
                 if (string.IsNullOrWhiteSpace(r.Name)) continue;
 
+                var cleanName = r.Name.Trim();
                 var start = string.IsNullOrWhiteSpace(r.Start) ? null : r.Start.Trim();
                 var end = string.IsNullOrWhiteSpace(r.End) ? null : r.End.Trim();
                 var parsedStart = start is not null && DateOnly.TryParseExact(start, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : (DateOnly?)null;
@@ -268,25 +342,27 @@ internal static class TransfermarktMatcher
                     ? null
                     : rawDuration;
 
-                items.Add(new PlayerInjury(
-                    r.Name.Trim(),
+                bucket.Add(new PlayerInjury(
+                    cleanName,
                     start,
                     end,
                     duration,
                     r.MissedGamesCount,
                     isCurrent,
-                    isSuspension));
+                    isAbsenceEndpoint,
+                    ClassifyAbsence(cleanName, isAbsenceEndpoint),
+                    isAbsenceEndpoint ? CompetitionName(r.CompetitionId) : null));
             }
+
+            return bucket
+                .OrderByDescending(i => i.IsCurrent)
+                .ThenByDescending(i => i.StartDate ?? string.Empty, StringComparer.Ordinal)
+                .Take(8)
+                .ToList();
         }
 
-        AddRange(injuries, isSuspension: false);
-        AddRange(absences, isSuspension: true);
-
-        return items
-            .OrderByDescending(i => i.IsCurrent)
-            .ThenByDescending(i => i.StartDate ?? string.Empty, StringComparer.Ordinal)
-            .Take(8)
-            .ToList();
+        // Keep up to 8 injuries and up to 8 suspensions/absences independently so neither hides the other.
+        return [.. MapList(injuries, isAbsenceEndpoint: false), .. MapList(absences, isAbsenceEndpoint: true)];
     }
 
     public static IReadOnlyList<PlayerTransfer> MapTransfers(
