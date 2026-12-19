@@ -27,6 +27,10 @@ interface Loaded {
   failed: string[]
 }
 
+/** How long a fetched Favourites feed stays fresh client-side so Back from a match renders instantaneously. */
+const FeedCacheTtlMs = 2 * 60_000
+const feedCache = new Map<string, { data: Loaded; expiresAt: number }>()
+
 /**
  * Loads the previous, live and upcoming matches of every favourite. One favourite failing doesn't hide the
  * others: what loaded is shown, and the page says which ones are missing.
@@ -34,10 +38,16 @@ interface Loaded {
 function useFavoriteMatches(favorites: Favorites) {
   const { language } = useI18n()
   const key = JSON.stringify([favorites.teams.map(t => `${t.leagueCode}/${t.teamId}`), favorites.leagues.map(l => l.code)])
-  const [loaded, setLoaded] = useState<Loaded | null>(null)
+  const [loaded, setLoaded] = useState<Loaded | null>(() => feedCache.get(key)?.data ?? null)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
+    const cached = feedCache.get(key)
+    if (attempt === 0 && cached && Date.now() < cached.expiresAt) {
+      setLoaded(cached.data)
+      return
+    }
+
     const controller = new AbortController()
     const { teams, leagues } = favorites
     Promise.allSettled([
@@ -49,12 +59,16 @@ function useFavoriteMatches(favorites: Favorites) {
       const fulfilled = <T,>(slice: PromiseSettledResult<unknown>[]) =>
         slice.filter(r => r.status === 'fulfilled').map(r => (r as PromiseFulfilledResult<T>).value)
 
-      setLoaded({
+      const next: Loaded = {
         key,
         teams: fulfilled<TeamProfile>(results.slice(0, teams.length)),
         leagues: fulfilled<LeagueFixtures>(results.slice(teams.length)),
         failed: names.filter((_, i) => results[i].status === 'rejected'),
-      })
+      }
+      if (next.failed.length === 0) {
+        feedCache.set(key, { data: next, expiresAt: Date.now() + FeedCacheTtlMs })
+      }
+      setLoaded(next)
     })
     return () => {
       controller.abort()
@@ -63,7 +77,7 @@ function useFavoriteMatches(favorites: Favorites) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, attempt])
 
-  const current = loaded?.key === key ? loaded : null
+  const current = loaded?.key === key ? loaded : (feedCache.get(key)?.data ?? null)
   const feed = useMemo(
     () => (current ? localizeNames(buildFeed(current.teams, current.leagues), language) : []),
     [current, language],
@@ -73,6 +87,7 @@ function useFavoriteMatches(favorites: Favorites) {
     feed,
     failed: current?.failed ?? [],
     retry: () => {
+      feedCache.delete(key)
       setLoaded(null)
       setAttempt(n => n + 1)
     },

@@ -102,18 +102,22 @@ internal sealed class EspnFootballDataProvider(HttpClient httpClient) : IFootbal
     public async Task<LeagueFixtures?> GetLeagueFixturesAsync(string leagueCode, DateOnly from, CancellationToken cancellationToken = default)
     {
         // ESPN rejects day ranges but takes a whole month ("202610"), so two requests cover this month and the next.
+        var months = new[] { from, from.AddMonths(1) };
+        var responses = await Task.WhenAll(months.Select(month => GetOrNullAsync<EspnScoreboardResponse>(
+            $"{Uri.EscapeDataString(leagueCode)}/scoreboard?dates={month.ToString("yyyyMM", CultureInfo.InvariantCulture)}&limit={MonthLimit}",
+            $"fixtures for '{leagueCode}' in {month:yyyy-MM}",
+            cancellationToken)));
+
         var matches = new List<Match>();
         string? leagueName = null;
-        foreach (var month in new[] { from, from.AddMonths(1) })
+        for (var i = 0; i < months.Length; i++)
         {
-            var url = $"{Uri.EscapeDataString(leagueCode)}/scoreboard?dates={month.ToString("yyyyMM", CultureInfo.InvariantCulture)}&limit={MonthLimit}";
-            var response = await GetOrNullAsync<EspnScoreboardResponse>(url, $"fixtures for '{leagueCode}' in {month:yyyy-MM}", cancellationToken);
-            if (response is null)
+            if (responses[i] is not { } response)
             {
                 return null;
             }
 
-            var scoreboard = EspnScoreboardMapper.Map(response, leagueCode, month);
+            var scoreboard = EspnScoreboardMapper.Map(response, leagueCode, months[i]);
             leagueName ??= scoreboard.League.Name;
             matches.AddRange(scoreboard.Matches);
         }
@@ -133,16 +137,17 @@ internal sealed class EspnFootballDataProvider(HttpClient httpClient) : IFootbal
         }
 
         var season = thisYear.Leagues?.FirstOrDefault()?.Season;
-        var responses = new List<EspnScoreboardResponse> { thisYear };
-        foreach (var year in SeasonYears(season).Where(year => year != today.Year))
+        var extraYears = SeasonYears(season).Where(year => year != today.Year).ToList();
+        var others = extraYears.Count == 0
+            ? []
+            : await Task.WhenAll(extraYears.Select(year => GetYearAsync(leagueCode, year, cancellationToken)));
+        if (others.Any(other => other is null))
         {
-            if (await GetYearAsync(leagueCode, year, cancellationToken) is not { } other)
-            {
-                return null;
-            }
-
-            responses.Add(other);
+            return null;
         }
+
+        var responses = new List<EspnScoreboardResponse>(1 + others.Length) { thisYear };
+        responses.AddRange(others.OfType<EspnScoreboardResponse>());
 
         var matches = responses
             .SelectMany(response => response.Events ?? [])
@@ -178,30 +183,36 @@ internal sealed class EspnFootballDataProvider(HttpClient httpClient) : IFootbal
         var url = $"{AllCompetitions}/teams/{Uri.EscapeDataString(teamId)}/schedule";
         var what = $"schedule for team '{teamId}'";
 
-        // Results and fixtures are two views of the same schedule. Sequential, like everything else we ask of ESPN.
-        var results = await GetOrNullAsync<EspnScheduleResponse>(url, what, cancellationToken);
+        // Results and fixtures are two views of the same schedule; fetch both at once to cut cold load latency in half.
+        var resultsTask = GetOrNullAsync<EspnScheduleResponse>(url, what, cancellationToken);
+        var fixturesTask = GetOrNullAsync<EspnScheduleResponse>(url + "?fixture=true", what, cancellationToken);
+        await Task.WhenAll(resultsTask, fixturesTask);
+
+        var results = await resultsTask;
         if (results is null)
         {
             return null;
         }
 
-        var fixtures = await GetOrNullAsync<EspnScheduleResponse>(url + "?fixture=true", what, cancellationToken);
-
+        var fixtures = await fixturesTask;
         return EspnTeamMapper.MapProfile(results, fixtures ?? new EspnScheduleResponse(results.Team, []), leagueCode);
     }
 
     public async Task<PlayerProfile?> GetPlayerProfileAsync(string leagueCode, string playerId, CancellationToken cancellationToken = default)
     {
         var url = AthletesPath + $"{Uri.EscapeDataString(leagueCode)}/athletes/{Uri.EscapeDataString(playerId)}";
-        var athlete = await GetOrNullAsync<EspnAthleteResponse>(url, $"player '{playerId}'", cancellationToken);
+        // The season's numbers per competition are a page of their own; fetch both at once.
+        var athleteTask = GetOrNullAsync<EspnAthleteResponse>(url, $"player '{playerId}'", cancellationToken);
+        var overviewTask = GetOrNullAsync<EspnAthleteOverviewResponse>(url + "/overview", $"statistics of player '{playerId}'", cancellationToken);
+        await Task.WhenAll(athleteTask, overviewTask);
+
+        var athlete = await athleteTask;
         if (athlete is null)
         {
             return null;
         }
 
-        // The season's numbers per competition are a page of their own; a player ESPN has none for is still a player.
-        var overview = await GetOrNullAsync<EspnAthleteOverviewResponse>(url + "/overview", $"statistics of player '{playerId}'", cancellationToken);
-
+        var overview = await overviewTask;
         return EspnAthleteMapper.Map(athlete, overview) is { } profile ? EspnCorrections.Apply(profile) : null;
     }
 

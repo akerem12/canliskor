@@ -20,15 +20,14 @@ public static class ApiHardening
     {
         services.AddProblemDetails();
 
-        // Compress JSON responses (season fixtures, scoreboards, match details) and static frontend assets.
+        // Compress JSON responses and static assets with lightweight Gzip; Cloudflare handles edge Brotli on Render,
+        // avoiding double-Brotli CPU pressure on Render's 0.1 vCPU free tier.
         services.AddResponseCompression(options =>
         {
             options.EnableForHttps = true;
-            options.Providers.Add<BrotliCompressionProvider>();
             options.Providers.Add<GzipCompressionProvider>();
             options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(["image/svg+xml", "application/manifest+json"]);
         });
-        services.Configure<BrotliCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
         services.Configure<GzipCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
 
         // Render terminates TLS at its reverse proxy and forwards the client IP in X-Forwarded-For.

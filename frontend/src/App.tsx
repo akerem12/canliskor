@@ -1,14 +1,18 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { isInPlay } from './api/types'
 import { EmptyState, LogoMark, Skeleton } from './components/common'
 import { ConnectionBadge } from './components/ConnectionBadge'
 import { DateNav, MaxDaysAway } from './components/DateNav'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { HeaderTools } from './components/HeaderTools'
+import { LeaguePage, LeaguesPage } from './components/LeaguePages'
 import { LeagueSection } from './components/LeagueSection'
+import { MatchPage } from './components/MatchPage'
 import { MatchRow } from './components/MatchRow'
 import { TabBar } from './components/TabBar'
+import { TeamPage } from './components/TeamPage'
 import { AlertsContext, useAlertsController } from './alerts/useAlerts'
+import { FavoritesPage } from './favorites/FavoritesPage'
 import { pinFavorites } from './favorites/pinned'
 import { useFavorites } from './favorites/useFavorites'
 import { useI18n } from './i18n/useI18n'
@@ -18,13 +22,6 @@ import type { Route } from './route'
 import { routeFromSearch, routeToSearch, sameRoute } from './route'
 import { useSlowStart } from './live/slowStart'
 import { addDays, formatLongDate, istanbulToday } from './time'
-
-// Non-home views are split into separate chunks so the initial match list loads fast.
-const MatchPage = lazy(() => import('./components/MatchPage').then(m => ({ default: m.MatchPage })))
-const TeamPage = lazy(() => import('./components/TeamPage').then(m => ({ default: m.TeamPage })))
-const LeaguePage = lazy(() => import('./components/LeaguePages').then(m => ({ default: m.LeaguePage })))
-const LeaguesPage = lazy(() => import('./components/LeaguePages').then(m => ({ default: m.LeaguesPage })))
-const FavoritesPage = lazy(() => import('./favorites/FavoritesPage').then(m => ({ default: m.FavoritesPage })))
 
 type Filter = 'all' | 'live'
 
@@ -161,7 +158,6 @@ export default function App() {
       {/* Keyed by page, so each one fades in, isolates errors and starts with its own state. */}
       <div className="page-enter" key={routeKey}>
         <ErrorBoundary key={routeKey} t={t} onReset={() => navigate({ view: 'matches' })}>
-        <Suspense fallback={<main id="main-content" className="page"><Skeleton rows={6} height={24} /></main>}>
         {route.view === 'match' && (
           <MatchPage
             leagueCode={route.leagueCode}
@@ -203,7 +199,6 @@ export default function App() {
             onNavigate={navigate}
           />
         )}
-        </Suspense>
         </ErrorBoundary>
       </div>
 
