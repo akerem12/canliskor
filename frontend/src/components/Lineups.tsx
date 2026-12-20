@@ -1,15 +1,16 @@
+import type { CSSProperties } from 'react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { getExpectedLineups } from '../api/http'
-import type { CoachInfo, ExpectedLineup, LineupPlayer, Match, MatchLineups, PlayerStats, Team, TeamLineup } from '../api/types'
+import type { CoachInfo, ExpectedLineup, LineupPlayer, Match, MatchLineups, Team, TeamLineup } from '../api/types'
 import { useFetch } from '../api/useFetch'
 import { useI18n } from '../i18n/useI18n'
 import type { Shirt } from '../lineups'
 import { pitchName, pitchRows, shirtColors } from '../lineups'
 import { usePlayerProfile } from '../players/usePlayerProfile'
-import { calculatePlayerRating, formatRating, ratingTier } from '../rating'
 import { formatMatchDate, formatTime } from '../time'
+import { isCutoutPortrait, portraitKind } from './avatarFraming'
 import { OwnGoalMark, PlayerAvatar, Skeleton, TeamLogo } from './common'
-import { BallIcon, CloseIcon, StarIcon } from './Icons'
+import { BallIcon, CloseIcon } from './Icons'
 
 interface Props {
   lineups: MatchLineups | null
@@ -25,8 +26,6 @@ interface Selected {
   player: LineupPlayer
   team: Team
   shirt: Shirt
-  rating: number | null
-  isMotm: boolean
 }
 
 function findPlayer(lineup: TeamLineup, playerId: string): LineupPlayer | undefined {
@@ -35,18 +34,6 @@ function findPlayer(lineup: TeamLineup, playerId: string): LineupPlayer | undefi
     if (found) return found
   }
   return lineup.bench.find(p => p.id === playerId)
-}
-
-function RatingBadge({ rating, isMotm = false, className }: { rating: number; isMotm?: boolean; className?: string }) {
-  const { t } = useI18n()
-  const tier = ratingTier(rating)
-  const title = isMotm ? `${t.lineups.manOfTheMatch} · ${t.lineups.rating} ${formatRating(rating)}` : `${t.lineups.rating} ${formatRating(rating)}`
-  return (
-    <span className={['rating-pill', `rating-pill--${tier}`, className].filter(Boolean).join(' ')} title={title}>
-      {isMotm && <StarIcon filled size={9} className="rating-pill__star" />}
-      {formatRating(rating)}
-    </span>
-  )
 }
 
 /** Both starting elevens on a pitch (home at the top), coaches, and benches below. Clicking a player shows their match. */
@@ -62,34 +49,11 @@ export function Lineups({ lineups, match }: Props) {
   }
 
   const shirts = shirtColors(lineups.home.shirtColor, lineups.away.shirtColor)
-  const matchStarted = match.status !== 'Scheduled'
-  const homeGoals = match.score?.home ?? 0
-  const awayGoals = match.score?.away ?? 0
 
   const sides = [
-    { side: 'home', lineup: lineups.home, team: match.homeTeam, shirt: shirts.home, teamGoals: homeGoals, opponentGoals: awayGoals },
-    { side: 'away', lineup: lineups.away, team: match.awayTeam, shirt: shirts.away, teamGoals: awayGoals, opponentGoals: homeGoals },
+    { side: 'home', lineup: lineups.home, team: match.homeTeam, shirt: shirts.home },
+    { side: 'away', lineup: lineups.away, team: match.awayTeam, shirt: shirts.away },
   ] as const
-
-  // Precompute match ratings for every played player and find MOTM on finished matches.
-  const ratings = new Map<string, number>()
-  let motmId: string | null = null
-  let bestRating = -1
-
-  for (const entry of sides) {
-    const context = { teamGoals: entry.teamGoals, opponentGoals: entry.opponentGoals, matchStarted }
-    const allPlayers = [...entry.lineup.rows.flat(), ...entry.lineup.bench]
-    for (const p of allPlayers) {
-      const value = calculatePlayerRating(p, context)
-      if (value !== null) {
-        ratings.set(p.id, value)
-        if (match.status === 'Finished' && value > bestRating) {
-          bestRating = value
-          motmId = p.id
-        }
-      }
-    }
-  }
 
   // Derive the active player from current lineups so minutes and stats stay live while the sheet is open.
   const selected: Selected | null = (() => {
@@ -97,7 +61,7 @@ export function Lineups({ lineups, match }: Props) {
     const entry = sides.find(s => s.side === selectedRef.side)
     const player = entry && findPlayer(entry.lineup, selectedRef.playerId)
     return entry && player
-      ? { player, team: entry.team, shirt: entry.shirt, rating: ratings.get(player.id) ?? null, isMotm: player.id === motmId }
+      ? { player, team: entry.team, shirt: entry.shirt }
       : null
   })()
 
@@ -130,8 +94,6 @@ export function Lineups({ lineups, match }: Props) {
                     key={player.id}
                     player={player}
                     shirt={shirt}
-                    rating={ratings.get(player.id) ?? null}
-                    isMotm={player.id === motmId}
                     onSelect={() => setSelectedRef({ playerId: player.id, side })}
                   />
                 ))}
@@ -159,8 +121,6 @@ export function Lineups({ lineups, match }: Props) {
             lineup={lineup}
             team={team}
             shirt={shirt}
-            ratings={ratings}
-            motmId={motmId}
             onSelect={player => setSelectedRef({ playerId: player.id, side })}
           />
         ))}
@@ -171,19 +131,22 @@ export function Lineups({ lineups, match }: Props) {
   )
 }
 
-function LineupAvatar({ player, shirt, size, className }: { player: LineupPlayer; shirt: Shirt; size: number; className: string }) {
+function LineupAvatar({ player, shirt, size, className }: { player: LineupPlayer; shirt: Shirt; size?: number; className: string }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
   const hasPhoto = Boolean(player.photoUrl && failedUrl !== player.photoUrl)
+  const kind = portraitKind(player.photoUrl)
+  const cutout = isCutoutPortrait(kind)
+  const sizeStyle = size ? ({ '--shirt-size': `${size}px` } as CSSProperties) : undefined
 
   if (hasPhoto) {
     return (
       <span
         className={`${className} ${className}--photo`}
-        style={{ width: size, height: size, borderColor: shirt.fill, background: '#171a21' }}
+        style={{ ...sizeStyle, borderColor: shirt.fill }}
       >
-        <span className="lineup-photo-clip">
+        <span className={cutout ? 'lineup-photo-clip lineup-photo-clip--cutout' : 'lineup-photo-clip'}>
           <img
-            className="avatar__img"
+            className={`avatar__img avatar__img--${kind}`}
             src={player.photoUrl!}
             alt=""
             loading="lazy"
@@ -196,7 +159,7 @@ function LineupAvatar({ player, shirt, size, className }: { player: LineupPlayer
   }
 
   return (
-    <span className={className} style={{ width: size, height: size, background: shirt.fill, color: shirt.text }}>
+    <span className={className} style={{ ...sizeStyle, background: shirt.fill, color: shirt.text }}>
       {player.jersey ?? ''}
     </span>
   )
@@ -215,7 +178,7 @@ function CoachCard({ coach, team }: { coach: CoachInfo | null; team: Team }) {
 
   return (
     <div className="coach-card">
-      <PlayerAvatar photoUrl={coach.photoUrl} name={coach.name} size={24} />
+      <PlayerAvatar photoUrl={coach.photoUrl} name={coach.name} size={40} />
       <div className="coach-card__text">
         <span className="coach-card__name">{coach.name}</span>
         <span className="coach-card__meta">
@@ -266,8 +229,6 @@ function PossibleLineups({ match }: { match: Match }) {
                     key={player.id}
                     player={player}
                     shirt={shirt}
-                    rating={null}
-                    isMotm={false}
                     onSelect={() => openPlayer({ leagueCode: match.leagueCode, playerId: player.id, name: player.name })}
                   />
                 ))}
@@ -280,19 +241,16 @@ function PossibleLineups({ match }: { match: Match }) {
   )
 }
 
-function PitchPlayer({ player, shirt, rating, isMotm, onSelect }: {
+function PitchPlayer({ player, shirt, onSelect }: {
   player: LineupPlayer
   shirt: Shirt
-  rating: number | null
-  isMotm: boolean
   onSelect: () => void
 }) {
   return (
     <button className="player" onClick={onSelect} title={player.jersey ? `#${player.jersey} ${player.name}` : player.name}>
       <span className="player__token">
-        <LineupAvatar player={player} shirt={shirt} size={34} className="player__shirt" />
+        <LineupAvatar player={player} shirt={shirt} className="player__shirt" />
         <PlayerMarks player={player} className="player__marks" />
-        {rating !== null && <RatingBadge rating={rating} isMotm={isMotm} className="player__rating" />}
       </span>
       <span className="player__name">{pitchName(player)}</span>
       {player.wentOffAt && <span className="player__off"><span aria-hidden>▼</span> {player.wentOffAt}</span>}
@@ -300,12 +258,10 @@ function PitchPlayer({ player, shirt, rating, isMotm, onSelect }: {
   )
 }
 
-function Bench({ lineup, team, shirt, ratings, motmId, onSelect }: {
+function Bench({ lineup, team, shirt, onSelect }: {
   lineup: TeamLineup
   team: Team
   shirt: Shirt
-  ratings: ReadonlyMap<string, number>
-  motmId: string | null
   onSelect: (player: LineupPlayer) => void
 }) {
   const { t } = useI18n()
@@ -314,22 +270,18 @@ function Bench({ lineup, team, shirt, ratings, motmId, onSelect }: {
     <div className="bench">
       <h4 className="bench__team">{team.name}</h4>
       <ul aria-label={t.lineups.substitutesOf(team.name)}>
-      {lineup.bench.map(player => {
-        const rating = ratings.get(player.id) ?? null
-        return (
-          <li key={player.id}>
-            <button className={player.cameOnAt ? 'bench__player' : 'bench__player bench__player--unused'} onClick={() => onSelect(player)}>
-              <LineupAvatar player={player} shirt={shirt} size={24} className="bench__shirt" />
-              <span className="bench__name">
-                {player.shortName}
-                <PlayerMarks player={player} />
-              </span>
-              {rating !== null && <RatingBadge rating={rating} isMotm={player.id === motmId} />}
-              {player.cameOnAt && <span className="bench__on"><span aria-hidden>▲</span> {player.cameOnAt}</span>}
-            </button>
-          </li>
-        )
-      })}
+      {lineup.bench.map(player => (
+        <li key={player.id}>
+          <button className={player.cameOnAt ? 'bench__player' : 'bench__player bench__player--unused'} onClick={() => onSelect(player)}>
+            <LineupAvatar player={player} shirt={shirt} size={34} className="bench__shirt" />
+            <span className="bench__name">
+              {player.shortName}
+              <PlayerMarks player={player} />
+            </span>
+            {player.cameOnAt && <span className="bench__on"><span aria-hidden>▲</span> {player.cameOnAt}</span>}
+          </button>
+        </li>
+      ))}
       </ul>
     </div>
   )
@@ -356,14 +308,66 @@ function PlayerMarks({ player, className }: { player: LineupPlayer; className?: 
   )
 }
 
-/** The order the numbers are listed in. */
-const statKeys: (keyof PlayerStats)[] = [
-  'goals', 'assists', 'shots', 'shotsOnTarget', 'saves', 'goalsConceded',
-  'foulsCommitted', 'foulsSuffered', 'offsides', 'yellowCards', 'redCards', 'ownGoals',
-]
+/** Build formatted stat rows combining core match counts and Opta metrics when present. */
+function playerStatRows(player: LineupPlayer, t: ReturnType<typeof useI18n>['t']): [string, string | number][] {
+  const s = player.stats
+  const isGk = player.position === 'Goalkeeper'
+  const rows: [string, string | number][] = []
+  const labels = t.lineups.stats
 
-/** One player's match: rating, minutes and statistics. A modal dialog: Esc or a click outside closes it. */
-function PlayerSheet({ player, team, shirt, rating, isMotm, leagueCode, onClose }: Selected & { leagueCode: string; onClose: () => void }) {
+  if (s.goals > 0) rows.push([labels.goals, s.goals])
+  if (s.assists > 0) rows.push([labels.assists, s.assists])
+  if (s.expectedGoals !== null && s.expectedGoals !== undefined && s.expectedGoals > 0) {
+    rows.push([labels.expectedGoals, s.expectedGoals.toFixed(2)])
+  }
+  if (s.expectedAssists !== null && s.expectedAssists !== undefined && s.expectedAssists > 0) {
+    rows.push([labels.expectedAssists, s.expectedAssists.toFixed(2)])
+  }
+  if (s.shots > 0) rows.push([labels.shots, s.shots])
+  if (s.shotsOnTarget > 0) rows.push([labels.shotsOnTarget, s.shotsOnTarget])
+  if (s.bigChancesMissed && s.bigChancesMissed > 0) rows.push([labels.bigChancesMissed, s.bigChancesMissed])
+
+  if (s.totalPasses && s.totalPasses > 0 && s.accuratePasses !== null && s.accuratePasses !== undefined) {
+    const pct = Math.round((s.accuratePasses / s.totalPasses) * 100)
+    rows.push([labels.passes, `${s.accuratePasses}/${s.totalPasses} (${pct}%)`])
+  }
+  if (s.keyPasses && s.keyPasses > 0) rows.push([labels.keyPasses, s.keyPasses])
+  if (s.bigChancesCreated && s.bigChancesCreated > 0) rows.push([labels.bigChancesCreated, s.bigChancesCreated])
+  if (s.totalDribbles && s.totalDribbles > 0 && s.successfulDribbles !== null && s.successfulDribbles !== undefined) {
+    rows.push([labels.dribbles, `${s.successfulDribbles}/${s.totalDribbles}`])
+  }
+
+  if (isGk || s.saves > 0) rows.push([labels.saves, s.saves])
+  if (s.bigChanceSaves && s.bigChanceSaves > 0) rows.push([labels.bigChanceSaves, s.bigChanceSaves])
+  if (s.penaltiesSaved && s.penaltiesSaved > 0) rows.push([labels.penaltiesSaved, s.penaltiesSaved])
+  if (s.goalsPrevented !== null && s.goalsPrevented !== undefined && isGk) {
+    rows.push([labels.goalsPrevented, `${s.goalsPrevented >= 0 ? '+' : ''}${s.goalsPrevented.toFixed(2)}`])
+  }
+  if (s.goalsConceded > 0) rows.push([labels.goalsConceded, s.goalsConceded])
+
+  if (s.tacklesWon && s.tacklesWon > 0) {
+    rows.push([labels.tackles, s.totalTackles && s.totalTackles > s.tacklesWon ? `${s.tacklesWon}/${s.totalTackles}` : s.tacklesWon])
+  }
+  if (s.interceptions && s.interceptions > 0) rows.push([labels.interceptions, s.interceptions])
+  if (s.clearances && s.clearances > 0) rows.push([labels.clearances, s.clearances])
+  if (s.blockedShots && s.blockedShots > 0) rows.push([labels.blockedShots, s.blockedShots])
+  if (s.ballRecoveries && s.ballRecoveries > 0) rows.push([labels.ballRecoveries, s.ballRecoveries])
+  if (s.duelsWon !== null && s.duelsWon !== undefined && s.duelsLost !== null && s.duelsLost !== undefined && s.duelsWon + s.duelsLost > 0) {
+    rows.push([labels.duelsWon, `${s.duelsWon}/${s.duelsWon + s.duelsLost}`])
+  }
+
+  if (s.foulsCommitted > 0) rows.push([labels.foulsCommitted, s.foulsCommitted])
+  if (s.foulsSuffered > 0) rows.push([labels.foulsSuffered, s.foulsSuffered])
+  if (s.offsides > 0) rows.push([labels.offsides, s.offsides])
+  if (s.yellowCards > 0) rows.push([labels.yellowCards, s.yellowCards])
+  if (s.redCards > 0) rows.push([labels.redCards, s.redCards])
+  if (s.ownGoals > 0) rows.push([labels.ownGoals, s.ownGoals])
+
+  return rows
+}
+
+/** One player's match: minutes and statistics. A modal dialog: Esc or a click outside closes it. */
+function PlayerSheet({ player, team, shirt, leagueCode, onClose }: Selected & { leagueCode: string; onClose: () => void }) {
   const { t } = useI18n()
   const titleId = useId()
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -376,8 +380,7 @@ function PlayerSheet({ player, team, shirt, rating, isMotm, leagueCode, onClose 
   }, [])
 
   const played = player.minutesPlayed !== null
-  // Goalkeepers' numbers mean nothing for outfield players and the other way round; zeros of the rest stay out too.
-  const stats = statKeys.filter(key => player.stats[key] > 0 || (key === 'saves' && player.position === 'Goalkeeper'))
+  const rows = playerStatRows(player, t)
 
   return (
     <dialog
@@ -393,7 +396,7 @@ function PlayerSheet({ player, team, shirt, rating, isMotm, leagueCode, onClose 
     >
       <div className="sheet__body">
         <header className="sheet__top">
-          <LineupAvatar player={player} shirt={shirt} size={32} className="bench__shirt" />
+          <LineupAvatar player={player} shirt={shirt} size={52} className="bench__shirt" />
           <div className="sheet__who">
             <h2 id={titleId}>{player.name}</h2>
             <span>{[team.name, player.position && t.positions[player.position]].filter(Boolean).join(' · ')}</span>
@@ -403,32 +406,24 @@ function PlayerSheet({ player, team, shirt, rating, isMotm, leagueCode, onClose 
 
         {played ? (
           <>
-            <div className={rating !== null ? 'sheet__summary sheet__summary-grid' : 'sheet__summary'}>
-              {rating !== null && (
-                <div className="sheet__summary-cell">
-                  <RatingBadge rating={rating} isMotm={isMotm} className="rating-pill--large" />
-                  <span className="sheet__label">{isMotm ? t.lineups.manOfTheMatch : t.lineups.rating}</span>
-                </div>
-              )}
-              <div className="sheet__summary-cell">
-                <span className="sheet__value">{player.minutesPlayed}'</span>
-                <span className="sheet__label">
-                  {[
-                    t.lineups.minutesPlayed,
-                    player.cameOnAt && t.lineups.on(player.cameOnAt),
-                    player.wentOffAt && t.lineups.off(player.wentOffAt),
-                    player.sentOffAt && t.lineups.sentOff(player.sentOffAt),
-                  ].filter(Boolean).join(' · ')}
-                </span>
-              </div>
+            <div className="sheet__summary">
+              <span className="sheet__value">{player.minutesPlayed}'</span>
+              <span className="sheet__label">
+                {[
+                  t.lineups.minutesPlayed,
+                  player.cameOnAt && t.lineups.on(player.cameOnAt),
+                  player.wentOffAt && t.lineups.off(player.wentOffAt),
+                  player.sentOffAt && t.lineups.sentOff(player.sentOffAt),
+                ].filter(Boolean).join(' · ')}
+              </span>
             </div>
 
-            {stats.length > 0 ? (
+            {rows.length > 0 ? (
               <dl className="sheet__stats">
-                {stats.map(key => (
-                  <div key={key}>
-                    <dt>{t.lineups.stats[key]}</dt>
-                    <dd>{player.stats[key]}</dd>
+                {rows.map(([label, value]) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{value}</dd>
                   </div>
                 ))}
               </dl>

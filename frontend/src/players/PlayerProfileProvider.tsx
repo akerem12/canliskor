@@ -70,7 +70,7 @@ function PlayerProfileDialog({ player, onClose }: { player: PlayerRef; onClose: 
     >
       <div className="sheet__body">
         <header className="profile__top">
-          <PlayerAvatar photoUrl={data?.photoUrl ?? null} name={data?.name ?? player.name} size={34} />
+          <PlayerAvatar photoUrl={data?.photoUrl ?? null} name={data?.name ?? player.name} size={68} />
           <div className="sheet__who">
             <h2 id={titleId} className="profile__name">{data?.name ?? player.name}</h2>
             {subtitle && <span>{subtitle}</span>}

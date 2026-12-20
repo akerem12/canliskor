@@ -45,9 +45,10 @@ public sealed partial class ExpectedLineupService(
             return new ExpectedLineups(null, null);
         }
 
-        return new ExpectedLineups(
-            await LastStartedAsync(leagueCode, match.HomeTeam.Id, matchId, cancellationToken),
-            await LastStartedAsync(leagueCode, match.AwayTeam.Id, matchId, cancellationToken));
+        var homeTask = LastStartedAsync(leagueCode, match.HomeTeam.Id, matchId, cancellationToken);
+        var awayTask = LastStartedAsync(leagueCode, match.AwayTeam.Id, matchId, cancellationToken);
+        await Task.WhenAll(homeTask, awayTask);
+        return new ExpectedLineups(await homeTask, await awayTask);
     }
 
     private async Task<ExpectedLineup?> LastStartedAsync(string leagueCode, string teamId, string upcomingMatchId, CancellationToken cancellationToken)
@@ -99,7 +100,7 @@ public sealed partial class ExpectedLineupService(
     {
         Rows = lineup.Rows
             .Select(row => (IReadOnlyList<LineupPlayer>)row
-                .Select(p => new LineupPlayer(p.Id, p.Name, p.ShortName, p.Jersey, p.Position, CameOnAt: null, WentOffAt: null, NoStats))
+                .Select(p => new LineupPlayer(p.Id, p.Name, p.ShortName, p.Jersey, p.Position, CameOnAt: null, WentOffAt: null, NoStats, PhotoUrl: p.PhotoUrl))
                 .ToList())
             .ToList(),
         Bench = [],

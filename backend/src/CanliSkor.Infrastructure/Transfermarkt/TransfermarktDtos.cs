@@ -46,12 +46,15 @@ internal sealed record TmPlayerAttributes(TmNamedValue? PreferredFoot, string? C
 
 internal sealed record TmMarketValueDetails(TmMoneyValue? Current);
 
+internal sealed record TmClubAssignment(string? ClubId, string? Type, string? Debut, string? Start);
+
 internal sealed record TmPlayerData(
     string? Id,
     string? Name,
     string? PortraitUrl,
     TmPlayerAttributes? Attributes,
-    TmMarketValueDetails? MarketValueDetails);
+    TmMarketValueDetails? MarketValueDetails,
+    IReadOnlyList<TmClubAssignment>? ClubAssignments = null);
 
 internal sealed record TmDurationDetails(string? DaysDisplay);
 

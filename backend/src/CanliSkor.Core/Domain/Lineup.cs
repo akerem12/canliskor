@@ -55,7 +55,7 @@ public enum PlayerPosition
     Forward,
 }
 
-/// <summary>What one player did in one match. All counts.</summary>
+/// <summary>What one player did in one match. Core counts come from ESPN Site API; nullable Opta metrics come from ESPN Core API when available.</summary>
 /// <param name="GoalsConceded">Goals the team conceded while this player was on the pitch.</param>
 public sealed record PlayerMatchStats(
     int Goals,
@@ -69,4 +69,30 @@ public sealed record PlayerMatchStats(
     int RedCards,
     int OwnGoals,
     int Saves,
-    int GoalsConceded);
+    int GoalsConceded,
+    int? AccuratePasses = null,
+    int? TotalPasses = null,
+    int? KeyPasses = null,
+    int? BigChancesCreated = null,
+    int? AccurateLongBalls = null,
+    int? AccurateCrosses = null,
+    double? ExpectedGoals = null,
+    double? ExpectedAssists = null,
+    int? BigChancesMissed = null,
+    int? PenaltiesMissed = null,
+    int? SuccessfulDribbles = null,
+    int? TotalDribbles = null,
+    int? ShotsOnPost = null,
+    int? TacklesWon = null,
+    int? TotalTackles = null,
+    int? Interceptions = null,
+    int? Clearances = null,
+    int? BlockedShots = null,
+    int? BallRecoveries = null,
+    int? DuelsWon = null,
+    int? DuelsLost = null,
+    int? PenaltiesConceded = null,
+    int? BigChanceSaves = null,
+    int? PenaltiesSaved = null,
+    double? GoalsPrevented = null,
+    int? HighClaims = null);

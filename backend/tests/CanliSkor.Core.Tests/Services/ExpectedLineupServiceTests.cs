@@ -31,7 +31,7 @@ public class ExpectedLineupServiceTests
         new(id, league, Now.AddDays(-daysAgo), status, null, home, away, status == MatchStatus.Finished ? new Score(1, 0) : null);
 
     private static LineupPlayer Starter(string name) => new(name, name, name, "9", PlayerPosition.Forward, null, "70'",
-        new PlayerMatchStats(2, 1, 5, 3, 0, 0, 0, 1, 0, 0, 0, 0), MinutesPlayed: 70);
+        new PlayerMatchStats(2, 1, 5, 3, 0, 0, 0, 1, 0, 0, 0, 0), MinutesPlayed: 70, PhotoUrl: $"https://example.test/{name}.png");
 
     /// <summary>A 4-4-2 on the pitch whatever it is called; <paramref name="striker"/> is the first of the two forwards.</summary>
     private static TeamLineup Lineup(string formation, string striker) => Rows(formation, striker, 1, 4, 4, 2);
@@ -96,6 +96,7 @@ public class ExpectedLineupServiceTests
         Assert.Null(starter.MinutesPlayed);
         Assert.Equal("9", starter.Jersey);
         Assert.Equal(PlayerPosition.Forward, starter.Position);
+        Assert.Equal("https://example.test/Starter.png", starter.PhotoUrl);
     }
 
     [Fact]

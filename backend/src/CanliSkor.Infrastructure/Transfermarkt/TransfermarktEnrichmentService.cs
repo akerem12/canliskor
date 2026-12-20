@@ -36,13 +36,20 @@ internal sealed partial class TransfermarktEnrichmentService(
         string? MarketValue,
         string? ContractUntil,
         IReadOnlyList<PlayerInjury>? Injuries,
-        IReadOnlyList<PlayerTransfer>? Transfers);
+        IReadOnlyList<PlayerTransfer>? Transfers,
+        string? CanonicalName,
+        DateOnly? JoinedClubDate);
 
-    public async Task<MatchDetail> EnrichMatchLineupsAsync(MatchDetail detail, CancellationToken cancellationToken)
+    internal sealed record PlayerClubMeta(string? CanonicalName, DateOnly? JoinedClubDate);
+
+    public async Task<(MatchDetail Detail, IReadOnlyDictionary<string, PlayerClubMeta> HomeMeta, IReadOnlyDictionary<string, PlayerClubMeta> AwayMeta)> EnrichMatchLineupsWithMetaAsync(
+        MatchDetail detail,
+        CancellationToken cancellationToken)
     {
+        var empty = (IReadOnlyDictionary<string, PlayerClubMeta>)new Dictionary<string, PlayerClubMeta>(StringComparer.Ordinal);
         if (!options.CurrentValue.Enabled || detail.Lineups is null)
         {
-            return detail;
+            return (detail, empty, empty);
         }
 
         try
@@ -51,24 +58,35 @@ internal sealed partial class TransfermarktEnrichmentService(
             var awayTask = EnrichTeamLineupAsync(detail.Lineups.Away, detail.Match.AwayTeam.Name, detail.Match.LeagueCode, cancellationToken);
             await Task.WhenAll(homeTask, awayTask);
 
-            return detail with
+            var (homeLineup, homeMeta) = await homeTask;
+            var (awayLineup, awayMeta) = await awayTask;
+            var updated = detail with
             {
-                Lineups = new MatchLineups(await homeTask, await awayTask),
+                Lineups = new MatchLineups(homeLineup, awayLineup),
             };
+            return (updated, homeMeta, awayMeta);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             LogEnrichmentFailed(ex, "lineups", $"{detail.Match.HomeTeam.Name} vs {detail.Match.AwayTeam.Name}");
-            return detail;
+            return (detail, empty, empty);
         }
     }
 
-    private async Task<TeamLineup> EnrichTeamLineupAsync(TeamLineup lineup, string teamName, string leagueCode, CancellationToken cancellationToken)
+    public async Task<MatchDetail> EnrichMatchLineupsAsync(MatchDetail detail, CancellationToken cancellationToken) =>
+        (await EnrichMatchLineupsWithMetaAsync(detail, cancellationToken)).Detail;
+
+    private async Task<(TeamLineup Lineup, IReadOnlyDictionary<string, PlayerClubMeta> Meta)> EnrichTeamLineupAsync(
+        TeamLineup lineup,
+        string teamName,
+        string leagueCode,
+        CancellationToken cancellationToken)
     {
+        var metaMap = new Dictionary<string, PlayerClubMeta>(StringComparer.Ordinal);
         var clubId = await ResolveClubIdAsync(teamName, [leagueCode], cancellationToken);
         if (clubId is null)
         {
-            return lineup;
+            return (lineup, metaMap);
         }
 
         var metaTask = GetClubMetaAsync(clubId, cancellationToken);
@@ -79,7 +97,7 @@ internal sealed partial class TransfermarktEnrichmentService(
         var tmPlayers = await playersTask;
         if (tmPlayers.Count == 0)
         {
-            return coach is null ? lineup : lineup with { Coach = coach };
+            return (coach is null ? lineup : lineup with { Coach = coach }, metaMap);
         }
 
         var allPlayers = lineup.Rows.SelectMany(r => r).Concat(lineup.Bench).ToList();
@@ -97,6 +115,19 @@ internal sealed partial class TransfermarktEnrichmentService(
             ? await GetBatchPlayerDetailsAsync(clubId, matches.Values.Distinct().ToList(), cancellationToken)
             : [];
 
+        foreach (var (playerId, tmId) in matches)
+        {
+            if (details.TryGetValue(tmId, out var data))
+            {
+                var canonicalName = string.IsNullOrWhiteSpace(data.Name) ? null : data.Name.Trim();
+                var joinedDate = TransfermarktMatcher.ExtractJoinedClubDate(data.ClubAssignments);
+                if (canonicalName is not null || joinedDate is not null)
+                {
+                    metaMap[playerId] = new PlayerClubMeta(canonicalName, joinedDate);
+                }
+            }
+        }
+
         LineupPlayer WithPhoto(LineupPlayer player) =>
             matches.TryGetValue(player.Id, out var tmId)
             && details.TryGetValue(tmId, out var data)
@@ -104,12 +135,13 @@ internal sealed partial class TransfermarktEnrichmentService(
                 ? player with { PhotoUrl = url }
                 : player;
 
-        return lineup with
+        var updated = lineup with
         {
             Coach = coach ?? lineup.Coach,
             Rows = lineup.Rows.Select(row => (IReadOnlyList<LineupPlayer>)row.Select(WithPhoto).ToList()).ToList(),
             Bench = lineup.Bench.Select(WithPhoto).ToList(),
         };
+        return (updated, metaMap);
     }
 
     public async Task<TeamProfile> EnrichTeamAsync(TeamProfile profile, CancellationToken cancellationToken)
@@ -142,11 +174,14 @@ internal sealed partial class TransfermarktEnrichmentService(
         }
     }
 
-    public async Task<Squad> EnrichSquadAsync(Squad squad, CancellationToken cancellationToken)
+    public async Task<(Squad Squad, IReadOnlyDictionary<string, PlayerClubMeta> Meta)> EnrichSquadWithMetaAsync(
+        Squad squad,
+        CancellationToken cancellationToken)
     {
+        var metaMap = new Dictionary<string, PlayerClubMeta>(StringComparer.Ordinal);
         if (!options.CurrentValue.Enabled || squad.Players.Count == 0)
         {
-            return squad;
+            return (squad, metaMap);
         }
 
         try
@@ -154,13 +189,13 @@ internal sealed partial class TransfermarktEnrichmentService(
             var clubId = await ResolveClubIdAsync(squad.TeamName, [squad.LeagueCode], cancellationToken);
             if (clubId is null)
             {
-                return squad;
+                return (squad, metaMap);
             }
 
             var tmPlayers = await GetClubPlayersAsync(clubId, cancellationToken);
             if (tmPlayers.Count == 0)
             {
-                return squad;
+                return (squad, metaMap);
             }
 
             var matches = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -175,7 +210,7 @@ internal sealed partial class TransfermarktEnrichmentService(
 
             if (matches.Count == 0)
             {
-                return squad;
+                return (squad, metaMap);
             }
 
             var details = await GetBatchPlayerDetailsAsync(clubId, matches.Values.Distinct().ToList(), cancellationToken);
@@ -183,6 +218,13 @@ internal sealed partial class TransfermarktEnrichmentService(
             {
                 if (matches.TryGetValue(player.Id, out var tmId) && details.TryGetValue(tmId, out var data))
                 {
+                    var canonicalName = string.IsNullOrWhiteSpace(data.Name) ? null : data.Name.Trim();
+                    var joinedDate = TransfermarktMatcher.ExtractJoinedClubDate(data.ClubAssignments);
+                    if (canonicalName is not null || joinedDate is not null)
+                    {
+                        metaMap[player.Id] = new PlayerClubMeta(canonicalName, joinedDate);
+                    }
+
                     return player with
                     {
                         PhotoUrl = TransfermarktMatcher.ValidPortraitUrl(data.PortraitUrl),
@@ -192,20 +234,26 @@ internal sealed partial class TransfermarktEnrichmentService(
                 return player;
             }).ToList();
 
-            return squad with { Players = enriched };
+            return (squad with { Players = enriched }, metaMap);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             LogEnrichmentFailed(ex, "squad", squad.TeamName);
-            return squad;
+            return (squad, metaMap);
         }
     }
 
-    public async Task<PlayerProfile> EnrichPlayerAsync(string leagueCode, PlayerProfile profile, CancellationToken cancellationToken)
+    public async Task<Squad> EnrichSquadAsync(Squad squad, CancellationToken cancellationToken) =>
+        (await EnrichSquadWithMetaAsync(squad, cancellationToken)).Squad;
+
+    public async Task<(PlayerProfile Profile, PlayerClubMeta? Meta)> EnrichPlayerWithMetaAsync(
+        string leagueCode,
+        PlayerProfile profile,
+        CancellationToken cancellationToken)
     {
         if (!options.CurrentValue.Enabled || profile.Team is null)
         {
-            return profile;
+            return (profile, null);
         }
 
         try
@@ -214,23 +262,23 @@ internal sealed partial class TransfermarktEnrichmentService(
             var clubId = await ResolveClubIdAsync(profile.Team.Name, leagues, cancellationToken);
             if (clubId is null)
             {
-                return profile;
+                return (profile, null);
             }
 
             var tmPlayers = await GetClubPlayersAsync(clubId, cancellationToken);
             var tmPlayerId = TransfermarktMatcher.MatchPlayerId(profile.Name, profile.Jersey, tmPlayers);
             if (tmPlayerId is null)
             {
-                return profile;
+                return (profile, null);
             }
 
             var enrichment = await GetPlayerEnrichmentAsync(tmPlayerId, cancellationToken);
             if (enrichment is null)
             {
-                return profile;
+                return (profile, null);
             }
 
-            return profile with
+            var enrichedProfile = profile with
             {
                 PhotoUrl = enrichment.PhotoUrl,
                 PreferredFoot = enrichment.PreferredFoot,
@@ -239,12 +287,46 @@ internal sealed partial class TransfermarktEnrichmentService(
                 Injuries = enrichment.Injuries,
                 Transfers = enrichment.Transfers,
             };
+            var meta = enrichment.CanonicalName is not null || enrichment.JoinedClubDate is not null
+                ? new PlayerClubMeta(enrichment.CanonicalName, enrichment.JoinedClubDate)
+                : null;
+            return (enrichedProfile, meta);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             LogEnrichmentFailed(ex, "player", profile.Name);
-            return profile;
+            return (profile, null);
         }
+    }
+
+    public async Task<PlayerProfile> EnrichPlayerAsync(string leagueCode, PlayerProfile profile, CancellationToken cancellationToken) =>
+        (await EnrichPlayerWithMetaAsync(leagueCode, profile, cancellationToken)).Profile;
+
+    public async Task WarmUpCompetitionsAsync(IEnumerable<string> espnLeagueCodes, CancellationToken cancellationToken)
+    {
+        if (!options.CurrentValue.Enabled)
+        {
+            return;
+        }
+
+        var tmCodes = espnLeagueCodes
+            .Select(TransfermarktMatcher.ToCompetitionCode)
+            .Where(code => !string.IsNullOrWhiteSpace(code))
+            .Select(code => code!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        await Task.WhenAll(tmCodes.Select(async code =>
+        {
+            try
+            {
+                await GetCompetitionTeamsAsync(code, cancellationToken);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                LogEnrichmentFailed(ex, "competition-warmup", code);
+            }
+        }));
     }
 
     private static IEnumerable<string> CandidateLeagueCodes(string primary, IEnumerable<string?> others)
@@ -432,7 +514,9 @@ internal sealed partial class TransfermarktEnrichmentService(
             TransfermarktMatcher.FormatMoney(playerData?.MarketValueDetails?.Current?.Compact),
             string.IsNullOrWhiteSpace(playerData?.Attributes?.ContractUntil) ? null : playerData.Attributes.ContractUntil.Trim(),
             mergedInjuries,
-            transfers);
+            transfers,
+            string.IsNullOrWhiteSpace(playerData?.Name) ? null : playerData.Name.Trim(),
+            TransfermarktMatcher.ExtractJoinedClubDate(playerData?.ClubAssignments));
 
         cache.Set(key, result, new MemoryCacheEntryOptions
         {

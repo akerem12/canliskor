@@ -209,6 +209,32 @@ export interface PlayerStats {
   saves: number
   /** Goals the team conceded while the player was on the pitch. */
   goalsConceded: number
+  accuratePasses?: number | null
+  totalPasses?: number | null
+  keyPasses?: number | null
+  bigChancesCreated?: number | null
+  accurateLongBalls?: number | null
+  accurateCrosses?: number | null
+  expectedGoals?: number | null
+  expectedAssists?: number | null
+  bigChancesMissed?: number | null
+  penaltiesMissed?: number | null
+  successfulDribbles?: number | null
+  totalDribbles?: number | null
+  shotsOnPost?: number | null
+  tacklesWon?: number | null
+  totalTackles?: number | null
+  interceptions?: number | null
+  clearances?: number | null
+  blockedShots?: number | null
+  ballRecoveries?: number | null
+  duelsWon?: number | null
+  duelsLost?: number | null
+  penaltiesConceded?: number | null
+  bigChanceSaves?: number | null
+  penaltiesSaved?: number | null
+  goalsPrevented?: number | null
+  highClaims?: number | null
 }
 
 export interface Competition {

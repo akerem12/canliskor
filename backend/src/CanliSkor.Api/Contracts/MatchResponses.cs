@@ -133,7 +133,33 @@ public sealed record PlayerStatsResponse(
     int RedCards,
     int OwnGoals,
     int Saves,
-    int GoalsConceded);
+    int GoalsConceded,
+    int? AccuratePasses = null,
+    int? TotalPasses = null,
+    int? KeyPasses = null,
+    int? BigChancesCreated = null,
+    int? AccurateLongBalls = null,
+    int? AccurateCrosses = null,
+    double? ExpectedGoals = null,
+    double? ExpectedAssists = null,
+    int? BigChancesMissed = null,
+    int? PenaltiesMissed = null,
+    int? SuccessfulDribbles = null,
+    int? TotalDribbles = null,
+    int? ShotsOnPost = null,
+    int? TacklesWon = null,
+    int? TotalTackles = null,
+    int? Interceptions = null,
+    int? Clearances = null,
+    int? BlockedShots = null,
+    int? BallRecoveries = null,
+    int? DuelsWon = null,
+    int? DuelsLost = null,
+    int? PenaltiesConceded = null,
+    int? BigChanceSaves = null,
+    int? PenaltiesSaved = null,
+    double? GoalsPrevented = null,
+    int? HighClaims = null);
 
 /// <param name="Players">Goalkeepers first, then defenders, midfielders and forwards; by shirt number within each.</param>
 /// <param name="LastUpdatedUtc">When the squad was fetched from the data source.</param>
@@ -418,5 +444,11 @@ public static class ContractMappings
 
     private static PlayerStatsResponse ToResponse(PlayerMatchStats s) => new(
         s.Goals, s.Assists, s.Shots, s.ShotsOnTarget, s.FoulsCommitted, s.FoulsSuffered,
-        s.Offsides, s.YellowCards, s.RedCards, s.OwnGoals, s.Saves, s.GoalsConceded);
+        s.Offsides, s.YellowCards, s.RedCards, s.OwnGoals, s.Saves, s.GoalsConceded,
+        s.AccuratePasses, s.TotalPasses, s.KeyPasses, s.BigChancesCreated,
+        s.AccurateLongBalls, s.AccurateCrosses, s.ExpectedGoals, s.ExpectedAssists,
+        s.BigChancesMissed, s.PenaltiesMissed, s.SuccessfulDribbles, s.TotalDribbles,
+        s.ShotsOnPost, s.TacklesWon, s.TotalTackles, s.Interceptions,
+        s.Clearances, s.BlockedShots, s.BallRecoveries, s.DuelsWon, s.DuelsLost,
+        s.PenaltiesConceded, s.BigChanceSaves, s.PenaltiesSaved, s.GoalsPrevented, s.HighClaims);
 }

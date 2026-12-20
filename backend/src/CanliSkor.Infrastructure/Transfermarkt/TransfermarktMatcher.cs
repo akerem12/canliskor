@@ -244,6 +244,32 @@ internal static class TransfermarktMatcher
             : trimmed;
     }
 
+    /// <summary>Earliest date a player joined their current club (prefers earlier of loan debut and contract start).</summary>
+    public static DateOnly? ExtractJoinedClubDate(IReadOnlyList<TmClubAssignment>? assignments)
+    {
+        if (assignments is null || assignments.Count == 0)
+        {
+            return null;
+        }
+
+        var current = assignments.FirstOrDefault(a => string.Equals(a.Type, "current", StringComparison.OrdinalIgnoreCase))
+            ?? assignments[0];
+
+        DateOnly? earliest = null;
+        foreach (var raw in new[] { current.Start, current.Debut })
+        {
+            if (raw is { Length: >= 10 } && DateOnly.TryParseExact(raw[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+            {
+                if (earliest is null || parsed < earliest.Value)
+                {
+                    earliest = parsed;
+                }
+            }
+        }
+
+        return earliest;
+    }
+
     private static readonly Dictionary<string, string> CompetitionNames = new(StringComparer.OrdinalIgnoreCase)
     {
         ["TR1"] = "Süper Lig",

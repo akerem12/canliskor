@@ -1,6 +1,7 @@
 using CanliSkor.Core.Abstractions;
 using CanliSkor.Infrastructure.Caching;
 using CanliSkor.Infrastructure.Espn;
+using CanliSkor.Infrastructure.Portraits;
 using CanliSkor.Infrastructure.Push;
 using CanliSkor.Infrastructure.Storage;
 using CanliSkor.Infrastructure.Transfermarkt;
@@ -44,6 +45,32 @@ public static class DependencyInjection
             client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
         });
         services.AddSingleton<TransfermarktEnrichmentService>();
+
+        services.AddOptions<PortraitOptions>().Bind(configuration.GetSection(PortraitOptions.SectionName));
+        services.AddHttpClient(PlayerPortraitService.EaClientName, (sp, client) =>
+        {
+            client.BaseAddress = new Uri(sp.GetRequiredService<IOptions<PortraitOptions>>().Value.EaBaseUrl);
+            client.Timeout = TimeSpan.FromSeconds(15);
+            client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+        });
+        services.AddHttpClient(PlayerPortraitService.SportsDbClientName, (sp, client) =>
+        {
+            client.BaseAddress = new Uri(sp.GetRequiredService<IOptions<PortraitOptions>>().Value.SportsDbBaseUrl);
+            client.Timeout = TimeSpan.FromSeconds(4);
+            client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+        });
+        services.AddHttpClient(PlayerPortraitService.FotMobSearchClientName, (sp, client) =>
+        {
+            client.BaseAddress = new Uri(sp.GetRequiredService<IOptions<PortraitOptions>>().Value.FotMobSearchBaseUrl);
+            client.Timeout = TimeSpan.FromSeconds(4);
+            client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+        });
+        services.AddSingleton<PlayerPortraitService>();
+        services.AddSingleton<IEnrichmentWarmup, EnrichmentWarmup>();
+
         services.AddTransient<IFootballDataProvider, HybridFootballDataProvider>();
 
         services.AddOptions<PushOptions>()

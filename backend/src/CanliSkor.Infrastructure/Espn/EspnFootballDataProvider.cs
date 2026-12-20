@@ -383,6 +383,98 @@ internal sealed class EspnFootballDataProvider(HttpClient httpClient) : IFootbal
         return (year, apps, starts, goals, assists, yellows, reds);
     }
 
+    /// <summary>
+    /// Enriches played players in a match detail with Opta-level per-player statistics from ESPN's Core API.
+    /// Runs in parallel with a tight timeout so it never stalls match loads; failures leave existing stats intact.
+    /// </summary>
+    public async Task<MatchDetail> EnrichPlayerMatchStatsAsync(MatchDetail detail, CancellationToken cancellationToken = default)
+    {
+        if (detail.Lineups is null || detail.Match.Status == MatchStatus.Scheduled)
+        {
+            return detail;
+        }
+
+        var league = Uri.EscapeDataString(detail.Match.LeagueCode);
+        var matchId = Uri.EscapeDataString(detail.Match.Id);
+
+        var targets = new List<(string TeamId, LineupPlayer Player)>();
+        void Collect(TeamLineup lineup, string teamId)
+        {
+            foreach (var p in lineup.Rows.SelectMany(r => r))
+            {
+                targets.Add((teamId, p));
+            }
+            foreach (var p in lineup.Bench.Where(b => b.CameOnAt is not null))
+            {
+                targets.Add((teamId, p));
+            }
+        }
+
+        Collect(detail.Lineups.Home, detail.Match.HomeTeam.Id);
+        Collect(detail.Lineups.Away, detail.Match.AwayTeam.Id);
+        if (targets.Count == 0)
+        {
+            return detail;
+        }
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(2.5));
+        using var gate = new SemaphoreSlim(16);
+
+        var merged = new Dictionary<string, PlayerMatchStats>(StringComparer.Ordinal);
+        await Task.WhenAll(targets.Select(async target =>
+        {
+            try
+            {
+                await gate.WaitAsync(timeoutCts.Token);
+                try
+                {
+                    var url = $"https://sports.core.api.espn.com/v2/sports/soccer/leagues/{league}/events/{matchId}/competitions/{matchId}/competitors/{Uri.EscapeDataString(target.TeamId)}/roster/{Uri.EscapeDataString(target.Player.Id)}/statistics/0";
+                    using var response = await httpClient.GetAsync(url, timeoutCts.Token);
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        return;
+                    }
+
+                    using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(timeoutCts.Token), cancellationToken: timeoutCts.Token);
+                    var updatedStats = EspnCorePlayerStatsMapper.Merge(target.Player.Stats, doc.RootElement);
+                    lock (merged)
+                    {
+                        merged[target.Player.Id] = updatedStats;
+                    }
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is HttpRequestException or JsonException or TaskCanceledException or OperationCanceledException or ExecutionRejectedException)
+            {
+                // Best-effort enrichment: leave this player's existing stats untouched.
+            }
+        }));
+
+        if (merged.Count == 0)
+        {
+            return detail;
+        }
+
+        TeamLineup Apply(TeamLineup lineup)
+        {
+            LineupPlayer WithStats(LineupPlayer p) => merged.TryGetValue(p.Id, out var s) ? p with { Stats = s } : p;
+            return lineup with
+            {
+                Rows = lineup.Rows.Select(row => (IReadOnlyList<LineupPlayer>)row.Select(WithStats).ToList()).ToList(),
+                Bench = lineup.Bench.Select(WithStats).ToList(),
+            };
+        }
+
+        return detail with
+        {
+            Lineups = new MatchLineups(Apply(detail.Lineups.Home), Apply(detail.Lineups.Away)),
+        };
+    }
+
     /// <returns>Null if ESPN doesn't know the resource: it answers an unknown id with 404 (and some malformed ids with 400).</returns>
     private async Task<T?> GetOrNullAsync<T>(string url, string what, CancellationToken cancellationToken)
         where T : class

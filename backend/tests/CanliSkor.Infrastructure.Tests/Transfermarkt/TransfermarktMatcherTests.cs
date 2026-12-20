@@ -124,4 +124,19 @@ public class TransfermarktMatcherTests
         Assert.True(mapped[1].IsLoan);
         Assert.Equal("loan transfer", mapped[1].Fee);
     }
+
+    [Fact]
+    public void Extracts_earliest_joined_club_date_from_current_assignment()
+    {
+        List<TmClubAssignment> assignments =
+        [
+            new("6195", "previous", "2020-09-20", "2020-09-01"),
+            new("141", "current", "2024-09-14", "2025-07-31"),
+        ];
+
+        Assert.Equal(new DateOnly(2024, 9, 14), TransfermarktMatcher.ExtractJoinedClubDate(assignments));
+        Assert.Equal(new DateOnly(2026, 8, 20), TransfermarktMatcher.ExtractJoinedClubDate([new("141", "current", "2026-08-29", "2026-08-20")]));
+        Assert.Null(TransfermarktMatcher.ExtractJoinedClubDate([]));
+        Assert.Null(TransfermarktMatcher.ExtractJoinedClubDate(null));
+    }
 }

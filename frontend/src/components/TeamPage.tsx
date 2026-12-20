@@ -1,9 +1,9 @@
 import { Fragment, useEffect, useId, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { getCompetitions, getMatchDetail, getStandings, getTeam } from '../api/http'
+import { getCompetitions, getMatchDetail, getSquad, getStandings, getTeam } from '../api/http'
 import type { Match, TeamProfile } from '../api/types'
 import { isInPlay } from '../api/types'
-import { useFetch } from '../api/useFetch'
+import { prefetch, useFetch } from '../api/useFetch'
 import { FavoriteButton } from '../favorites/FavoriteButton'
 import type { Dictionary } from '../i18n/en'
 import { leagueCountryName } from '../i18n/names'
@@ -73,6 +73,17 @@ export function TeamPage({ leagueCode, teamId, leagueName, onNavigate, onBack }:
     if (team.data?.team.name) document.title = `${team.data.team.name} · CanlıSkor`
   }, [team.data?.team.name])
 
+  // Prefetch the team's squad once the profile finishes loading so switching to Squad is instant.
+  useEffect(() => {
+    if (!team.data) return
+    prefetch(`squad/${leagueCode}/${teamId}`, () => getSquad(leagueCode, teamId))
+  }, [team.data, leagueCode, teamId])
+
+  const prefetchTab = (tabId: Tab) => {
+    if (tabId === 'squad') prefetch(`squad/${leagueCode}/${teamId}`, () => getSquad(leagueCode, teamId))
+    else if (tabId === 'standings') prefetch(`standings/${leagueCode}`, () => getStandings(leagueCode))
+  }
+
   const [tab, setTab] = useState<Tab>(() => tabFromUrl(tabs) ?? 'fixtures')
   // A tab is built when it is first opened and kept from then on, so coming back to it loads nothing again.
   const [opened, setOpened] = useState<ReadonlySet<Tab>>(() => new Set([tab]))
@@ -116,6 +127,7 @@ export function TeamPage({ leagueCode, teamId, leagueName, onNavigate, onBack }:
             options={tabOptions}
             active={tab}
             onChange={pickTab}
+            onHover={prefetchTab}
             idPrefix={tabIdPrefix}
           />
 
@@ -221,7 +233,7 @@ function Hero({ profile, league, competitions, onNavigate }: {
         <div className="hero__coach">
           {profile.coach && (
             <div className="hero__coach-info">
-              <PlayerAvatar photoUrl={profile.coach.photoUrl} name={profile.coach.name} size={24} />
+              <PlayerAvatar photoUrl={profile.coach.photoUrl} name={profile.coach.name} size={44} />
               <div className="hero__coach-text">
                 <span className="hero__coach-label">{t.team.manager}</span>
                 <strong className="hero__coach-name">{profile.coach.name}</strong>

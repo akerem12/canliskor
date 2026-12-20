@@ -2,8 +2,8 @@ import { useEffect, useId, useState } from 'react'
 import type { Match, MatchEvent, MatchStat, Score, Team } from '../api/types'
 import { isInPlay } from '../api/types'
 import { MatchAlertButton } from '../alerts/AlertControls'
-import { getStandings } from '../api/http'
-import { useFetch } from '../api/useFetch'
+import { getExpectedLineups, getSquad, getStandings } from '../api/http'
+import { prefetch, useFetch } from '../api/useFetch'
 import type { Dictionary } from '../i18n/en'
 import { useI18n } from '../i18n/useI18n'
 import type { WatchMatch } from '../live/useLiveScores'
@@ -101,6 +101,24 @@ export function MatchPage({ leagueCode, matchId, leagueName, pushed, watchMatch,
     document.title = `${match.homeTeam.shortName} ${score} ${match.awayTeam.shortName} · CanlıSkor`
   }, [match])
 
+  // Prefetch possible line-ups in the background for scheduled matches so the tab opens instantly.
+  useEffect(() => {
+    if (!detail || detail.lineups || match?.status !== 'Scheduled') return
+    prefetch(`expected-lineups/${match.leagueCode}/${match.id}`, () => getExpectedLineups(match.leagueCode, match.id))
+  }, [detail, match?.id, match?.leagueCode, match?.status])
+
+  const prefetchTab = (tabId: Tab) => {
+    if (!match) return
+    if (tabId === 'squads') {
+      prefetch(`squad/${match.leagueCode}/${match.homeTeam.id}`, () => getSquad(match.leagueCode, match.homeTeam.id))
+      prefetch(`squad/${match.leagueCode}/${match.awayTeam.id}`, () => getSquad(match.leagueCode, match.awayTeam.id))
+    } else if (tabId === 'standings') {
+      prefetch(`standings/${match.leagueCode}`, () => getStandings(match.leagueCode))
+    } else if (tabId === 'lineups' && !detail?.lineups && match.status === 'Scheduled') {
+      prefetch(`expected-lineups/${match.leagueCode}/${match.id}`, () => getExpectedLineups(match.leagueCode, match.id))
+    }
+  }
+
   const tabOptions = tabs.map(known => ({ id: known, label: tabLabel(known, t) }))
 
   return (
@@ -130,6 +148,7 @@ export function MatchPage({ leagueCode, matchId, leagueName, pushed, watchMatch,
             options={tabOptions}
             active={tab}
             onChange={pickTab}
+            onHover={prefetchTab}
             idPrefix={tabIdPrefix}
           />
 

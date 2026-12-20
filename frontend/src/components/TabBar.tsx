@@ -10,6 +10,7 @@ interface Props<T extends string> {
   options: readonly TabOption<T>[]
   active: T
   onChange: (next: T) => void
+  onHover?: (id: T) => void
   ariaLabel: string
   className?: string
   buttonClass?: string
@@ -24,6 +25,7 @@ export function TabBar<T extends string>({
   options,
   active,
   onChange,
+  onHover,
   ariaLabel,
   className = 'tabs',
   buttonClass = 'tab',
@@ -61,6 +63,8 @@ export function TabBar<T extends string>({
             tabIndex={selected ? 0 : -1}
             className={selected ? activeButtonClass : buttonClass}
             onClick={() => onChange(option.id)}
+            onPointerEnter={() => onHover?.(option.id)}
+            onFocus={() => onHover?.(option.id)}
             onKeyDown={e => onKeyDown(index, e)}
           >
             {option.label}

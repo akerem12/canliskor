@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Team } from '../api/types'
 import { useI18n } from '../i18n/useI18n'
+import { isCutoutPortrait, portraitKind } from './avatarFraming'
 import { BallIcon } from './Icons'
 
 /** A team's crest. A missing or broken image gives a plain grey shield of the same size, so rows stay aligned. */
@@ -25,26 +26,37 @@ function initialsOf(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
 }
 
-/** Circular portrait photo for players & coaches, strictly centered 1:1 with initials fallback. */
-export function PlayerAvatar({ photoUrl, name, size = 28 }: { photoUrl: string | null | undefined; name: string; size?: number }) {
+/** Circular portrait photo for players & coaches, framed with head and shoulders and initials fallback. */
+export function PlayerAvatar({ photoUrl, name, size = 34, className }: {
+  photoUrl: string | null | undefined
+  name: string
+  size?: number
+  className?: string
+}) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
-  const valid = photoUrl && failedUrl !== photoUrl
+  const valid = Boolean(photoUrl && failedUrl !== photoUrl)
+  const kind = portraitKind(photoUrl)
+  const classes = [
+    'avatar-wrap',
+    valid && isCutoutPortrait(kind) ? 'avatar-wrap--cutout' : '',
+    className ?? '',
+  ].filter(Boolean).join(' ')
 
   return (
-    <span className="avatar-wrap" style={{ width: size, height: size }}>
+    <span className={classes} style={{ width: size, height: size }}>
       {valid ? (
         <img
-          className="avatar__img"
-          src={photoUrl}
+          className={`avatar__img avatar__img--${kind}`}
+          src={photoUrl!}
           alt=""
           loading="lazy"
           referrerPolicy="no-referrer"
-          onError={() => setFailedUrl(photoUrl)}
+          onError={() => setFailedUrl(photoUrl ?? null)}
         />
       ) : (
         <span
           className="avatar__initials"
-          style={{ fontSize: Math.max(9, Math.round(size * 0.36)) }}
+          style={{ fontSize: Math.max(10, Math.round(size * 0.34)) }}
           aria-hidden
         >
           {initialsOf(name)}
