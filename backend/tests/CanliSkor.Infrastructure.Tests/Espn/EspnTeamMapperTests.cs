@@ -138,7 +138,7 @@ public class EspnTeamMapperTests
                 Rank: 3,
                 new Team("1895", "Besiktas", "Besiktas", "https://a.espncdn.com/i/teamlogos/soccer/500/1895.png"),
                 Played: 6, Wins: 4, Draws: 0, Losses: 2, GoalsFor: 14, GoalsAgainst: 7, GoalDifference: 7, Points: 12,
-                Note: "Europa League qualifying", NoteColor: "#b2bfd0"),
+                Note: "Europa League qualifying", NoteColor: "#fb923c"),
             besiktas);
     }
 
@@ -169,5 +169,75 @@ public class EspnTeamMapperTests
         Assert.Null(row.Team.LogoUrl);
         Assert.Equal(7, row.Points);
         Assert.Null(row.Note);
+    }
+
+    [Theory]
+    [InlineData("Champions League", "#81D6AC", "#3b82f6")]
+    [InlineData("Champions League qualifying", "#B5E7CE", "#60a5fa")]
+    [InlineData("Europa League", "##B5E7CE", "#f97316")]
+    [InlineData("Europa League qualifying", "#B2BFD0", "#fb923c")]
+    [InlineData("Conference League qualifying", "#c6d1e0", "#22c55e")]
+    [InlineData("Relegation", "#FF7F84", "#ff7f84")]
+    [InlineData("Other", "##c6d1e0", "#c6d1e0")]
+    public void ResolveNoteColor_uses_semantic_colors_and_normalizes_double_hash(string note, string rawColor, string expected)
+    {
+        Assert.Equal(expected, EspnTeamMapper.ResolveNoteColor(note, rawColor));
+    }
+
+    [Fact]
+    public void Premier_league_fixes_double_hash_europa_and_fills_missing_conference_spot()
+    {
+        var entries = Enumerable.Range(1, 6).Select(rank =>
+        {
+            var note = rank switch
+            {
+                <= 4 => new EspnStandingsNote("#81D6AC", "Champions League"),
+                5 => new EspnStandingsNote("##B5E7CE", "Europa League"),
+                _ => null,
+            };
+            return new EspnStandingsEntry(
+                new EspnStandingsTeam(rank.ToString(), $"Club {rank}", $"C{rank}", false),
+                note,
+                [new EspnStandingsStat("rank", rank)]);
+        }).ToList();
+
+        var standings = EspnTeamMapper.MapStandings(
+            new EspnStandingsResponse("English Premier League", [new EspnStandingsGroup("2026-27", new EspnStandingsTable(entries))]),
+            "eng.1")!;
+        var rows = standings.Groups[0].Rows;
+
+        Assert.All(rows.Take(4), r => Assert.Equal("#3b82f6", r.NoteColor));
+        Assert.Equal("Europa League", rows[4].Note);
+        Assert.Equal("#f97316", rows[4].NoteColor);
+        Assert.Equal("Conference League qualifying", rows[5].Note);
+        Assert.Equal("#22c55e", rows[5].NoteColor);
+    }
+
+    [Fact]
+    public void Premier_league_fallback_does_not_overwrite_existing_conference_league_spot()
+    {
+        var entries = Enumerable.Range(1, 7).Select(rank =>
+        {
+            var note = rank switch
+            {
+                <= 4 => new EspnStandingsNote("#81D6AC", "Champions League"),
+                5 => new EspnStandingsNote("#B2BFD0", "Europa League"),
+                7 => new EspnStandingsNote("#c6d1e0", "Conference League qualifying"),
+                _ => null,
+            };
+            return new EspnStandingsEntry(
+                new EspnStandingsTeam(rank.ToString(), $"Club {rank}", $"C{rank}", false),
+                note,
+                [new EspnStandingsStat("rank", rank)]);
+        }).ToList();
+
+        var standings = EspnTeamMapper.MapStandings(
+            new EspnStandingsResponse("English Premier League", [new EspnStandingsGroup("2026-27", new EspnStandingsTable(entries))]),
+            "eng.1")!;
+        var rows = standings.Groups[0].Rows;
+
+        Assert.Null(rows[5].Note);
+        Assert.Equal("Conference League qualifying", rows[6].Note);
+        Assert.Equal("#22c55e", rows[6].NoteColor);
     }
 }

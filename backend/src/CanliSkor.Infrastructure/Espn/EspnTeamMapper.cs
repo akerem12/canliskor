@@ -60,9 +60,16 @@ internal static class EspnTeamMapper
         }
 
         var groups = (response.Children ?? [])
-            .Select(group => new StandingsGroup(
-                group.Name ?? string.Empty,
-                (group.Standings?.Entries ?? []).Select(MapRow).OfType<StandingsRow>().OrderBy(r => r.Rank).ToList()))
+            .Select(group =>
+            {
+                var rows = (group.Standings?.Entries ?? [])
+                    .Select(MapRow)
+                    .OfType<StandingsRow>()
+                    .OrderBy(r => r.Rank)
+                    .ToList();
+                ApplyLeagueZoneFallbacks(leagueCode, rows);
+                return new StandingsGroup(group.Name ?? string.Empty, rows);
+            })
             .Where(group => group.Rows.Count > 0)
             .ToList();
 
@@ -119,6 +126,8 @@ internal static class EspnTeamMapper
 
         int Stat(string name) => (int)Math.Round(entry.Stats?.FirstOrDefault(s => s.Name == name)?.Value ?? 0);
 
+        var note = string.IsNullOrWhiteSpace(entry.Note?.Description) ? null : entry.Note.Description;
+
         return new StandingsRow(
             Stat("rank"),
             new Team(
@@ -134,7 +143,85 @@ internal static class EspnTeamMapper
             GoalsAgainst: Stat("pointsAgainst"),
             GoalDifference: Stat("pointDifferential"),
             Points: Stat("points"),
-            Note: string.IsNullOrWhiteSpace(entry.Note?.Description) ? null : entry.Note.Description,
-            NoteColor: entry.Note?.Color is { Length: 7 } color && color[0] == '#' && color[1..].All(char.IsAsciiHexDigit) ? color.ToLowerInvariant() : null);
+            Note: note,
+            NoteColor: ResolveNoteColor(note, entry.Note?.Color));
+    }
+
+    internal const string ChampionsLeagueColor = "#3b82f6";
+    internal const string ChampionsLeagueQualifyingColor = "#60a5fa";
+    internal const string EuropaLeagueColor = "#f97316";
+    internal const string EuropaLeagueQualifyingColor = "#fb923c";
+    internal const string ConferenceLeagueColor = "#22c55e";
+
+    internal static string? NormalizeColor(string? rawColor)
+    {
+        if (string.IsNullOrWhiteSpace(rawColor))
+        {
+            return null;
+        }
+
+        // ESPN occasionally emits double hashes like "##B5E7CE".
+        var hex = rawColor.Trim().TrimStart('#');
+        return hex.Length == 6 && hex.All(char.IsAsciiHexDigit)
+            ? $"#{hex.ToLowerInvariant()}"
+            : null;
+    }
+
+    internal static string? ResolveNoteColor(string? note, string? rawColor)
+    {
+        if (!string.IsNullOrWhiteSpace(note))
+        {
+            var isQualifying = note.Contains("qualifying", StringComparison.OrdinalIgnoreCase)
+                || note.Contains("playoff", StringComparison.OrdinalIgnoreCase);
+
+            if (note.Contains("Champions League", StringComparison.OrdinalIgnoreCase))
+            {
+                return isQualifying ? ChampionsLeagueQualifyingColor : ChampionsLeagueColor;
+            }
+
+            if (note.Contains("Europa League", StringComparison.OrdinalIgnoreCase))
+            {
+                return isQualifying ? EuropaLeagueQualifyingColor : EuropaLeagueColor;
+            }
+
+            if (note.Contains("Conference League", StringComparison.OrdinalIgnoreCase))
+            {
+                return ConferenceLeagueColor;
+            }
+        }
+
+        return NormalizeColor(rawColor);
+    }
+
+    /// <summary>
+    /// Fills standard Premier League European qualification spots when ESPN omits them,
+    /// without overwriting any row or competition ESPN already provides.
+    /// </summary>
+    internal static void ApplyLeagueZoneFallbacks(string leagueCode, List<StandingsRow> rows)
+    {
+        if (!string.Equals(leagueCode, "eng.1", StringComparison.Ordinal) || rows.Count < 6)
+        {
+            return;
+        }
+
+        var hasEuropa = rows.Any(r => r.Note?.Contains("Europa League", StringComparison.OrdinalIgnoreCase) == true);
+        if (!hasEuropa)
+        {
+            var idx5 = rows.FindIndex(r => r.Rank == 5);
+            if (idx5 >= 0 && rows[idx5].Note is null)
+            {
+                rows[idx5] = rows[idx5] with { Note = "Europa League", NoteColor = EuropaLeagueColor };
+            }
+        }
+
+        var hasConference = rows.Any(r => r.Note?.Contains("Conference League", StringComparison.OrdinalIgnoreCase) == true);
+        if (!hasConference)
+        {
+            var idx6 = rows.FindIndex(r => r.Rank == 6);
+            if (idx6 >= 0 && rows[idx6].Note is null)
+            {
+                rows[idx6] = rows[idx6] with { Note = "Conference League qualifying", NoteColor = ConferenceLeagueColor };
+            }
+        }
     }
 }

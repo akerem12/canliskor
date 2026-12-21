@@ -6,6 +6,7 @@ import { useFavorites } from '../favorites/useFavorites'
 import { useI18n } from '../i18n/useI18n'
 import { domesticLeague } from '../leagueCountry'
 import type { Route } from '../route'
+import { standingsZoneColor } from '../standingsZones'
 import { formatTime } from '../time'
 import { LeagueLogo, Skeleton, TeamLogo } from './common'
 import { ChevronRightIcon, StarIcon } from './Icons'
@@ -83,6 +84,16 @@ export function RightRail({ leagues, route, onNavigate }: Props) {
                 <span>{team.name}</span>
               </button>
             ))}
+            {favorites.leagues.slice(0, Math.max(0, 4 - favorites.teams.length)).map(league => (
+              <button
+                key={league.code}
+                className="rail-chip"
+                onClick={() => onNavigate({ view: 'league', leagueCode: league.code })}
+              >
+                <LeagueLogo code={league.code} size={16} />
+                <span>{league.name}</span>
+              </button>
+            ))}
           </div>
         </section>
       )}
@@ -154,11 +165,13 @@ function MiniStandingsCard({ leagueCode, onNavigate }: { leagueCode: string; onN
             </tr>
           </thead>
           <tbody>
-            {firstGroup.rows.slice(0, 6).map(row => (
-              <tr key={row.team.id}>
-                <td className="mini-table__rank" style={row.noteColor ? { boxShadow: `inset 2px 0 0 ${row.noteColor}` } : undefined}>
-                  {row.rank}
-                </td>
+            {firstGroup.rows.slice(0, 6).map(row => {
+              const color = standingsZoneColor(row.note, row.noteColor)
+              return (
+                <tr key={row.team.id}>
+                  <td className="mini-table__rank" style={color ? { boxShadow: `inset 2px 0 0 ${color}` } : undefined}>
+                    {row.rank}
+                  </td>
                 <td className="mini-table__team">
                   <button
                     className="mini-table__link"
@@ -170,9 +183,10 @@ function MiniStandingsCard({ leagueCode, onNavigate }: { leagueCode: string; onN
                 </td>
                 <td>{row.played}</td>
                 <td>{row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}</td>
-                <td className="mini-table__pts">{row.points}</td>
-              </tr>
-            ))}
+                  <td className="mini-table__pts">{row.points}</td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       )}

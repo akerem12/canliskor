@@ -1006,6 +1006,10 @@ body:has(dialog[open]) { overflow: hidden; }
 .chip { display: inline-flex; align-items: center; gap: 7px; flex: none; padding: 6px 12px; font: inherit; font-size: 0.82rem; font-weight: 500; white-space: nowrap; cursor: pointer; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; background: var(--surface); }
 .chip:hover { border-color: var(--border-strong); color: var(--text); }
 .chip--active { background: var(--ink-pill-bg); border-color: var(--ink-pill-bg); color: var(--ink-pill-text); font-weight: 600; }
+.chip--active .league-logo--dark { display: none; }
+.chip--active .league-logo--light { display: inline-block; }
+:root[data-theme='light'] .chip--active .league-logo--dark { display: inline-block; }
+:root[data-theme='light'] .chip--active .league-logo--light { display: none; }
 .quickbar__open { margin: 0 0 6px; padding: 0; font: inherit; font-size: 0.82rem; font-weight: 600; cursor: pointer; border: none; background: none; color: var(--accent); }
 .quickbar__open:hover { text-decoration: underline; }
 
@@ -1022,7 +1026,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .feed__card--clickable:hover { border-color: var(--border-strong); }
 .feed__card--live { border-color: var(--live); }
 .feed__meta { display: flex; justify-content: space-between; gap: 8px; font-size: 0.74rem; color: var(--subtle); }
-.feed__league { font-weight: 600; color: var(--muted); }
+.feed__league { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-weight: 600; color: var(--muted); }
 .feed__teams { display: grid; grid-template-columns: minmax(0, 1fr) 4.8rem minmax(0, 1fr); align-items: center; gap: 10px; margin: 10px 0; }
 .feed__team { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px; font: inherit; font-size: 0.88rem; font-weight: 600; color: inherit; border: none; border-radius: 8px; background: none; text-align: left; }
 button.feed__team { cursor: pointer; }

@@ -2,6 +2,7 @@ import type { Standings, StandingsGroup } from '../api/types'
 import { FavoriteButton } from '../favorites/FavoriteButton'
 import { useI18n } from '../i18n/useI18n'
 import type { Route } from '../route'
+import { standingsZoneColor } from '../standingsZones'
 import { TeamLogo } from './common'
 
 interface Props {
@@ -66,30 +67,33 @@ function GroupTable({ group, title, leagueCode, teamIds, onNavigate }: {
           </tr>
         </thead>
         <tbody>
-          {group.rows.map(row => (
-            <tr key={row.team.id} className={teamIds.includes(row.team.id) ? 'table__row table__row--own' : 'table__row'}>
-              <td className="table__rank" style={row.noteColor ? { boxShadow: `inset 3px 0 0 ${row.noteColor}` } : undefined} title={row.note ?? undefined}>
-                {row.rank}
-              </td>
-              <td className="table__team">
-                <button className="table__link" onClick={() => onNavigate({ view: 'team', leagueCode, teamId: row.team.id })}>
-                  <TeamLogo team={row.team} size={20} />
-                  <span className="team__name team__name--full">{row.team.name}</span>
-                  <span className="team__name team__name--short">{row.team.shortName}</span>
-                </button>
-              </td>
-              <td>{row.played}</td>
-              <td>{row.wins}</td>
-              <td>{row.draws}</td>
-              <td>{row.losses}</td>
-              <td className="table__wide">{row.goalsFor}:{row.goalsAgainst}</td>
-              <td>{row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}</td>
-              <td className="table__points">{row.points}</td>
-              <td className="table__star">
-                <FavoriteButton team={{ leagueCode, teamId: row.team.id, name: row.team.name, logoUrl: row.team.logoUrl }} />
-              </td>
-            </tr>
-          ))}
+          {group.rows.map(row => {
+            const color = standingsZoneColor(row.note, row.noteColor)
+            return (
+              <tr key={row.team.id} className={teamIds.includes(row.team.id) ? 'table__row table__row--own' : 'table__row'}>
+                <td className="table__rank" style={color ? { boxShadow: `inset 3px 0 0 ${color}` } : undefined} title={row.note ?? undefined}>
+                  {row.rank}
+                </td>
+                <td className="table__team">
+                  <button className="table__link" onClick={() => onNavigate({ view: 'team', leagueCode, teamId: row.team.id })}>
+                    <TeamLogo team={row.team} size={20} />
+                    <span className="team__name team__name--full">{row.team.name}</span>
+                    <span className="team__name team__name--short">{row.team.shortName}</span>
+                  </button>
+                </td>
+                <td>{row.played}</td>
+                <td>{row.wins}</td>
+                <td>{row.draws}</td>
+                <td>{row.losses}</td>
+                <td className="table__wide">{row.goalsFor}:{row.goalsAgainst}</td>
+                <td>{row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}</td>
+                <td className="table__points">{row.points}</td>
+                <td className="table__star">
+                  <FavoriteButton team={{ leagueCode, teamId: row.team.id, name: row.team.name, logoUrl: row.team.logoUrl }} />
+                </td>
+              </tr>
+            )
+          })}
         </tbody>
       </table>
     </div>
@@ -100,7 +104,8 @@ function GroupTable({ group, title, leagueCode, teamIds, onNavigate }: {
 function Legend({ groups }: { groups: StandingsGroup[] }) {
   const notes = new Map<string, string>()
   for (const row of groups.flatMap(g => g.rows)) {
-    if (row.note && row.noteColor && !notes.has(row.note)) notes.set(row.note, row.noteColor)
+    const color = standingsZoneColor(row.note, row.noteColor)
+    if (row.note && color && !notes.has(row.note)) notes.set(row.note, color)
   }
   if (notes.size === 0) return null
 
