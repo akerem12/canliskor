@@ -1,10 +1,8 @@
 import type { LeagueMatches, Match } from '../api/types'
 import { isInPlay } from '../api/types'
 import { useI18n } from '../i18n/useI18n'
-import { countryFlagUrl } from '../leagueCountry'
 import type { Route } from '../route'
-import { TeamLogo } from './common'
-import { GlobeIcon } from './Icons'
+import { LeagueLogo, TeamLogo } from './common'
 
 interface Props {
   leagues: LeagueMatches[]
@@ -39,7 +37,6 @@ export function LiveSpotlight({ leagues, recentGoals, onNavigate }: Props) {
       </header>
       <div className="spotlight__track">
         {liveItems.map(({ leagueCode, leagueName, match }) => {
-          const flag = countryFlagUrl(leagueCode)
           const clock = match.status === 'HalfTime' ? t.status.halfTimeShort : (match.clock ?? t.status.liveShort)
           const goalFlash = recentGoals.has(match.id)
           return (
@@ -50,9 +47,7 @@ export function LiveSpotlight({ leagues, recentGoals, onNavigate }: Props) {
             >
               <div className="spotlight__meta">
                 <span className="spotlight__league">
-                  {flag
-                    ? <img src={flag} alt="" width={13} height={13} loading="lazy" />
-                    : <GlobeIcon size={12} />}
+                  <LeagueLogo code={leagueCode} size={15} />
                   <span>{leagueName}</span>
                 </span>
                 <span className="spotlight__clock">

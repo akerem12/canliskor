@@ -15,3 +15,59 @@ export function countryFlagUrl(leagueCode: string): string | null {
 /** The first domestic competition among these, in order: a club's own league. */
 export const domesticLeague = (leagueCodes: Iterable<string>): string | null =>
   [...leagueCodes].find(code => leagueCountryCode(code) !== null) ?? null
+
+export interface LeagueLogoSet {
+  light: string
+  dark: string
+}
+
+const EspnLeagueLogoBase = 'https://a.espncdn.com/i/leaguelogos/soccer'
+
+// Competition code → ESPN official logo id. Every followed league is verified in both 500 and 500-dark.
+const leagueLogoIds: Readonly<Record<string, { id: number; hasDark?: boolean }>> = {
+  // Followed competitions
+  'tur.1': { id: 18 },
+  'eng.1': { id: 23 },
+  'esp.1': { id: 15 },
+  'uefa.champions': { id: 2 },
+  'uefa.europa': { id: 2310 },
+  'uefa.europa.conf': { id: 20296 },
+  'uefa.nations': { id: 2395 },
+  'conmebol.libertadores': { id: 58 },
+  'conmebol.sudamericana': { id: 1208 },
+  'arg.1': { id: 1 },
+  'bra.1': { id: 85 },
+  'col.1': { id: 1543 },
+  'chi.1': { id: 86 },
+  'fifa.friendly': { id: 53 },
+  // Extra major leagues & cups (club fixtures/match cards)
+  'ger.1': { id: 10 },
+  'ita.1': { id: 12 },
+  'fra.1': { id: 9 },
+  'eng.2': { id: 24 },
+  'ned.1': { id: 11 },
+  'por.1': { id: 14 },
+  'sco.1': { id: 45 },
+  'bel.1': { id: 6 },
+  'usa.1': { id: 19 },
+  'mex.1': { id: 22 },
+  'ksa.1': { id: 2488 },
+  'uefa.super_cup': { id: 1272 },
+  'uefa.euro': { id: 74 },
+  'fifa.world': { id: 4 },
+  'eng.fa': { id: 40 },
+  'eng.league_cup': { id: 41 },
+  'esp.copa_del_rey': { id: 80 },
+  'ger.dfb_pokal': { id: 2061 },
+  'fra.coupe_de_france': { id: 182 },
+  'ita.coppa_italia': { id: 2192, hasDark: false },
+}
+
+/** Official competition logo URLs for light and dark themes; null if unknown. */
+export function leagueLogoUrls(leagueCode: string): LeagueLogoSet | null {
+  const entry = leagueLogoIds[leagueCode]
+  if (!entry) return null
+  const light = `${EspnLeagueLogoBase}/500/${entry.id}.png`
+  const dark = entry.hasDark === false ? light : `${EspnLeagueLogoBase}/500-dark/${entry.id}.png`
+  return { light, dark }
+}

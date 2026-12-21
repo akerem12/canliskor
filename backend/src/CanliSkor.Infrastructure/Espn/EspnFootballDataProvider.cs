@@ -82,6 +82,162 @@ internal sealed class EspnFootballDataProvider(HttpClient httpClient) : IFootbal
         return response is null ? null : EspnTeamMapper.MapStandings(response, leagueCode);
     }
 
+    public async Task<LeagueLeaders?> GetLeagueLeadersAsync(string leagueCode, CancellationToken cancellationToken = default)
+    {
+        var leagueUrl = $"https://sports.core.api.espn.com/v2/sports/soccer/leagues/{Uri.EscapeDataString(leagueCode)}";
+        string leagueName;
+        string? leadersUrl;
+
+        try
+        {
+            using var leagueResponse = await httpClient.GetAsync(leagueUrl, cancellationToken);
+            if (leagueResponse.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest)
+            {
+                return null;
+            }
+
+            leagueResponse.EnsureSuccessStatusCode();
+            using var leagueDoc = await JsonDocument.ParseAsync(await leagueResponse.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+            (leagueName, leadersUrl) = EspnLeadersMapper.ParseLeagueRoot(leagueDoc.RootElement, leagueCode);
+        }
+        catch (Exception ex) when (IsProviderFailure(ex, cancellationToken))
+        {
+            throw new FootballDataProviderException($"Failed to fetch ESPN league metadata for '{leagueCode}'.", ex);
+        }
+
+        if (leadersUrl is null)
+        {
+            return new LeagueLeaders(leagueCode, leagueName, [], []);
+        }
+
+        IReadOnlyList<EspnLeadersMapper.RawLeaderStub> rawScorers;
+        IReadOnlyList<EspnLeadersMapper.RawLeaderStub> rawAssisters;
+        try
+        {
+            using var leadersResponse = await httpClient.GetAsync(leadersUrl, cancellationToken);
+            if (leadersResponse.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest)
+            {
+                // Cups and friendlies often have no season leaderboards.
+                return new LeagueLeaders(leagueCode, leagueName, [], []);
+            }
+
+            leadersResponse.EnsureSuccessStatusCode();
+            using var leadersDoc = await JsonDocument.ParseAsync(await leadersResponse.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+            (rawScorers, rawAssisters) = EspnLeadersMapper.ExtractRawLeaders(leadersDoc.RootElement);
+        }
+        catch (Exception ex) when (IsProviderFailure(ex, cancellationToken))
+        {
+            throw new FootballDataProviderException($"Failed to fetch ESPN leaders for '{leagueCode}'.", ex);
+        }
+
+        if (rawScorers.Count == 0 && rawAssisters.Count == 0)
+        {
+            return new LeagueLeaders(leagueCode, leagueName, [], []);
+        }
+
+        var allStubs = rawScorers.Concat(rawAssisters).ToList();
+        var teamsTask = FetchTeamsBestEffortAsync(leagueCode, cancellationToken);
+        var athletesTask = FetchAthletesBestEffortAsync(allStubs, cancellationToken);
+        await Task.WhenAll(teamsTask, athletesTask);
+
+        var teams = await teamsTask;
+        var athletes = await athletesTask;
+
+        var missingTeams = allStubs
+            .Where(s => s.TeamId is not null && s.TeamUrl is not null && !teams.ContainsKey(s.TeamId))
+            .DistinctBy(s => s.TeamId!, StringComparer.Ordinal)
+            .ToList();
+
+        if (missingTeams.Count > 0)
+        {
+            using var teamGate = new SemaphoreSlim(8);
+            await Task.WhenAll(missingTeams.Select(async stub =>
+            {
+                try
+                {
+                    await teamGate.WaitAsync(cancellationToken);
+                    try
+                    {
+                        using var resp = await httpClient.GetAsync(stub.TeamUrl!, cancellationToken);
+                        if (!resp.IsSuccessStatusCode) return;
+                        using var doc = await JsonDocument.ParseAsync(await resp.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+                        if (EspnLeadersMapper.ParseTeam(doc.RootElement, stub.TeamId!) is { } team)
+                        {
+                            lock (teams)
+                            {
+                                teams[team.Id] = team;
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        teamGate.Release();
+                    }
+                }
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is HttpRequestException or JsonException or TaskCanceledException or ExecutionRejectedException)
+                {
+                    // Leave this team unresolved; its leader row is skipped.
+                }
+            }));
+        }
+
+        var leaders = EspnLeadersMapper.BuildLeaders(leagueCode, leagueName, rawScorers, rawAssisters, athletes, teams);
+        return EspnCorrections.Apply(leaders);
+    }
+
+    private async Task<Dictionary<string, Team>> FetchTeamsBestEffortAsync(string leagueCode, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var leagueTeams = await GetLeagueTeamsAsync(leagueCode, cancellationToken);
+            return leagueTeams?.Teams.ToDictionary(t => t.Id, StringComparer.Ordinal) ?? [];
+        }
+        catch (FootballDataProviderException)
+        {
+            return [];
+        }
+    }
+
+    private async Task<Dictionary<string, (string Name, PlayerPosition? Position)>> FetchAthletesBestEffortAsync(
+        IReadOnlyList<EspnLeadersMapper.RawLeaderStub> stubs,
+        CancellationToken cancellationToken)
+    {
+        var distinct = stubs.DistinctBy(s => s.PlayerId, StringComparer.Ordinal).ToList();
+        var athletes = new Dictionary<string, (string Name, PlayerPosition? Position)>(StringComparer.Ordinal);
+        using var gate = new SemaphoreSlim(16);
+
+        await Task.WhenAll(distinct.Select(async stub =>
+        {
+            try
+            {
+                await gate.WaitAsync(cancellationToken);
+                try
+                {
+                    using var resp = await httpClient.GetAsync(stub.AthleteUrl, cancellationToken);
+                    if (!resp.IsSuccessStatusCode) return;
+                    using var doc = await JsonDocument.ParseAsync(await resp.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+                    if (EspnLeadersMapper.ParseAthlete(doc.RootElement) is { } parsed)
+                    {
+                        lock (athletes)
+                        {
+                            athletes[stub.PlayerId] = parsed;
+                        }
+                    }
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is HttpRequestException or JsonException or TaskCanceledException or ExecutionRejectedException)
+            {
+                // Skip this player so the rest of the leaderboard still loads.
+            }
+        }));
+
+        return athletes;
+    }
+
     public async Task<LeagueTeams?> GetLeagueTeamsAsync(string leagueCode, CancellationToken cancellationToken = default)
     {
         var url = $"{Uri.EscapeDataString(leagueCode)}/teams?limit={TeamsLimit}";

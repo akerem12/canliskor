@@ -93,6 +93,14 @@ internal sealed class HybridFootballDataProvider(
     public Task<LeagueStandings?> GetStandingsAsync(string leagueCode, CancellationToken cancellationToken = default) =>
         espn.GetStandingsAsync(leagueCode, cancellationToken);
 
+    public async Task<LeagueLeaders?> GetLeagueLeadersAsync(string leagueCode, CancellationToken cancellationToken = default)
+    {
+        var leaders = await espn.GetLeagueLeadersAsync(leagueCode, cancellationToken);
+        return leaders is null || (leaders.Scorers.Count == 0 && leaders.Assisters.Count == 0)
+            ? leaders
+            : await portraits.EnrichLeagueLeadersAsync(leaders, cancellationToken);
+    }
+
     public Task<LeagueTeams?> GetLeagueTeamsAsync(string leagueCode, CancellationToken cancellationToken = default) =>
         espn.GetLeagueTeamsAsync(leagueCode, cancellationToken);
 

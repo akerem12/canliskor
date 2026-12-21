@@ -246,4 +246,41 @@ public class LeagueInfoServiceTests
         Assert.Empty(await CreateService().SearchTeamsAsync("g"));
         Assert.Empty(_provider.InfoRequests);
     }
+
+    [Fact]
+    public async Task Leaders_are_loaded_once_and_cached()
+    {
+        var leaders = new LeagueLeaders(
+            "tur.1",
+            "Turkish Super Lig",
+            [new LeagueLeader("9", "Icardi", Besiktas, PlayerPosition.Forward, 14, 15, 2)],
+            [new LeagueLeader("10", "Playmaker", Besiktas, PlayerPosition.Midfielder, 15, 3, 7)]);
+        _provider.Returns(leaders);
+        var service = CreateService();
+
+        var first = await service.GetLeadersAsync("tur.1");
+        _time.Advance(LeagueInfoService.LeadersRefreshAfter - TimeSpan.FromSeconds(1));
+        var second = await service.GetLeadersAsync("tur.1");
+
+        Assert.Same(leaders, first?.Value);
+        Assert.Same(first, second);
+        Assert.Equal(["leaders:tur.1"], _provider.InfoRequests);
+    }
+
+    [Fact]
+    public async Task Leaders_ignore_unfollowed_leagues_and_serve_stale_cache_on_error()
+    {
+        var leaders = new LeagueLeaders("tur.1", "Turkish Super Lig", [], []);
+        _provider.Returns(leaders);
+        var service = CreateService();
+
+        Assert.Null(await service.GetLeadersAsync("ger.1"));
+        Assert.Empty(_provider.InfoRequests);
+
+        var first = await service.GetLeadersAsync("tur.1");
+        _time.Advance(LeagueInfoService.LeadersRefreshAfter);
+        _provider.FailInfo = true;
+
+        Assert.Same(first, await service.GetLeadersAsync("tur.1"));
+    }
 }

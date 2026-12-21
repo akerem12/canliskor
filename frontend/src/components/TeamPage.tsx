@@ -15,8 +15,9 @@ import { formGuide, isFriendly, resultFor } from '../teamForm'
 import { seasonTimeline, timelinePoints } from '../teamTimeline'
 import { formatMatchDate, formatNumericDate, formatTime } from '../time'
 import { tabFromUrl, writeTabToUrl } from '../urlTab'
-import { EmptyState, PlayerAvatar, Skeleton, TeamLogo } from './common'
-import { BarChartIcon, CalendarIcon, MapPinIcon, ShieldIcon, StadiumIcon, TrophyIcon } from './Icons'
+import { EmptyState, LeagueLogo, PlayerAvatar, Skeleton, TeamLogo } from './common'
+import { BarChartIcon, CalendarIcon, MapPinIcon, ShieldIcon, StadiumIcon } from './Icons'
+import { ClubLeadersSection } from './LeadersPanel'
 import { OddsStrip } from './Odds'
 import { TeamSquad } from './Squads'
 import { StandingsTable } from './StandingsTable'
@@ -30,7 +31,7 @@ interface Props {
   onBack: () => void
 }
 
-const tabs = ['fixtures', 'standings', 'squad'] as const
+const tabs = ['fixtures', 'standings', 'leaders', 'squad'] as const
 type Tab = typeof tabs[number]
 
 /** What a fixture row needs to know about the competitions around it. */
@@ -80,7 +81,7 @@ export function TeamPage({ leagueCode, teamId, leagueName, onNavigate, onBack }:
   }, [team.data, leagueCode, teamId])
 
   const prefetchTab = (tabId: Tab) => {
-    if (tabId === 'squad') prefetch(`squad/${leagueCode}/${teamId}`, () => getSquad(leagueCode, teamId))
+    if (tabId === 'squad' || tabId === 'leaders') prefetch(`squad/${leagueCode}/${teamId}`, () => getSquad(leagueCode, teamId))
     else if (tabId === 'standings') prefetch(`standings/${leagueCode}`, () => getStandings(leagueCode))
   }
 
@@ -133,6 +134,7 @@ export function TeamPage({ leagueCode, teamId, leagueName, onNavigate, onBack }:
 
           {panel('fixtures', <Fixtures profile={team.data} competitions={competitions} onNavigate={onNavigate} />)}
           {panel('standings', <TeamStandings leagueCode={leagueCode} league={league} teamId={teamId} onNavigate={onNavigate} />)}
+          {panel('leaders', <ClubLeadersSection leagueCode={leagueCode} teamId={teamId} />)}
           {panel('squad', (
             <section className="panel" aria-label={t.team.squad}>
               <h3 className="panel__title">{t.team.squad}</h3>
@@ -225,7 +227,7 @@ function Hero({ profile, league, competitions, onNavigate }: {
           </span>
         )}
         <span>
-          {homeFlag ? <Flag url={homeFlag} className="hero__league-icon" /> : <TrophyIcon size={14} />} {leagueLine}
+          <LeagueLogo code={home ?? profile.leagueCode} size={16} /> {leagueLine}
         </span>
       </div>
 
@@ -304,7 +306,6 @@ function MatchCard({ label, match, competitions, onNavigate }: {
   const canOpen = competitions.followed?.has(match.leagueCode) ?? true
   const live = isInPlay(match.status)
   const finished = match.status === 'Finished'
-  const flag = countryFlagUrl(match.leagueCode)
   const mayHaveOdds = match.status === 'Scheduled' && competitions.followed?.has(match.leagueCode) === true
   const { home, away } = match.score ?? { home: null, away: null }
   const lost = (side: 'home' | 'away') =>
@@ -330,7 +331,7 @@ function MatchCard({ label, match, competitions, onNavigate }: {
   const content = (
     <>
       <span className="match-card__league">
-        {flag && <Flag url={flag} className="match-card__flag" />}
+        <LeagueLogo code={match.leagueCode} size={15} />
         <span className="match-card__league-name"><CompetitionLabel match={match} competitions={competitions} /></span>
       </span>
       <span className="match-card__body">

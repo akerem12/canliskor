@@ -349,6 +349,25 @@ export interface LeagueFixtures {
   lastUpdatedUtc: string
 }
 
+export interface LeagueLeader {
+  playerId: string
+  playerName: string
+  team: Team
+  position: PlayerPosition | null
+  appearances: number
+  goals: number
+  assists: number
+  photoUrl?: string | null
+}
+
+export interface LeagueLeaders {
+  leagueCode: string
+  leagueName: string
+  scorers: LeagueLeader[]
+  assisters: LeagueLeader[]
+  lastUpdatedUtc: string
+}
+
 export interface Squad {
   teamId: string
   teamName: string

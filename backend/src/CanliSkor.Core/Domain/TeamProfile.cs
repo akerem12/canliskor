@@ -54,6 +54,24 @@ public sealed record LeagueFixtures(string LeagueCode, string LeagueName, IReadO
 /// <summary>Every team that takes part in a competition this season.</summary>
 public sealed record LeagueTeams(string LeagueCode, IReadOnlyList<Team> Teams);
 
+/// <summary>Top scorers and top assisters in a competition for the current season.</summary>
+public sealed record LeagueLeaders(
+    string LeagueCode,
+    string LeagueName,
+    IReadOnlyList<LeagueLeader> Scorers,
+    IReadOnlyList<LeagueLeader> Assisters);
+
+/// <summary>One player on a competition's scoring or assist leaderboard.</summary>
+public sealed record LeagueLeader(
+    string PlayerId,
+    string PlayerName,
+    Team Team,
+    PlayerPosition? Position,
+    int Appearances,
+    int Goals,
+    int Assists,
+    string? PhotoUrl = null);
+
 /// <summary>Something loaded from the provider plus when we fetched it.</summary>
 public sealed record Timestamped<T>(T Value, DateTimeOffset FetchedAtUtc)
     where T : class;

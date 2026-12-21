@@ -265,6 +265,102 @@ internal sealed partial class PlayerPortraitService(
             : profile;
     }
 
+    /// <summary>
+    /// Best-effort portrait enrichment for league scoring/assist leaders using EA team cutouts and FotMob fallback.
+    /// Bounded by a tight timeout so cold leader loads remain responsive.
+    /// </summary>
+    public async Task<LeagueLeaders> EnrichLeagueLeadersAsync(LeagueLeaders leaders, CancellationToken cancellationToken)
+    {
+        if (!options.CurrentValue.Enabled || (leaders.Scorers.Count == 0 && leaders.Assisters.Count == 0))
+        {
+            return leaders;
+        }
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(3.5));
+
+        var allPlayers = leaders.Scorers.Concat(leaders.Assisters).DistinctBy(p => p.PlayerId, StringComparer.Ordinal).ToList();
+        var distinctTeams = allPlayers.Select(p => p.Team).DistinctBy(t => t.Id, StringComparer.Ordinal).ToList();
+
+        var cutoutsByTeam = new Dictionary<string, IReadOnlyList<PortraitCandidate>>(StringComparer.Ordinal);
+        await Task.WhenAll(distinctTeams.Select(async team =>
+        {
+            try
+            {
+                var teamCutouts = await GetTeamCutoutsAsync(team.Name, leaders.LeagueCode, timeoutCts.Token);
+                lock (cutoutsByTeam)
+                {
+                    cutoutsByTeam[team.Id] = teamCutouts;
+                }
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is OperationCanceledException or HttpRequestException)
+            {
+                // Skip this team's cutouts and let FotMob fallback or initials handle it.
+            }
+        }));
+
+        var resolvedPhotos = new Dictionary<string, string>(StringComparer.Ordinal);
+        using var gate = new SemaphoreSlim(MaxConcurrentFotMobLookups);
+
+        await Task.WhenAll(allPlayers.Select(async player =>
+        {
+            IReadOnlyList<PortraitCandidate> teamCutouts;
+            lock (cutoutsByTeam)
+            {
+                teamCutouts = cutoutsByTeam.GetValueOrDefault(player.Team.Id) ?? [];
+            }
+
+            var matched = MatchFreshCutout(player.PlayerName, null, null, teamCutouts, null);
+            if (matched is not null)
+            {
+                lock (resolvedPhotos)
+                {
+                    resolvedPhotos[player.PlayerId] = matched.PhotoUrl;
+                }
+
+                return;
+            }
+
+            try
+            {
+                await gate.WaitAsync(timeoutCts.Token);
+                try
+                {
+                    var fmUrl = await GetFotMobCutoutAsync(player.PlayerName, null, player.Team.Name, isCoach: false, timeoutCts.Token);
+                    if (fmUrl is not null)
+                    {
+                        lock (resolvedPhotos)
+                        {
+                            resolvedPhotos[player.PlayerId] = fmUrl;
+                        }
+                    }
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is OperationCanceledException or HttpRequestException)
+            {
+                // Best-effort portrait lookup timed out or failed.
+            }
+        }));
+
+        if (resolvedPhotos.Count == 0)
+        {
+            return leaders;
+        }
+
+        LeagueLeader Apply(LeagueLeader leader) =>
+            resolvedPhotos.TryGetValue(leader.PlayerId, out var url) ? leader with { PhotoUrl = url } : leader;
+
+        return leaders with
+        {
+            Scorers = [.. leaders.Scorers.Select(Apply)],
+            Assisters = [.. leaders.Assisters.Select(Apply)],
+        };
+    }
+
     public static MatchDetail ApplyToMatchDetail(
         MatchDetail detail,
         IReadOnlyList<PortraitCandidate> homeCutouts,

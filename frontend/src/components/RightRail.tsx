@@ -7,7 +7,7 @@ import { useI18n } from '../i18n/useI18n'
 import { domesticLeague } from '../leagueCountry'
 import type { Route } from '../route'
 import { formatTime } from '../time'
-import { Skeleton, TeamLogo } from './common'
+import { LeagueLogo, Skeleton, TeamLogo } from './common'
 import { ChevronRightIcon, StarIcon } from './Icons'
 
 interface Props {
@@ -132,7 +132,10 @@ function MiniStandingsCard({ leagueCode, onNavigate }: { leagueCode: string; onN
   return (
     <section className="rail-card" aria-label={t.rightRail.standingsTitle}>
       <header className="rail-card__head">
-        <h3 className="rail-card__title-truncate">{standings.data?.leagueName ?? t.rightRail.standingsTitle}</h3>
+        <h3 className="rail-card__title-truncate">
+          <LeagueLogo code={leagueCode} size={16} />
+          <span>{standings.data?.leagueName ?? t.rightRail.standingsTitle}</span>
+        </h3>
         <button className="rail-card__link" onClick={() => onNavigate({ view: 'league', leagueCode })}>
           {t.rightRail.fullTable}
           <ChevronRightIcon size={13} />

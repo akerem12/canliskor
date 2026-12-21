@@ -383,6 +383,39 @@ public class MatchEndpointsTests : IClassFixture<MatchEndpointsTests.Factory>
             json.RootElement.EnumerateArray().Select(e => e.GetString()));
     }
 
+    [Fact]
+    public async Task Get_leaders_returns_scorers_and_assisters()
+    {
+        using var json = await GetJson("/api/leagues/tur.1/leaders");
+        var root = json.RootElement;
+
+        Assert.Equal("tur.1", root.GetProperty("leagueCode").GetString());
+        Assert.Equal("Turkish Super Lig", root.GetProperty("leagueName").GetString());
+        Assert.Equal(Now, root.GetProperty("lastUpdatedUtc").GetDateTimeOffset());
+
+        var scorer = Assert.Single(root.GetProperty("scorers").EnumerateArray());
+        Assert.Equal("9", scorer.GetProperty("playerId").GetString());
+        Assert.Equal("Icardi", scorer.GetProperty("playerName").GetString());
+        Assert.Equal("Galatasaray", scorer.GetProperty("team").GetProperty("name").GetString());
+        Assert.Equal(15, scorer.GetProperty("goals").GetInt32());
+        Assert.Equal(2, scorer.GetProperty("assists").GetInt32());
+
+        var assister = Assert.Single(root.GetProperty("assisters").EnumerateArray());
+        Assert.Equal("268478", assister.GetProperty("playerId").GetString());
+        Assert.Equal("Gabriel Sara", assister.GetProperty("playerName").GetString());
+        Assert.Equal(7, assister.GetProperty("assists").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("/api/leagues/ger.1/leaders")]
+    [InlineData("/api/leagues/unknown/leaders")]
+    public async Task Get_leaders_returns_404_for_unknown_or_unfollowed_leagues(string url)
+    {
+        var response = await _client.GetAsync(url);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
     private async Task<JsonDocument> GetJson(string url)
     {
         var response = await _client.GetAsync(url);
@@ -442,6 +475,13 @@ internal sealed class StubFootballDataProvider : IFootballDataProvider
         [
             new StandingsGroup("2026/2027", [new StandingsRow(1, Galatasaray, 6, 5, 1, 0, 14, 3, 11, 16, "Champions League", "#81d6ac")]),
         ]));
+
+    public Task<LeagueLeaders?> GetLeagueLeadersAsync(string leagueCode, CancellationToken cancellationToken = default) =>
+        Task.FromResult(leagueCode != "tur.1" ? null : new LeagueLeaders(
+            leagueCode,
+            "Turkish Super Lig",
+            [new LeagueLeader("9", "Icardi", Galatasaray, PlayerPosition.Forward, 14, 15, 2, "https://img.test/icardi.png")],
+            [new LeagueLeader("268478", "Gabriel Sara", Galatasaray, PlayerPosition.Midfielder, 16, 3, 7, "https://img.test/sara.png")]));
 
     public Task<LeagueTeams?> GetLeagueTeamsAsync(string leagueCode, CancellationToken cancellationToken = default) =>
         Task.FromResult(leagueCode != "tur.1" ? null : new LeagueTeams(leagueCode,

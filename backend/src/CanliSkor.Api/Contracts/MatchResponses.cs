@@ -210,6 +210,23 @@ public sealed record StandingsRowResponse(
 /// <param name="Matches">Matches still to be played this month and next, soonest first.</param>
 public sealed record LeagueFixturesResponse(string LeagueCode, string LeagueName, IReadOnlyList<MatchResponse> Matches, DateTimeOffset LastUpdatedUtc);
 
+public sealed record LeagueLeadersResponse(
+    string LeagueCode,
+    string LeagueName,
+    IReadOnlyList<LeagueLeaderResponse> Scorers,
+    IReadOnlyList<LeagueLeaderResponse> Assisters,
+    DateTimeOffset LastUpdatedUtc);
+
+public sealed record LeagueLeaderResponse(
+    string PlayerId,
+    string PlayerName,
+    TeamResponse Team,
+    PlayerPosition? Position,
+    int Appearances,
+    int Goals,
+    int Assists,
+    string? PhotoUrl = null);
+
 public sealed record CoachResponse(string Name, int? Age, string? PhotoUrl, string? Since, string? License);
 
 public sealed record PlayerInjuryResponse(
@@ -375,6 +392,23 @@ public static class ContractMappings
         entry.Value.LeagueName,
         entry.Value.Matches.Select(ToResponse).ToList(),
         entry.FetchedAtUtc);
+
+    public static LeagueLeadersResponse ToResponse(this Timestamped<LeagueLeaders> entry) => new(
+        entry.Value.LeagueCode,
+        entry.Value.LeagueName,
+        entry.Value.Scorers.Select(ToResponse).ToList(),
+        entry.Value.Assisters.Select(ToResponse).ToList(),
+        entry.FetchedAtUtc);
+
+    private static LeagueLeaderResponse ToResponse(LeagueLeader leader) => new(
+        leader.PlayerId,
+        leader.PlayerName,
+        ToResponse(leader.Team),
+        leader.Position,
+        leader.Appearances,
+        leader.Goals,
+        leader.Assists,
+        leader.PhotoUrl);
 
     public static TeamProfileResponse ToResponse(this Timestamped<TeamProfile> entry) => new(
         entry.Value.LeagueCode,

@@ -23,6 +23,10 @@ public interface IFootballDataProvider
     /// <exception cref="FootballDataProviderException">The provider could not deliver data.</exception>
     Task<LeagueStandings?> GetStandingsAsync(string leagueCode, CancellationToken cancellationToken = default);
 
+    /// <returns>Null if the provider doesn't know this league. A competition without leaders has empty lists.</returns>
+    /// <exception cref="FootballDataProviderException">The provider could not deliver data.</exception>
+    Task<LeagueLeaders?> GetLeagueLeadersAsync(string leagueCode, CancellationToken cancellationToken = default);
+
     /// <returns>Null if the provider doesn't know this league.</returns>
     /// <exception cref="FootballDataProviderException">The provider could not deliver data.</exception>
     Task<LeagueTeams?> GetLeagueTeamsAsync(string leagueCode, CancellationToken cancellationToken = default);

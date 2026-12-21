@@ -35,6 +35,9 @@ public sealed partial class LeagueInfoService(
     /// <summary>A player's season totals move when they play: a couple of times a week.</summary>
     public static readonly TimeSpan PlayerRefreshAfter = TimeSpan.FromMinutes(30);
 
+    /// <summary>League scoring and assist leaders move after matches; refreshing twice an hour is fresh enough.</summary>
+    public static readonly TimeSpan LeadersRefreshAfter = TimeSpan.FromMinutes(30);
+
     /// <summary>Who plays in a league changes once a season.</summary>
     public static readonly TimeSpan TeamsRefreshAfter = TimeSpan.FromHours(24);
 
@@ -90,6 +93,11 @@ public sealed partial class LeagueInfoService(
     /// <exception cref="FootballDataProviderException">Loading failed and nothing is cached.</exception>
     public Task<Timestamped<LeagueStandings>?> GetStandingsAsync(string leagueCode, CancellationToken cancellationToken = default) =>
         GetAsync($"standings:{leagueCode}", leagueCode, StandingsRefreshAfter, ct => provider.GetStandingsAsync(leagueCode, ct), cancellationToken);
+
+    /// <returns>Null if the league isn't followed or the provider doesn't know it.</returns>
+    /// <exception cref="FootballDataProviderException">Loading failed and nothing is cached.</exception>
+    public Task<Timestamped<LeagueLeaders>?> GetLeadersAsync(string leagueCode, CancellationToken cancellationToken = default) =>
+        GetAsync($"leaders:{leagueCode}", leagueCode, LeadersRefreshAfter, ct => provider.GetLeagueLeadersAsync(leagueCode, ct), cancellationToken);
 
     /// <summary>The league's matches still to be played, this month and next, soonest first.</summary>
     /// <returns>Null if the league isn't followed or the provider doesn't know it.</returns>

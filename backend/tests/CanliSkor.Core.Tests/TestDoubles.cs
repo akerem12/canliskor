@@ -115,6 +115,7 @@ internal sealed class FakeFootballDataProvider : IFootballDataProvider
     private readonly Dictionary<(string, string), MatchDetail> _details = new();
     private readonly Dictionary<(string, string), Squad> _squads = new();
     private readonly Dictionary<string, LeagueStandings> _standings = new();
+    private readonly Dictionary<string, LeagueLeaders> _leaders = new();
     private readonly Dictionary<string, LeagueFixtures> _fixtures = new();
     private readonly Dictionary<string, LeagueTeams> _leagueTeams = new();
     private readonly Dictionary<(string, string), TeamProfile> _teams = new();
@@ -139,6 +140,8 @@ internal sealed class FakeFootballDataProvider : IFootballDataProvider
 
     public void Returns(LeagueStandings standings) => _standings[standings.LeagueCode] = standings;
 
+    public void Returns(LeagueLeaders leaders) => _leaders[leaders.LeagueCode] = leaders;
+
     public void Returns(TeamProfile team) => _teams[(team.LeagueCode, team.Team.Id)] = team;
 
     public List<string> InfoRequests { get; } = [];
@@ -151,6 +154,14 @@ internal sealed class FakeFootballDataProvider : IFootballDataProvider
         return FailInfo
             ? throw new FootballDataProviderException($"Standings of {leagueCode} unavailable")
             : Task.FromResult(_standings.GetValueOrDefault(leagueCode));
+    }
+
+    public Task<LeagueLeaders?> GetLeagueLeadersAsync(string leagueCode, CancellationToken cancellationToken = default)
+    {
+        InfoRequests.Add($"leaders:{leagueCode}");
+        return FailInfo
+            ? throw new FootballDataProviderException($"Leaders of {leagueCode} unavailable")
+            : Task.FromResult(_leaders.GetValueOrDefault(leagueCode));
     }
 
     public void Returns(LeagueFixtures fixtures) => _fixtures[fixtures.LeagueCode] = fixtures;

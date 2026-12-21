@@ -1,8 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { getCompetitions, getLeagueSeason, getStandings } from '../api/http'
+import { getCompetitions, getLeagueLeaders, getLeagueSeason, getStandings } from '../api/http'
 import type { LeagueFixtures } from '../api/types'
 import { isInPlay } from '../api/types'
-import { useFetch } from '../api/useFetch'
+import { prefetch, useFetch } from '../api/useFetch'
 import { FavoriteButton } from '../favorites/FavoriteButton'
 import { localizeNames } from '../i18n/names'
 import { useI18n } from '../i18n/useI18n'
@@ -10,8 +10,9 @@ import { matchDays, openingDay } from '../leagueTimeline'
 import type { Route } from '../route'
 import { formatDayLabel, formatLongDate, istanbulToday } from '../time'
 import { tabFromUrl, writeTabToUrl } from '../urlTab'
-import { EmptyState, Skeleton } from './common'
+import { EmptyState, LeagueLogo, Skeleton } from './common'
 import { BarChartIcon, CalendarIcon, ChevronRightIcon, TrophyIcon } from './Icons'
+import { LeagueLeadersSection } from './LeadersPanel'
 import { MatchRow } from './MatchRow'
 import { StandingsTable } from './StandingsTable'
 import { TabBar } from './TabBar'
@@ -39,7 +40,10 @@ export function LeaguesPage({ onNavigate }: { onNavigate: (route: Route) => void
           {competitions.data.map(league => (
             <li key={league.code}>
               <button className="league-list__item" onClick={() => onNavigate({ view: 'league', leagueCode: league.code })}>
-                <span>{league.name}</span>
+                <span className="league-list__label">
+                  <LeagueLogo code={league.code} size={22} />
+                  <span>{league.name}</span>
+                </span>
                 <ChevronRightIcon size={16} className="league-list__chevron" />
               </button>
               <FavoriteButton league={league} size="large" />
@@ -58,10 +62,10 @@ interface LeagueProps {
   onBack: () => void
 }
 
-const tabs = ['standings', 'fixtures'] as const
+const tabs = ['standings', 'leaders', 'fixtures'] as const
 type Tab = typeof tabs[number]
 
-/** One competition: its table (every team, whether or not it plays today), and its season's matches. */
+/** One competition: its table (every team, whether or not it plays today), leaders, and its season's matches. */
 export function LeaguePage({ leagueCode, leagueName, onNavigate, onBack }: LeagueProps) {
   const { t } = useI18n()
   const tabIdPrefix = useId()
@@ -71,6 +75,17 @@ export function LeaguePage({ leagueCode, leagueName, onNavigate, onBack }: Leagu
   useEffect(() => {
     document.title = `${name} · CanlıSkor`
   }, [name])
+
+  // Prefetch league leaders once standings load so opening the Leaders tab feels instant.
+  useEffect(() => {
+    if (!standings.data) return
+    prefetch(`leaders/${leagueCode}`, () => getLeagueLeaders(leagueCode))
+  }, [standings.data, leagueCode])
+
+  const prefetchTab = (tabId: Tab) => {
+    if (tabId === 'leaders') prefetch(`leaders/${leagueCode}`, () => getLeagueLeaders(leagueCode))
+    else if (tabId === 'fixtures') prefetch(`season/${leagueCode}`, () => getLeagueSeason(leagueCode))
+  }
 
   const [tab, setTab] = useState<Tab>(() => tabFromUrl(tabs) ?? 'standings')
   // A tab is built when it is first opened and kept from then on, so coming back to it loads nothing again.
@@ -90,7 +105,8 @@ export function LeaguePage({ leagueCode, leagueName, onNavigate, onBack }: Leagu
         <button className="page__crumb" onClick={() => onNavigate({ view: 'leagues' })}>{t.leagues.all}</button>
       </header>
       <h2 className="page__title">
-        {name}
+        <LeagueLogo code={leagueCode} size={26} />
+        <span>{name}</span>
         <FavoriteButton league={{ code: leagueCode, name }} size="large" />
       </h2>
 
@@ -100,6 +116,7 @@ export function LeaguePage({ leagueCode, leagueName, onNavigate, onBack }: Leagu
         options={tabOptions}
         active={tab}
         onChange={pickTab}
+        onHover={prefetchTab}
         idPrefix={tabIdPrefix}
       />
 
@@ -117,6 +134,16 @@ export function LeaguePage({ leagueCode, leagueName, onNavigate, onBack }: Leagu
             ? <EmptyState icon={<BarChartIcon size={28} />} title={t.leagues.noTable} hint={t.leagues.noTableHintLeague} />
             : <StandingsTable standings={standings.data} onNavigate={onNavigate} />)}
         </section>
+      )}
+      {opened.has('leaders') && (
+        <div
+          role="tabpanel"
+          id={`${tabIdPrefix}-panel-leaders`}
+          aria-labelledby={`${tabIdPrefix}-tab-leaders`}
+          hidden={tab !== 'leaders'}
+        >
+          <LeagueLeadersSection leagueCode={leagueCode} onNavigate={onNavigate} />
+        </div>
       )}
       {opened.has('fixtures') && (
         <div

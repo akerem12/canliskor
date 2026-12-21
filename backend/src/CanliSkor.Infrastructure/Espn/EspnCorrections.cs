@@ -53,6 +53,19 @@ internal static class EspnCorrections
         Bench = [.. lineup.Bench.Select(Apply)],
     };
 
+    public static LeagueLeaders Apply(LeagueLeaders leaders)
+    {
+        LeagueLeader Fix(LeagueLeader leader) => ByPlayerId.TryGetValue(leader.PlayerId, out var c)
+            ? leader with { PlayerName = c.Name, Position = c.Position, Team = c.Team }
+            : leader;
+
+        return leaders with
+        {
+            Scorers = [.. leaders.Scorers.Select(Fix)],
+            Assisters = [.. leaders.Assisters.Select(Fix)],
+        };
+    }
+
     private static LineupPlayer Apply(LineupPlayer player) => ByPlayerId.TryGetValue(player.Id, out var c)
         ? player with { Name = c.Name, ShortName = c.ShortName }
         : player;

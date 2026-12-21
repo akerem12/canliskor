@@ -212,7 +212,8 @@ h1, h2, h3 { margin: 0; }
   font-family: var(--font-display); font-size: 0.78rem; font-weight: 700;
   text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);
 }
-.rail-card__title-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-card__title-truncate { display: inline-flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-card__title-truncate > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rail-card__star { color: var(--gold); }
 .rail-card__link {
   display: inline-flex; align-items: center; gap: 2px; flex: none;
@@ -855,7 +856,7 @@ body:has(dialog[open]) { overflow: hidden; }
 /* Pages, panels, team hero */
 .page-enter { animation: page-enter 0.2s ease-out; }
 @keyframes page-enter { from { opacity: 0; transform: translateY(4px); } }
-.page__title { display: flex; align-items: center; margin: 4px 0 6px; font-family: var(--font-display); font-size: 1.35rem; font-weight: 800; letter-spacing: -0.025em; }
+.page__title { display: flex; align-items: center; gap: 10px; margin: 4px 0 6px; font-family: var(--font-display); font-size: 1.35rem; font-weight: 800; letter-spacing: -0.025em; }
 .page__intro { margin: 0 0 14px; font-size: 0.88rem; color: var(--muted); }
 .panel {
   margin-top: 14px; padding: 16px 18px;
@@ -870,6 +871,12 @@ body:has(dialog[open]) { overflow: hidden; }
 .logo { flex: none; object-fit: contain; }
 .logo--none { fill: var(--chip); stroke: var(--subtle); stroke-width: 1.5; stroke-linejoin: round; }
 
+.league-logo { flex: none; object-fit: contain; display: inline-block; }
+.league-logo--icon { color: var(--subtle); }
+.league-logo--light { display: none; }
+:root[data-theme='light'] .league-logo--dark { display: none; }
+:root[data-theme='light'] .league-logo--light { display: inline-block; }
+
 .league-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
 .league-list > li { display: flex; align-items: center; gap: 4px; }
 .league-list__item {
@@ -880,6 +887,7 @@ body:has(dialog[open]) { overflow: hidden; }
   transition: border-color 0.15s, background-color 0.15s;
 }
 .league-list__item:hover { border-color: var(--border-strong); background: var(--surface-alt); }
+.league-list__label { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
 .league-list__chevron { color: var(--subtle); }
 
 .hero {
@@ -1544,3 +1552,90 @@ main.is-loading { opacity: 0.55; transition: opacity 0.15s; }
   font-size: 0.72rem; color: var(--subtle); font-variant-numeric: tabular-nums;
 }
 .injury--current .injury__meta, .injury--current-yellow .injury__meta { color: var(--muted); }
+
+/* League & club scoring / assist leaderboards */
+.leaders-view { display: grid; gap: 10px; }
+.leaders-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+  align-items: start;
+}
+.leaders-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 14px; overflow: hidden; box-shadow: var(--card-shadow);
+}
+.leaders-card__head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 12px 14px; background: var(--surface-header);
+  border-bottom: 1px solid var(--hairline);
+}
+.leaders-card__title {
+  margin: 0; font-family: var(--font-display); font-size: 0.9rem; font-weight: 700;
+  letter-spacing: -0.01em; color: var(--text);
+}
+.leaders-card__col {
+  font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
+  color: var(--subtle); min-width: 34px; text-align: center;
+}
+.leaders-card__empty {
+  margin: 0; padding: 20px 14px; font-size: 0.84rem; color: var(--subtle); text-align: center;
+}
+.leaders-list { list-style: none; margin: 0; padding: 0; }
+.leader-row {
+  display: grid; grid-template-columns: 22px 36px minmax(0, 1fr) auto 34px;
+  align-items: center; gap: 10px;
+  padding: 9px 14px; border-top: 1px solid var(--hairline);
+  transition: background-color 0.14s ease;
+}
+.leader-row:first-child { border-top: none; }
+.leader-row:hover { background: var(--hover); }
+.leader-row__rank {
+  font-size: 0.78rem; font-weight: 700; color: var(--subtle);
+  text-align: center; font-variant-numeric: tabular-nums;
+}
+.leader-row__rank--top { color: var(--accent); }
+.leader-row__player { min-width: 0; display: flex; flex-direction: column; gap: 1px; line-height: 1.25; }
+.leader-row__player .player-link {
+  font-weight: 600; font-size: 0.88rem; color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.leader-row__sub { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.leader-row__club {
+  display: inline-flex; align-items: center; gap: 5px; min-width: 0;
+  padding: 0; margin: 0; border: none; background: transparent;
+  color: var(--muted); font-size: 0.74rem; cursor: pointer; text-align: left;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.leader-row__club:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.leader-row__club span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.leader-row__pos {
+  font-size: 0.74rem; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.leader-row__meta {
+  display: flex; flex-direction: column; align-items: flex-end; gap: 1px;
+  font-size: 0.7rem; color: var(--subtle); font-variant-numeric: tabular-nums;
+  white-space: nowrap; line-height: 1.2;
+}
+.leader-row__stat {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 34px; height: 28px; padding: 0 7px; border-radius: 8px;
+  background: var(--surface-alt); border: 1px solid var(--border);
+  font-family: var(--font-display); font-size: 0.9rem; font-weight: 800;
+  color: var(--text); font-variant-numeric: tabular-nums;
+}
+.leader-row__stat--top {
+  background: var(--accent-soft); border-color: rgb(16 185 129 / 0.35); color: var(--accent);
+}
+.leaders-card__toggle {
+  display: block; width: 100%; padding: 10px 14px;
+  border: none; border-top: 1px solid var(--hairline); background: transparent;
+  color: var(--muted); font-size: 0.78rem; font-weight: 600; cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.leaders-card__toggle:hover { background: var(--hover); color: var(--text); }
+.leaders__note { margin: 0 4px; }
+
+@media (max-width: 720px) {
+  .leaders-grid { grid-template-columns: 1fr; }
+  .leader-row { gap: 8px; padding: 9px 12px; }
+}

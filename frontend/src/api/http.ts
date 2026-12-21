@@ -1,6 +1,6 @@
 import type { Dictionary } from '../i18n/en'
 import { apiUrl } from './base'
-import type { Competition, ExpectedLineups, LeagueFixtures, LeagueMatches, MatchDay, MatchDetail, PlayerProfile, Squad, Standings, TeamProfile, TeamSearchResult } from './types'
+import type { Competition, ExpectedLineups, LeagueFixtures, LeagueLeaders, LeagueMatches, MatchDay, MatchDetail, PlayerProfile, Squad, Standings, TeamProfile, TeamSearchResult } from './types'
 
 export type ApiErrorCode = 'timeout' | 'offline' | 'rateLimited' | 'unavailable' | 'notFound' | 'http'
 
@@ -120,6 +120,9 @@ export const getLeagueFixtures = (leagueCode: string, signal?: AbortSignal) =>
 /** A competition's whole season: results, matches in play and fixtures, in kickoff order. */
 export const getLeagueSeason = (leagueCode: string, signal?: AbortSignal) =>
   getJson<LeagueFixtures>(`/api/leagues/${encodeURIComponent(leagueCode)}/season`, signal)
+/** A competition's top scorers and top assisters for the current season. */
+export const getLeagueLeaders = (leagueCode: string, signal?: AbortSignal) =>
+  getJson<LeagueLeaders>(`/api/leagues/${encodeURIComponent(leagueCode)}/leaders`, signal)
 /** Teams of the followed leagues whose name contains the query (at least two characters). */
 export const searchTeams = (query: string, signal?: AbortSignal) =>
   getJson<TeamSearchResult[]>(`/api/teams/search?q=${encodeURIComponent(query)}`, signal)

@@ -3,10 +3,10 @@ import type { LeagueMatches } from '../api/types'
 import { isInPlay } from '../api/types'
 import { FavoriteButton } from '../favorites/FavoriteButton'
 import { useI18n } from '../i18n/useI18n'
-import { countryFlagUrl } from '../leagueCountry'
 import type { Route } from '../route'
 import { formatTime } from '../time'
-import { ChevronDownIcon, GlobeIcon } from './Icons'
+import { LeagueLogo } from './common'
+import { ChevronDownIcon } from './Icons'
 import { MatchRow } from './MatchRow'
 
 interface Props {
@@ -18,19 +18,14 @@ interface Props {
 
 export const LeagueSection = memo(function LeagueSection({ league, recentGoals, showOdds, onNavigate }: Props) {
   const { t } = useI18n()
-  const flagUrl = countryFlagUrl(league.code)
-  const [failedFlag, setFailedFlag] = useState<string | null>(null)
   const [collapsed, setCollapsed] = useState(false)
-  const showFlag = flagUrl && failedFlag !== flagUrl
   const hasLive = league.matches.some(match => isInPlay(match.status))
 
   return (
     <section className={collapsed ? 'league league--collapsed' : 'league'}>
       <header className="league__header">
         <h2>
-          {showFlag
-            ? <img className="league__icon" src={flagUrl} alt="" width={16} height={16} loading="lazy" onError={() => setFailedFlag(flagUrl)} />
-            : <GlobeIcon size={15} className="league__icon" />}
+          <LeagueLogo code={league.code} size={18} />
           <button className="league__name" onClick={() => onNavigate({ view: 'league', leagueCode: league.code })} title={t.matchList.tableAndTeams}>
             {league.name}
           </button>

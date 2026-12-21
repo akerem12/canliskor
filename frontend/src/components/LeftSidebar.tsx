@@ -1,14 +1,12 @@
-import { useState } from 'react'
 import { getCompetitions } from '../api/http'
 import type { LeagueMatches } from '../api/types'
 import { isInPlay } from '../api/types'
 import { useFetch } from '../api/useFetch'
 import { useFavorites } from '../favorites/useFavorites'
 import { useI18n } from '../i18n/useI18n'
-import { countryFlagUrl } from '../leagueCountry'
 import type { Route } from '../route'
-import { TeamLogo } from './common'
-import { GlobeIcon, StarIcon } from './Icons'
+import { LeagueLogo, TeamLogo } from './common'
+import { StarIcon } from './Icons'
 
 interface Props {
   leagues: LeagueMatches[]
@@ -16,15 +14,6 @@ interface Props {
   liveCount: number
   onSelectLive: () => void
   onNavigate: (route: Route) => void
-}
-
-function LeagueFlag({ code }: { code: string }) {
-  const flagUrl = countryFlagUrl(code)
-  const [failed, setFailed] = useState<string | null>(null)
-  if (flagUrl && failed !== flagUrl) {
-    return <img className="rail__flag" src={flagUrl} alt="" width={16} height={16} loading="lazy" onError={() => setFailed(flagUrl)} />
-  }
-  return <GlobeIcon size={15} className="rail__flag rail__flag--icon" />
 }
 
 /** Persistent desktop navigation rail: today's pulse, pinned favourites, and all followed competitions. */
@@ -96,7 +85,7 @@ export function LeftSidebar({ leagues, route, liveCount, onSelectLive, onNavigat
                     className={active ? 'rail-list__item rail-list__item--active' : 'rail-list__item'}
                     onClick={() => onNavigate({ view: 'league', leagueCode: league.code })}
                   >
-                    <LeagueFlag code={league.code} />
+                    <LeagueLogo code={league.code} size={18} />
                     <span className="rail-list__name">{league.name}</span>
                     {(matchCountByCode.get(league.code) ?? 0) > 0 && (
                       <span className="rail-list__count">{matchCountByCode.get(league.code)}</span>
@@ -126,7 +115,7 @@ export function LeftSidebar({ leagues, route, liveCount, onSelectLive, onNavigat
                     className={active ? 'rail-list__item rail-list__item--active' : 'rail-list__item'}
                     onClick={() => onNavigate({ view: 'league', leagueCode: comp.code })}
                   >
-                    <LeagueFlag code={comp.code} />
+                    <LeagueLogo code={comp.code} size={18} />
                     <span className="rail-list__name">{comp.name}</span>
                     {hasLive && <span className="pulse rail-list__live" aria-hidden />}
                     {count > 0 && <span className="rail-list__count">{count}</span>}

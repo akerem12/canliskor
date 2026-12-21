@@ -83,6 +83,24 @@ public static class LeagueEndpoints
             .RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy)
             .WithTags("Leagues");
 
+        // Top scorers and top assisters for the competition's current season.
+        app.MapGet("/api/leagues/{code}/leaders", async Task<Results<Ok<LeagueLeadersResponse>, NotFound, ProblemHttpResult>> (
+            string code, LeagueInfoService leagues, CancellationToken ct) =>
+        {
+            try
+            {
+                return await leagues.GetLeadersAsync(code, ct) is { } leaders
+                    ? TypedResults.Ok(leaders.ToResponse())
+                    : TypedResults.NotFound();
+            }
+            catch (FootballDataProviderException)
+            {
+                return TypedResults.Problem("The leaders are temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+        })
+            .RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy)
+            .WithTags("Leagues");
+
         // The league's matches still to be played, this month and next.
         app.MapGet("/api/leagues/{code}/fixtures", async Task<Results<Ok<LeagueFixturesResponse>, NotFound, ProblemHttpResult>> (
             string code, LeagueInfoService leagues, CancellationToken ct) =>
