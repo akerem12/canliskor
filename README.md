@@ -240,7 +240,9 @@ added up, club and country), then one tab per competition
 (league, cups, internationals). `GET /api/leagues/{code}/players/{id}` answers from ESPN's athlete page and its
 overview, cached for 30 minutes. What ESPN doesn't have is left out rather than made up: there are no minutes
 played and no passing figures for footballers, and substitute appearances are only known for the player's main
-league. There are no portraits: ESPN has one for very few footballers.
+league. ESPN has a portrait for very few footballers, so photos come from other sites, as do coaches and market values.
+These and the detailed player statistics are loaded beside the match, never with it: scores and notifications don't wait
+for them, and Transfermarkt is left alone for a while when it keeps failing.
 
 ### Assists
 

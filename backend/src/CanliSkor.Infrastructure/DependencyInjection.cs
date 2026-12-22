@@ -8,6 +8,7 @@ using CanliSkor.Infrastructure.Transfermarkt;
 using Lib.Net.Http.WebPush.Authentication;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
 
@@ -36,14 +37,18 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(6);
             client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
             client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
-        });
+        })
+            .AddHttpMessageHandler(sp => PauseHandler(sp, TransfermarktEnrichmentService.ApiClientName));
         services.AddHttpClient(TransfermarktEnrichmentService.WebClientName, (sp, client) =>
         {
             client.BaseAddress = new Uri(sp.GetRequiredService<IOptions<TransfermarktOptions>>().Value.WebBaseUrl);
             client.Timeout = TimeSpan.FromSeconds(6);
             client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
             client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
-        });
+        })
+            .AddHttpMessageHandler(sp => PauseHandler(sp, TransfermarktEnrichmentService.WebClientName));
+        services.AddKeyedSingleton(TransfermarktEnrichmentService.ApiClientName, (sp, _) => new FailurePause(sp.GetRequiredService<TimeProvider>()));
+        services.AddKeyedSingleton(TransfermarktEnrichmentService.WebClientName, (sp, _) => new FailurePause(sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<TransfermarktEnrichmentService>();
 
         services.AddOptions<PortraitOptions>().Bind(configuration.GetSection(PortraitOptions.SectionName));
@@ -70,6 +75,15 @@ public static class DependencyInjection
         });
         services.AddSingleton<PlayerPortraitService>();
         services.AddSingleton<IEnrichmentWarmup, EnrichmentWarmup>();
+
+        services.AddHttpClient(EspnPlayerStatsClient.HttpClientName, client =>
+        {
+            client.BaseAddress = new Uri("https://sports.core.api.espn.com/v2/sports/soccer/");
+            client.Timeout = TimeSpan.FromSeconds(6);
+        });
+        services.AddSingleton<EspnPlayerStatsClient>();
+        services.AddSingleton<IMatchExtrasLoader, MatchExtrasLoader>();
+        services.AddSingleton<IMatchDetailEnricher, MatchDetailEnricher>();
 
         services.AddTransient<IFootballDataProvider, HybridFootballDataProvider>();
 
@@ -112,4 +126,10 @@ public static class DependencyInjection
 
         return services;
     }
+
+    /// <summary>Transfermarkt normally answers within half a second. The limit is below what an opening page waits.</summary>
+    private static FailurePauseHandler PauseHandler(IServiceProvider services, string clientName) => new(
+        services.GetRequiredKeyedService<FailurePause>(clientName),
+        TimeSpan.FromSeconds(3),
+        services.GetRequiredService<ILogger<FailurePauseHandler>>());
 }

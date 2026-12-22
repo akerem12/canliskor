@@ -13,6 +13,7 @@ namespace CanliSkor.Core.Services;
 public sealed partial class ExpectedLineupService(
     MatchDetailService details,
     LeagueInfoService leagues,
+    IMatchDetailEnricher enricher,
     ILogger<ExpectedLineupService> logger)
 {
     /// <summary>
@@ -65,14 +66,11 @@ public sealed partial class ExpectedLineupService(
             {
                 // Null for a competition that isn't followed (a cup, a club friendly): the next match is tried.
                 var detail = (await details.GetAsync(played.LeagueCode, played.Id, cancellationToken))?.Detail;
-                var lineup = detail?.Lineups is not { } lineups ? null
-                    : detail.Match.HomeTeam.Id == teamId ? lineups.Home
-                    : detail.Match.AwayTeam.Id == teamId ? lineups.Away
-                    : null;
-
-                if (lineup is not null && IsLaidOut(lineup))
+                if (LineupOf(teamId, detail) is { } lineup && IsLaidOut(lineup))
                 {
-                    return new ExpectedLineup(StartersOnly(lineup), detail!.Match);
+                    // For the players' photos.
+                    var enriched = await enricher.EnrichAsync(detail!, cancellationToken);
+                    return new ExpectedLineup(StartersOnly(LineupOf(teamId, enriched) ?? lineup), detail!.Match);
                 }
             }
         }
@@ -84,6 +82,12 @@ public sealed partial class ExpectedLineupService(
 
         return null;
     }
+
+    private static TeamLineup? LineupOf(string teamId, MatchDetail? detail) =>
+        detail?.Lineups is not { } lineups ? null
+        : detail.Match.HomeTeam.Id == teamId ? lineups.Home
+        : detail.Match.AwayTeam.Id == teamId ? lineups.Away
+        : null;
 
     /// <summary>
     /// True for an eleven that can be drawn on a pitch: a goalkeeper, then at least two rows of outfield players.

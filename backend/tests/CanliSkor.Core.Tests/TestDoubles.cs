@@ -240,6 +240,24 @@ internal sealed class FakeFootballDataProvider : IFootballDataProvider
     }
 }
 
+/// <summary>Gives every player a photo, so a test can tell where the extras were added.</summary>
+internal sealed class FakeMatchDetailEnricher : IMatchDetailEnricher
+{
+    public const string Photo = "https://photos.test/player.png";
+
+    public Task<MatchDetail> EnrichAsync(MatchDetail detail, CancellationToken cancellationToken = default) => Task.FromResult(AddKnown(detail));
+
+    public MatchDetail AddKnown(MatchDetail detail) => detail.Lineups is not { } lineups ? detail : detail with
+    {
+        Lineups = new MatchLineups(WithPhotos(lineups.Home), WithPhotos(lineups.Away)),
+    };
+
+    private static TeamLineup WithPhotos(TeamLineup lineup) => lineup with
+    {
+        Rows = [.. lineup.Rows.Select(row => (IReadOnlyList<LineupPlayer>)[.. row.Select(p => p with { PhotoUrl = Photo })])],
+    };
+}
+
 internal sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
 {
     public T CurrentValue => value;

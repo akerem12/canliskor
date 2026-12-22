@@ -24,6 +24,7 @@ public class ExpectedLineupServiceTests
         return new ExpectedLineupService(
             new MatchDetailService(_provider, _store, gate, followed, new StaticOptionsMonitor<PollingOptions>(TestOptions.Polling()), _time, NullLogger<MatchDetailService>.Instance),
             new LeagueInfoService(_provider, _store, gate, followed, _time, NullLogger<LeagueInfoService>.Instance),
+            new FakeMatchDetailEnricher(),
             NullLogger<ExpectedLineupService>.Instance);
     }
 
@@ -96,7 +97,7 @@ public class ExpectedLineupServiceTests
         Assert.Null(starter.MinutesPlayed);
         Assert.Equal("9", starter.Jersey);
         Assert.Equal(PlayerPosition.Forward, starter.Position);
-        Assert.Equal("https://example.test/Starter.png", starter.PhotoUrl);
+        Assert.Equal(FakeMatchDetailEnricher.Photo, starter.PhotoUrl);
     }
 
     [Fact]

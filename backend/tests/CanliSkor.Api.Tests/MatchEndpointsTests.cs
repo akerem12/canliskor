@@ -436,8 +436,17 @@ public class MatchEndpointsTests : IClassFixture<MatchEndpointsTests.Factory>
                 services.AddSingleton<TimeProvider>(new FakeTimeProvider(Now));
                 // Browsing other days may call the provider: never let tests reach ESPN.
                 services.AddScoped<IFootballDataProvider, StubFootballDataProvider>();
+                // Nor the sites the photos and player statistics come from.
+                services.AddSingleton<IMatchDetailEnricher, StubMatchDetailEnricher>();
             });
     }
+}
+
+internal sealed class StubMatchDetailEnricher : IMatchDetailEnricher
+{
+    public Task<MatchDetail> EnrichAsync(MatchDetail detail, CancellationToken cancellationToken = default) => Task.FromResult(detail);
+
+    public MatchDetail AddKnown(MatchDetail detail) => detail;
 }
 
 /// <summary>

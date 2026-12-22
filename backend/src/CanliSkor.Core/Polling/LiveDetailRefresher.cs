@@ -13,6 +13,7 @@ namespace CanliSkor.Core.Polling;
 public sealed partial class LiveDetailRefresher(
     MatchViewerRegistry viewers,
     MatchDetailService details,
+    IMatchDetailEnricher enricher,
     IMatchStore store,
     IMatchUpdatePublisher publisher,
     ILogger<LiveDetailRefresher> logger)
@@ -38,7 +39,7 @@ public sealed partial class LiveDetailRefresher(
                 // The same snapshot again means nothing new was loaded (just refreshed, or the provider failed).
                 if (snapshot is not null && !ReferenceEquals(snapshot, before))
                 {
-                    await publisher.PublishDetailAsync(snapshot, cancellationToken);
+                    await publisher.PublishDetailAsync(snapshot with { Detail = enricher.AddKnown(snapshot.Detail) }, cancellationToken);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)

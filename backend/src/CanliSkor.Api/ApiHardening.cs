@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.IO.Compression;
+using System.Net;
+using System.Net.Sockets;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -119,6 +121,33 @@ public static class ApiHardening
         return builder;
     }
 
-    private static string ClientKey(HttpContext context) =>
-        context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    /// <summary>
+    /// The visitor's address. On Render (which sets <c>RENDER</c>) every request comes through Cloudflare, which puts
+    /// the address in <c>CF-Connecting-IP</c> and overwrites whatever the client sent there; the connection's own
+    /// address is that of a proxy, another one for each connection. Anywhere else the header could be made up.
+    /// </summary>
+    private static string ClientKey(HttpContext context)
+    {
+        var address = context.Connection.RemoteIpAddress;
+        if (context.RequestServices.GetRequiredService<IConfiguration>().GetValue("RENDER", false)
+            && IPAddress.TryParse(context.Request.Headers["CF-Connecting-IP"], out var visitor))
+        {
+            address = visitor;
+        }
+
+        if (address is null)
+        {
+            return "unknown";
+        }
+
+        if (address.IsIPv4MappedToIPv6)
+        {
+            address = address.MapToIPv4();
+        }
+
+        // One IPv6 household has a whole /64 to pick addresses from.
+        return address.AddressFamily == AddressFamily.InterNetworkV6
+            ? Convert.ToHexString(address.GetAddressBytes(), 0, 8)
+            : address.ToString();
+    }
 }

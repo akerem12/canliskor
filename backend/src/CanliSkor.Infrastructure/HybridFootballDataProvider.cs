@@ -19,60 +19,12 @@ internal sealed class HybridFootballDataProvider(
     public Task<LeagueScoreboard> GetScoreboardAsync(string leagueCode, DateOnly date, CancellationToken cancellationToken = default) =>
         espn.GetScoreboardAsync(leagueCode, date, cancellationToken);
 
-    public async Task<MatchDetail?> GetMatchDetailAsync(string leagueCode, string matchId, CancellationToken cancellationToken = default)
-    {
-        var detail = await espn.GetMatchDetailAsync(leagueCode, matchId, cancellationToken);
-        if (detail?.Lineups is null)
-        {
-            return detail;
-        }
-
-        var enrichTask = transfermarkt.EnrichMatchLineupsWithMetaAsync(detail, cancellationToken);
-        var coreStatsTask = espn.EnrichPlayerMatchStatsAsync(detail, cancellationToken);
-        var homeCutoutsTask = portraits.GetTeamCutoutsAsync(detail.Match.HomeTeam.Name, detail.Match.LeagueCode, cancellationToken);
-        var awayCutoutsTask = portraits.GetTeamCutoutsAsync(detail.Match.AwayTeam.Name, detail.Match.LeagueCode, cancellationToken);
-        await Task.WhenAll(enrichTask, coreStatsTask, homeCutoutsTask, awayCutoutsTask);
-
-        var (enrichedDetail, homeMeta, awayMeta) = await enrichTask;
-        var withStats = MergeStats(enrichedDetail, await coreStatsTask);
-        return await portraits.EnrichMatchDetailAsync(
-            withStats,
-            await homeCutoutsTask,
-            await awayCutoutsTask,
-            homeMeta,
-            awayMeta,
-            cancellationToken);
-    }
-
-    private static MatchDetail MergeStats(MatchDetail target, MatchDetail statsSource)
-    {
-        if (target.Lineups is null || statsSource.Lineups is null)
-        {
-            return target;
-        }
-
-        var statsById = new Dictionary<string, PlayerMatchStats>(StringComparer.Ordinal);
-        foreach (var p in statsSource.Lineups.Home.Rows.SelectMany(r => r).Concat(statsSource.Lineups.Home.Bench)
-            .Concat(statsSource.Lineups.Away.Rows.SelectMany(r => r)).Concat(statsSource.Lineups.Away.Bench))
-        {
-            statsById[p.Id] = p.Stats;
-        }
-
-        TeamLineup Apply(TeamLineup lineup)
-        {
-            LineupPlayer WithStats(LineupPlayer p) => statsById.TryGetValue(p.Id, out var s) ? p with { Stats = s } : p;
-            return lineup with
-            {
-                Rows = lineup.Rows.Select(row => (IReadOnlyList<LineupPlayer>)row.Select(WithStats).ToList()).ToList(),
-                Bench = lineup.Bench.Select(WithStats).ToList(),
-            };
-        }
-
-        return target with
-        {
-            Lineups = new MatchLineups(Apply(target.Lineups.Home), Apply(target.Lineups.Away)),
-        };
-    }
+    /// <summary>
+    /// ESPN alone: this is what live scores and notifications wait for, every few seconds. Photos, coaches and
+    /// detailed statistics are added afterwards (<see cref="MatchDetailEnricher"/>).
+    /// </summary>
+    public Task<MatchDetail?> GetMatchDetailAsync(string leagueCode, string matchId, CancellationToken cancellationToken = default) =>
+        espn.GetMatchDetailAsync(leagueCode, matchId, cancellationToken);
 
     public async Task<Squad?> GetSquadAsync(string leagueCode, string teamId, CancellationToken cancellationToken = default)
     {

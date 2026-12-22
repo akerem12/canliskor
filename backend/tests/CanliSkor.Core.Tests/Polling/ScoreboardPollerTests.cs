@@ -39,6 +39,7 @@ public class ScoreboardPollerTests
                 new StaticOptionsMonitor<PollingOptions>(TestOptions.Polling()),
                 _time,
                 NullLogger<MatchDetailService>.Instance),
+            new FakeMatchDetailEnricher(),
             _store,
             _publisher,
             NullLogger<LiveDetailRefresher>.Instance),
@@ -268,7 +269,7 @@ public class ScoreboardPollerTests
         var pushed = Assert.Single(_publisher.PublishedDetails);
         Assert.Equal(live.Id, pushed.Detail.Match.Id);
         Assert.Single(pushed.Detail.Events);
-        Assert.Same(pushed, await _store.GetDetailAsync("tur.1", live.Id));
+        Assert.Equal(pushed, await _store.GetDetailAsync("tur.1", live.Id));
     }
 
     [Fact]
