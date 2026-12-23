@@ -49,12 +49,14 @@ public sealed record F1CareerSeason(
     decimal Points);
 
 /// <param name="Url">The picture itself, small enough for a page.</param>
-/// <param name="PageUrl">Names its author and licence, which must be linked wherever the picture is shown large.</param>
-public sealed record F1Picture(string Url, string PageUrl);
+/// <param name="DarkUrl">The one for a dark page, if that is another.</param>
+/// <param name="PageUrl">Names its author and licence, and must be linked wherever the picture is shown large; null if there is no such page.</param>
+public sealed record F1Image(string Url, string? DarkUrl = null, string? PageUrl = null);
 
 /// <param name="Career">Null if the statistics don't know the driver (who never started a race) or couldn't be loaded.</param>
 /// <param name="CareerMissing">True if the statistics couldn't be loaded.</param>
-public sealed record F1DriverProfile(F1Driver Driver, F1Career? Career, bool CareerMissing, F1Picture? Picture);
+/// <param name="Pictures">Best first; the first that can be loaded is the one to show.</param>
+public sealed record F1DriverProfile(F1Driver Driver, F1Career? Career, bool CareerMissing, IReadOnlyList<F1Image> Pictures);
 
 /// <inheritdoc cref="F1DriverProfile"/>
-public sealed record F1ConstructorProfile(F1Constructor Constructor, F1Career? Career, bool CareerMissing, F1Picture? Picture);
+public sealed record F1ConstructorProfile(F1Constructor Constructor, F1Career? Career, bool CareerMissing, IReadOnlyList<F1Image> Pictures);

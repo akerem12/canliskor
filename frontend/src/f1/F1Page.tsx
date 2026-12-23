@@ -158,7 +158,7 @@ function DriverStandings({ season, onNavigate }: StandingsProps) {
           <td className="table__rank">{row.position ?? '–'}</td>
           <td className="table__team">
             <button className="f1-link" onClick={() => onNavigate({ view: 'f1-driver', id: row.driver.id })}>
-              <DriverPhoto driver={row.driver} url={photos[row.driver.id]} size={36} />
+              <DriverPhoto driver={row.driver} images={photos[row.driver.id]} size={36} />
               <span className="f1-who">
                 <span className="f1-who__name">{driverName(row.driver)}</span>
                 <span className="f1-who__team">{row.teams.join(', ')}</span>
@@ -189,7 +189,7 @@ function ConstructorStandings({ season, onNavigate }: StandingsProps) {
           <td className="table__rank">{row.position ?? '–'}</td>
           <td className="table__team">
             <button className="f1-link" onClick={() => onNavigate({ view: 'f1-team', id: row.id })}>
-              <TeamLogo name={row.team} url={logos[row.id]} size={36} />
+              <TeamLogo id={row.id} name={row.team} images={logos[row.id]} size={34} />
               <span className="f1-who"><span className="f1-who__name">{row.team}</span></span>
             </button>
           </td>
@@ -226,7 +226,7 @@ function StandingsPanel({ standings, firstColumn, emptyHint, children }: {
           ? <EmptyState icon={<BarChartIcon size={28} />} title={t.f1.noStandings} hint={emptyHint ?? t.f1.noStandingsHint} />
           : (
             <div className="table-wrap">
-              <table className="table">
+              <table className="table f1-table">
                 <thead>
                   <tr>
                     <th className="table__rank" scope="col">#</th>

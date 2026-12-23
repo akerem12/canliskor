@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Text;
 using CanliSkor.Core.Abstractions;
 using CanliSkor.Core.Domain;
 
@@ -62,7 +60,7 @@ internal sealed class F1DbCareers : IFormula1Careers
                                d.TotalSprintRaceWins, d.BestChampionshipPosition, d.BestRaceResult, d.TotalGrandSlams, OneTwoFinishes: null),
                            TitleYears(seasons),
                            seasons)
-                       select (career, new[] { Plain(d.Name), Plain(d.FirstName + d.LastName) }, Words($"{d.Name} {d.LastName}"))];
+                       select (career, new[] { PlainText.Of(d.Name), PlainText.Of(d.FirstName + d.LastName) }, Words($"{d.Name} {d.LastName}"))];
 
         // A constructor has a row for each engine in the standings.
         var constructorTitles = constructorStandings.Where(s => s.ChampionshipWon).Select(s => (s.ConstructorId, s.Year)).ToHashSet();
@@ -81,12 +79,12 @@ internal sealed class F1DbCareers : IFormula1Careers
                                  c.TotalSprintRaceWins, c.BestChampionshipPosition, c.BestRaceResult, GrandSlams: null, c.Total1And2Finishes),
                              TitleYears(seasons),
                              seasons))).ToDictionary(c => c.Id, c => c.Career);
-        _constructorIds = constructors.DistinctBy(c => Plain(c.Name)).ToDictionary(c => Plain(c.Name), c => c.Id);
+        _constructorIds = constructors.DistinctBy(c => PlainText.Of(c.Name)).ToDictionary(c => PlainText.Of(c.Name), c => c.Id);
     }
 
     public F1Career? Of(F1Driver driver)
     {
-        var name = Plain(driver.GivenName + driver.FamilyName);
+        var name = PlainText.Of(driver.GivenName + driver.FamilyName);
         var family = Words(driver.FamilyName);
 
         // Same day of birth and a name in common ("Nelleman" and "Nellemann", "Sainz" and "Sainz Jr."): the day alone
@@ -110,7 +108,7 @@ internal sealed class F1DbCareers : IFormula1Careers
         }
 
         return _constructors.GetValueOrDefault(constructor.Id.Replace('_', '-'))
-            ?? (_constructorIds.TryGetValue(Plain(constructor.Name), out var id) ? _constructors[id] : null)
+            ?? (_constructorIds.TryGetValue(PlainText.Of(constructor.Name), out var id) ? _constructors[id] : null)
             // Jolpica counts old teams by their engines: "lotus-climax", "de_tomaso-osca".
             ?? (constructor.Id.Split('-') is [var chassis, _] ? _constructors.GetValueOrDefault(chassis.Replace('_', '-')) : null);
     }
@@ -141,32 +139,5 @@ internal sealed class F1DbCareers : IFormula1Careers
         family.Any(f => words.Any(w => w.Contains(f, StringComparison.Ordinal) || f.Contains(w, StringComparison.Ordinal)));
 
     /// <summary>Particles ("de", "von") are left out: they are no sign of being the same person.</summary>
-    private static string[] Words(string name) => [.. name.Split([' ', '-']).Select(Plain).Where(w => w.Length > 3 || (w.Length == 3 && w is not ("von" or "van" or "der" or "del")))];
-
-    /// <summary>Lower case letters without accents, and digits.</summary>
-    private static string Plain(string name)
-    {
-        var plain = new StringBuilder(name.Length);
-        foreach (var c in name.Normalize(NormalizationForm.FormD))
-        {
-            if (char.IsAsciiLetterOrDigit(c))
-            {
-                plain.Append(char.ToLowerInvariant(c));
-            }
-            else if (c is 'ø' or 'Ø')
-            {
-                plain.Append('o');
-            }
-            else if (c is 'ß')
-            {
-                plain.Append("ss");
-            }
-            else if (char.IsLetter(c) && CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
-            {
-                plain.Append(char.ToLowerInvariant(c));
-            }
-        }
-
-        return plain.ToString();
-    }
+    private static string[] Words(string name) => [.. name.Split([' ', '-']).Select(PlainText.Of).Where(w => w.Length > 3 || (w.Length == 3 && w is not ("von" or "van" or "der" or "del")))];
 }

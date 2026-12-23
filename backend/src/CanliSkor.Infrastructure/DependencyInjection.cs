@@ -2,6 +2,7 @@ using CanliSkor.Core.Abstractions;
 using CanliSkor.Infrastructure.Caching;
 using CanliSkor.Infrastructure.Espn;
 using CanliSkor.Infrastructure.F1Db;
+using CanliSkor.Infrastructure.Formula1Com;
 using CanliSkor.Infrastructure.Jolpica;
 using CanliSkor.Infrastructure.Wikipedia;
 using CanliSkor.Infrastructure.Portraits;
@@ -168,6 +169,7 @@ public static class DependencyInjection
         services.AddSingleton<IFormula1CareerProvider, F1DbCareerProvider>();
         services.AddFormula1Client(WikipediaPictureProvider.HttpClientName, TimeSpan.FromSeconds(8));
         services.AddSingleton<IFormula1PictureProvider, WikipediaPictureProvider>();
+        services.AddSingleton<IFormula1OfficialPictures, Formula1ComPictures>();
     }
 
     private static void AddFormula1Client(this IServiceCollection services, string name, TimeSpan timeout)

@@ -288,9 +288,13 @@ championships, wins, podiums, poles, fastest laps, races, points and every seaso
   profile is opened, keeps what it needs in memory, and asks every 6 hours whether there is a new release. The two
   sources have different ids: drivers are matched by birthday and name, constructors by id or name, with the exceptions
   listed in `F1DbCareers`. The old teams Jolpica splits by engine ("Lotus-Climax") all show the record of the whole team.
-- **Pictures: Wikipedia's** main picture of each article, loaded by the browser from Wikimedia. Drivers only get freely
-  licensed photos, and the profile links to the page with the author and licence. Constructors' logos are trademarks,
-  shown like the clubs' crests. Without a picture there are initials.
+- **Pictures**, loaded by the browser from their sites. Whoever drives now, and the present teams, have formula1.com's
+  own: portraits in the race suit of the team they drove for in the latest race, and logos without a background. Their
+  addresses follow from the names (`Formula1ComPictures`), so they change with the season by themselves; until its first
+  race the last season's are shown. Everybody else has Wikipedia's main picture of their article: freely licensed photos
+  for drivers, with a link to the author and licence in the profile, and usually the logo for a constructor. A picture
+  that can't be loaded gives way to the next one, and at last to initials. formula1.com's pictures and the logos belong
+  to their owners, like the clubs' crests: they are neither free nor licensed for this app.
 
 If either fails, the rest of the page is still shown.
 
@@ -463,9 +467,9 @@ merged in from `/live`.
 | `GET /api/f1/seasons/{year}/races/{round}/sprint` | The same for the sprint (`404` if there is none) |
 | `GET /api/f1/seasons/{year}/standings/drivers` | `{ season, rows }`, each row `{ position, driver, teams, points, wins }`; `position` is `null` for an unranked driver |
 | `GET /api/f1/seasons/{year}/standings/constructors` | `{ season, rows }`, each row `{ position, id, team, points, wins }`; no rows before 1958 |
-| `GET /api/f1/seasons/{year}/pictures/drivers`, `.../pictures/constructors` | `{ pictures }`, picture URLs by driver or constructor id, for the standings |
-| `GET /api/f1/drivers/{id}` | `{ driver, born, died, countryCode, picture, career, careerMissing }`; `career` is `{ totals, titleYears, seasons }`, or `null` without statistics (`careerMissing: true` if they couldn't be loaded); `picture` is `{ url, pageUrl }`, the page naming its author and licence (`404` for an unknown id) |
-| `GET /api/f1/constructors/{id}` | `{ id, team, countryCode, picture, career, careerMissing }`, in the same way |
+| `GET /api/f1/seasons/{year}/pictures/drivers`, `.../pictures/constructors` | `{ pictures }`: by driver or constructor id a list of `{ url, darkUrl, pageUrl }`, best first; `darkUrl` is another version for a dark page, `pageUrl` names the author and licence |
+| `GET /api/f1/drivers/{id}` | `{ driver, born, died, countryCode, pictures, career, careerMissing }`; `career` is `{ totals, titleYears, seasons }`, or `null` without statistics (`careerMissing: true` if they couldn't be loaded); `pictures` as above (`404` for an unknown id) |
+| `GET /api/f1/constructors/{id}` | `{ id, team, countryCode, pictures, career, careerMissing }`, in the same way |
 | `GET /api/push/key` | Server's VAPID public key (`{ publicKey }`) for Web Push subscriptions |
 | `PUT /api/push/subscription` | Registers or updates a browser Web Push or Android FCM subscriber and its followed teams/matches/muted matches (rate-limited, body capped at 32 KB) |
 | `DELETE /api/push/subscription?endpoint=` | Removes a subscriber by its push endpoint or FCM token (rate-limited) |

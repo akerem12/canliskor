@@ -21,13 +21,14 @@ export function F1DriverPage({ id, onBack }: Props) {
   const { t } = useI18n()
   const profile = useFetch(`f1/driver/${id}`, signal => getF1Driver(id, signal))
   const { data } = profile
+  const credit = usePictureCredit()
   const day = (date: string) => formatDate(`${date}T12:00:00+03:00`, t)
 
   return (
     <ProfilePage
       profile={profile}
       name={data && driverName(data.driver)}
-      picture={data && <DriverPhoto driver={data.driver} url={data.picture?.url} size={104} />}
+      picture={data && <DriverPhoto driver={data.driver} images={data.pictures} size={112} onlyCredited={credit} />}
       facts={[
         data?.born && t.f1.born(day(data.born)),
         data?.died && t.f1.died(day(data.died)),
@@ -41,16 +42,23 @@ export function F1DriverPage({ id, onBack }: Props) {
 export function F1TeamPage({ id, onBack }: Props) {
   const profile = useFetch(`f1/team/${id}`, signal => getF1Team(id, signal))
   const { data } = profile
+  const credit = usePictureCredit()
 
   return (
     <ProfilePage
       profile={profile}
       name={data && data.team}
-      picture={data && <TeamLogo name={data.team} url={data.picture?.url} size={80} />}
+      picture={data && <TeamLogo id={data.id} name={data.team} images={data.pictures} size={80} onlyCredited={credit} />}
       facts={[]}
       onBack={onBack}
     />
   )
+}
+
+/** The free licences of photos ask for their author and licence to be named. */
+function usePictureCredit() {
+  const { t } = useI18n()
+  return (pageUrl: string) => <a className="f1-profile__credit" href={pageUrl} target="_blank" rel="noreferrer">{t.f1.pictureCredit}</a>
 }
 
 function ProfilePage({ profile, name, picture, facts, onBack }: {
@@ -92,9 +100,6 @@ function ProfilePage({ profile, name, picture, facts, onBack }: {
                   <strong>{t.f1.championTimes(data.career.totals.titles)}</strong> {data.career.titleYears.join(', ')}
                 </p>
               )}
-              {data.picture && (
-                <a className="f1-profile__credit" href={data.picture.pageUrl} target="_blank" rel="noreferrer">{t.f1.pictureCredit}</a>
-              )}
             </div>
           </section>
           {data.career
@@ -118,6 +123,8 @@ function ProfilePage({ profile, name, picture, facts, onBack }: {
 function Career({ career: { totals, seasons } }: { career: F1Career }) {
   const { t } = useI18n()
   const position = (place: number | null) => (place === null ? '–' : t.f1.place(place))
+  const percent = (share: number) => share.toLocaleString(t.locale, { style: 'percent', maximumFractionDigits: 1 })
+  // Twelve for everybody, which fills the rows whether they have three, four or six.
   const stats: [label: string, value: string | number | null][] = [
     [t.f1.stats.titles, totals.titles],
     [t.f1.stats.wins, totals.wins],
@@ -125,6 +132,7 @@ function Career({ career: { totals, seasons } }: { career: F1Career }) {
     [t.f1.stats.poles, totals.poles],
     [t.f1.stats.fastestLaps, totals.fastestLaps],
     [t.f1.stats.starts, totals.starts],
+    [t.f1.stats.winRate, totals.starts > 0 ? percent(totals.wins / totals.starts) : '–'],
     [t.f1.stats.points, formatPoints(totals.points, t)],
     [t.f1.stats.sprintWins, totals.sprintWins],
     [t.f1.stats.oneTwoFinishes, totals.oneTwoFinishes],
@@ -149,7 +157,7 @@ function Career({ career: { totals, seasons } }: { career: F1Career }) {
         <section className="panel">
           <h3 className="panel__title">{t.f1.seasonsTitle}</h3>
           <div className="table-wrap">
-            <table className="table">
+            <table className="table f1-table f1-seasons">
               <thead>
                 <tr>
                   <th className="table__team" scope="col">{t.f1.season}</th>
@@ -171,7 +179,7 @@ function Career({ career: { totals, seasons } }: { career: F1Career }) {
                         {withTeams && <span className="f1-who__team">{season.teams.join(', ')}</span>}
                       </span>
                     </td>
-                    <td className={season.champion ? 'f1-champion' : undefined}>{position(season.position)}</td>
+                    <td className={season.champion ? 'f1-champion' : undefined}>{season.position ?? '–'}</td>
                     <td className="table__wide">{season.starts}</td>
                     <td>{season.wins}</td>
                     <td>{season.podiums}</td>

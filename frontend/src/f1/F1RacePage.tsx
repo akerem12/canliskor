@@ -104,7 +104,7 @@ function ResultTable({ results, onNavigate }: { results: F1Result[]; onNavigate:
 
   return (
     <div className="table-wrap">
-      <table className="table">
+      <table className="table f1-table">
         <thead>
           <tr>
             <th className="table__rank" scope="col">#</th>

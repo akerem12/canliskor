@@ -13,6 +13,9 @@ export const nextRace = (races: readonly F1Race[]) => races.find(race => race.st
 /** Points are halves and even smaller shares in some old seasons: "0.14", in Turkish "0,14". */
 export const formatPoints = (points: number, t: Dictionary) => points.toLocaleString(t.locale)
 
+/** Whether an old constructor's picture is a photo (of a car, or of a badge) or a drawn logo on black, not one to blend into the page. */
+export const isPhoto = (url: string) => /\.jpe?g$/i.test(url) ? !/logo/i.test(url) : /UOP_Shadow/.test(url)
+
 /** "GB" → "United Kingdom", "Birleşik Krallık". */
 export function countryName(code: string, t: Dictionary): string | undefined {
   try {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { en } from '../i18n/en'
 import { raceNameTr, countryNameTr } from '../i18n/names'
 import { tr } from '../i18n/tr'
-import { formatPoints, formatStart, nextRace, resultText } from './f1'
+import { formatPoints, formatStart, isPhoto, nextRace, resultText } from './f1'
 import { race, result } from './testData'
 
 describe('nextRace', () => {
@@ -58,4 +58,12 @@ describe('Turkish names', () => {
     expect(countryNameTr('UAE')).toBe('Birleşik Arap Emirlikleri')
     expect(countryNameTr('Korea')).toBe('Güney Kore')
   })
+})
+
+describe('isPhoto', () => {
+  it.each([
+    ['https://pictures.test/330px-Senna_Brands_1986.jpg', true],
+    ['https://pictures.test/330px-Vanwall_logo.jpg', false],
+    ['https://pictures.test/330px-Osella.svg.png', false],
+  ])('%s: %s', (url, expected) => expect(isPhoto(url)).toBe(expected))
 })

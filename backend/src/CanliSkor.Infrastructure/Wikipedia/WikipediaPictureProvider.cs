@@ -23,18 +23,18 @@ internal sealed class WikipediaPictureProvider(IHttpClientFactory httpClients) :
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    public Task<IReadOnlyDictionary<string, F1Picture>> GetPhotosAsync(IReadOnlyCollection<string> articles, CancellationToken cancellationToken = default) =>
+    public Task<IReadOnlyDictionary<string, F1Image>> GetPhotosAsync(IReadOnlyCollection<string> articles, CancellationToken cancellationToken = default) =>
         GetAsync(articles, "free", sameSubject: SharesAWord, cancellationToken);
 
-    public Task<IReadOnlyDictionary<string, F1Picture>> GetLogosAsync(IReadOnlyCollection<string> articles, CancellationToken cancellationToken = default) =>
+    public Task<IReadOnlyDictionary<string, F1Image>> GetLogosAsync(IReadOnlyCollection<string> articles, CancellationToken cancellationToken = default) =>
         GetAsync(articles, "any", sameSubject: (_, _) => true, cancellationToken);
 
     /// <param name="sameSubject">Whether the article a title leads to is still about what was asked for.</param>
-    private async Task<IReadOnlyDictionary<string, F1Picture>> GetAsync(
+    private async Task<IReadOnlyDictionary<string, F1Image>> GetAsync(
         IReadOnlyCollection<string> articles, string license, Func<string, string, bool> sameSubject, CancellationToken cancellationToken)
     {
         var client = httpClients.CreateClient(HttpClientName);
-        var pictures = new Dictionary<string, F1Picture>();
+        var pictures = new Dictionary<string, F1Image>();
         foreach (var batch in articles.Chunk(BatchSize))
         {
             var query = await GetBatchAsync(client, batch, license, cancellationToken);
@@ -53,8 +53,8 @@ internal sealed class WikipediaPictureProvider(IHttpClientFactory httpClients) :
                     && url.Scheme == Uri.UriSchemeHttps
                     && sameSubject(article, title))
                 {
-                    pictures[article] = new F1Picture(
-                        url.GetLeftPart(UriPartial.Path), $"https://en.wikipedia.org/wiki/File:{Uri.EscapeDataString(file)}");
+                    pictures[article] = new F1Image(
+                        url.GetLeftPart(UriPartial.Path), PageUrl: $"https://en.wikipedia.org/wiki/File:{Uri.EscapeDataString(file)}");
                 }
             }
         }

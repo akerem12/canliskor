@@ -90,9 +90,17 @@ export interface F1ConstructorStandings extends F1Freshness {
   rows: { position: number | null; id: string; team: string; points: number; wins: number }[]
 }
 
-/** Picture URLs by driver or constructor id; those without a picture are left out. */
+export interface F1Image {
+  url: string
+  /** The one for a dark page, if that is another. */
+  darkUrl: string | null
+  /** Names the picture's author and licence. */
+  pageUrl: string | null
+}
+
+/** By driver or constructor id, best first; those without a picture are left out. */
 export interface F1Pictures extends F1Freshness {
-  pictures: Record<string, string>
+  pictures: Record<string, F1Image[]>
 }
 
 export interface F1Career {
@@ -133,8 +141,8 @@ export interface F1Career {
 export interface F1Profile extends F1Freshness {
   /** Two letters, "GB". */
   countryCode: string | null
-  /** The page names the picture's author and licence. */
-  picture: { url: string; pageUrl: string } | null
+  /** Best first: the first that can be loaded is the one to show. */
+  pictures: F1Image[]
   career: F1Career | null
   /** True if the statistics couldn't be loaded; without them and false: there are none. */
   careerMissing: boolean

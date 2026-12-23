@@ -36,10 +36,10 @@ public static class Formula1Endpoints
 
         // Pictures come apart from the standings, which are shown without waiting for them.
         f1.MapGet("/seasons/{season:int}/pictures/drivers", (int season, Formula1Service formula1, CancellationToken ct) =>
-            AnswerAsync(async () => (await formula1.GetDriverPhotosAsync(season, ct))?.ToResponse()));
+            AnswerAsync(async () => (await formula1.GetDriverPicturesAsync(season, ct))?.ToResponse()));
 
         f1.MapGet("/seasons/{season:int}/pictures/constructors", (int season, Formula1Service formula1, CancellationToken ct) =>
-            AnswerAsync(async () => (await formula1.GetConstructorLogosAsync(season, ct))?.ToResponse()));
+            AnswerAsync(async () => (await formula1.GetConstructorPicturesAsync(season, ct))?.ToResponse()));
 
         // Profiles, with the statistics of the whole career.
         f1.MapGet("/drivers/{id}", (string id, Formula1Service formula1, CancellationToken ct) =>

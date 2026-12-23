@@ -14,6 +14,7 @@ public sealed partial class Formula1Service(
     IFormula1DataProvider provider,
     IFormula1CareerProvider careerProvider,
     IFormula1PictureProvider pictures,
+    IFormula1OfficialPictures officialPictures,
     IFormula1Store store,
     TimeProvider timeProvider,
     ILogger<Formula1Service> logger) : IDisposable

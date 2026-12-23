@@ -66,7 +66,10 @@ public class Formula1EndpointsTests(MatchEndpointsTests.Factory factory) : IClas
     public async Task Pictures_are_served_by_id()
     {
         using var json = await GetJson("/api/f1/seasons/2026/pictures/drivers");
-        Assert.Equal("https://pictures.test/russell.jpg", json.RootElement.GetProperty("pictures").GetProperty("russell").GetString());
+        var images = json.RootElement.GetProperty("pictures").GetProperty("russell").EnumerateArray().Select(i => i.GetProperty("url").GetString()!).ToList();
+        Assert.Equal(2, images.Count);
+        Assert.EndsWith("/2026/mercedes/georus01/2026mercedesgeorus01right.webp", images[0]);
+        Assert.Equal("https://pictures.test/russell.jpg", images[1]);
     }
 
     [Fact]
@@ -75,7 +78,7 @@ public class Formula1EndpointsTests(MatchEndpointsTests.Factory factory) : IClas
         using var driver = await GetJson("/api/f1/drivers/russell");
         Assert.Equal("Russell", driver.RootElement.GetProperty("driver").GetProperty("familyName").GetString());
         Assert.Equal("GB", driver.RootElement.GetProperty("countryCode").GetString());
-        Assert.Equal("https://pictures.test/about", driver.RootElement.GetProperty("picture").GetProperty("pageUrl").GetString());
+        Assert.Equal("https://pictures.test/about", driver.RootElement.GetProperty("pictures")[1].GetProperty("pageUrl").GetString());
         var career = driver.RootElement.GetProperty("career");
         Assert.Equal(12, career.GetProperty("totals").GetProperty("fastestLaps").GetInt32());
         Assert.Equal(2025, Assert.Single(career.GetProperty("seasons").EnumerateArray()).GetProperty("year").GetInt32());
@@ -170,10 +173,10 @@ internal sealed class StubFormula1Extras : IFormula1CareerProvider, IFormula1Pic
 
     public F1Career? Of(F1Constructor constructor) => null;
 
-    public Task<IReadOnlyDictionary<string, F1Picture>> GetPhotosAsync(IReadOnlyCollection<string> articles, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyDictionary<string, F1Picture>>(
-            articles.ToDictionary(a => a, _ => new F1Picture("https://pictures.test/russell.jpg", "https://pictures.test/about")));
+    public Task<IReadOnlyDictionary<string, F1Image>> GetPhotosAsync(IReadOnlyCollection<string> articles, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<string, F1Image>>(
+            articles.ToDictionary(a => a, _ => new F1Image("https://pictures.test/russell.jpg", PageUrl: "https://pictures.test/about")));
 
-    public Task<IReadOnlyDictionary<string, F1Picture>> GetLogosAsync(IReadOnlyCollection<string> articles, CancellationToken cancellationToken = default) =>
+    public Task<IReadOnlyDictionary<string, F1Image>> GetLogosAsync(IReadOnlyCollection<string> articles, CancellationToken cancellationToken = default) =>
         GetPhotosAsync(articles, cancellationToken);
 }

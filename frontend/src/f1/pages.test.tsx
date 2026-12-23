@@ -88,18 +88,23 @@ describe('F1Page', () => {
   })
 
   it('shows pictures in the standings, and initials for who has none', async () => {
+    const image = (url: string, darkUrl: string | null = null) => ({ url, darkUrl, pageUrl: null })
     const row = { position: 1, teams: [], points: 1, wins: 0 }
     await given({
       'f1/2026/drivers': { season: 2026, rows: [{ ...row, driver: russell }, { ...row, driver: { ...russell, id: 'x', familyName: 'Zorro' } }], ...fresh },
-      'f1/2026/pictures/drivers': { pictures: { russell: 'https://pictures.test/russell.jpg' }, ...fresh },
+      'f1/2026/pictures/drivers': { pictures: { russell: [image('https://pictures.test/suit.webp'), image('https://pictures.test/russell.jpg')] }, ...fresh },
       'f1/2026/constructors': { season: 2026, rows: [{ position: 1, id: 'mercedes', team: 'Mercedes', points: 1, wins: 0 }], ...fresh },
-      'f1/2026/pictures/constructors': { pictures: { mercedes: 'https://pictures.test/mercedes.png' }, ...fresh },
+      'f1/2026/pictures/constructors': { pictures: { mercedes: [image('https://pictures.test/mercedes.png', 'https://pictures.test/white.png')] }, ...fresh },
     })
 
     const drivers = showHtml(season(2026), 'en', '?tab=drivers')
-    expect(drivers).toContain('src="https://pictures.test/russell.jpg"')
+    expect(drivers).toContain('src="https://pictures.test/suit.webp"')
+    // Only if the better one can't be loaded.
+    expect(drivers).not.toContain('russell.jpg')
     expect(drivers).toContain('>GZ<')
-    expect(showHtml(season(2026), 'en', '?tab=constructors')).toContain('src="https://pictures.test/mercedes.png"')
+    const teams = showHtml(season(2026), 'en', '?tab=constructors')
+    expect(teams).toContain('class="f1-logo__light" src="https://pictures.test/mercedes.png"')
+    expect(teams).toContain('class="f1-logo__dark" src="https://pictures.test/white.png"')
   })
 
   it("explains why there is no constructors' table before 1958", async () => {
@@ -154,8 +159,8 @@ describe('F1RacePage', () => {
 })
 
 describe('profiles', () => {
-  const picture = { url: 'https://pictures.test/1.jpg', pageUrl: 'https://pictures.test/about/1' }
-  const profile = { countryCode: 'GB', picture, career, careerMissing: false, ...fresh }
+  const picture = { url: 'https://pictures.test/1.jpg', darkUrl: null, pageUrl: 'https://pictures.test/about/1' }
+  const profile = { countryCode: 'GB', pictures: [picture], career, careerMissing: false, ...fresh }
   const driver = { ...profile, driver: russell, born: '1998-02-15', died: null }
 
   it("shows a driver's career, titles and seasons, and credits the photo", async () => {
@@ -168,7 +173,8 @@ describe('profiles', () => {
     expect(text).toContain('World champion 2 times: 2008, 2014')
     expect(text).toContain('106 Race wins')
     expect(text).toContain('70 Fastest laps')
-    expect(text).toContain('2014 Mercedes 1st 19 11 16 7 7 384')
+    expect(text).toContain('26.3% Win rate')
+    expect(text).toContain('2014 Mercedes 1 19 11 16 7 7 384')
     expect(text).not.toContain('1–2 finishes')
     expect(text).toMatch(/Jolpica-F1.*F1DB.*CC BY 4\.0/)
   })
@@ -181,6 +187,14 @@ describe('profiles', () => {
     expect(text).toContain('Ferrari Birleşik Krallık')
     expect(text).toContain('87 İlk iki sıra')
     expect(text).not.toContain('Grand slam')
+  })
+
+  it.each(['driver', 'team'])('has twelve figures for every %s, so the rows are full', async kind => {
+    const totals = { ...career.totals, ...(kind === 'team' && { grandSlams: null, oneTwoFinishes: 0 }) }
+    const answer = { ...driver, id: 'x', team: 'X', career: { ...career, totals } }
+    await given({ [`f1/${kind}/x`]: answer })
+    const page = kind === 'team' ? <F1TeamPage id="x" onBack={() => {}} /> : <F1DriverPage id="x" onBack={() => {}} />
+    expect(showHtml(page).match(/class="profile__stat"/g)).toHaveLength(12)
   })
 
   it.each([[true, "The statistics aren't available right now. Try again"], [false, 'There are no statistics for this one.']])(
