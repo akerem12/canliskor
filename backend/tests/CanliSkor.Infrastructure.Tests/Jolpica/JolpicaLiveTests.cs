@@ -49,6 +49,41 @@ public class JolpicaLiveTests
         Assert.Equal(F1Outcome.Classified, (await f1.GetRaceResultsAsync(1950, 1))[0].Outcome);
     }
 
+    [LiveFact]
+    public async Task Real_sources_deliver_careers_and_pictures()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Football:Leagues:0"] = "tur.1" })
+            .Build();
+        await using var services = new ServiceCollection()
+            .AddLogging()
+            .AddCore(configuration)
+            .AddInfrastructure(configuration)
+            .BuildServiceProvider();
+        var f1 = services.GetRequiredService<IFormula1DataProvider>();
+        var careers = services.GetRequiredService<IFormula1CareerProvider>();
+        var pictures = services.GetRequiredService<IFormula1PictureProvider>();
+
+        var all = await careers.GetCareersAsync();
+        // Not fetched again while there is no new release.
+        Assert.Same(all, await careers.GetCareersAsync());
+
+        // Careers that are over.
+        var schumacher = Assert.Single(await f1.GetDriverAsync("michael_schumacher"));
+        var totals = all.Of(schumacher)!.Totals;
+        Assert.Equal((7, 91, 155, 68, 77), (totals.Titles, totals.Wins, totals.Podiums, totals.Poles, totals.FastestLaps));
+        var brawn = all.Of(Assert.Single(await f1.GetConstructorAsync("brawn")))!;
+        Assert.Equal((1, 8, 2009), (brawn.Totals.Titles, brawn.Totals.Wins, Assert.Single(brawn.TitleYears)));
+
+        // Everybody in a season's standings is known to the statistics, and nearly everybody has a photo.
+        var drivers = (await f1.GetDriverStandingsAsync(2023)).Select(r => r.Driver).ToList();
+        Assert.All(drivers, d => Assert.NotNull(all.Of(d)));
+        Assert.True((await pictures.GetPhotosAsync([.. drivers.Select(d => d.Article!)])).Count >= drivers.Count - 2);
+        var teams = (await f1.GetConstructorStandingsAsync(2023)).Select(r => r.Constructor).ToList();
+        Assert.All(teams, c => Assert.NotNull(all.Of(c)));
+        Assert.NotEmpty(await pictures.GetLogosAsync([.. teams.Select(c => c.Article!)]));
+    }
+
     private sealed class LiveFactAttribute : FactAttribute
     {
         public LiveFactAttribute()

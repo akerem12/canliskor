@@ -31,6 +31,14 @@ public interface IFormula1DataProvider
     /// <summary>Empty before 1958, when the constructors' championship began.</summary>
     /// <exception cref="Formula1DataProviderException">The provider could not deliver data.</exception>
     Task<IReadOnlyList<F1ConstructorStanding>> GetConstructorStandingsAsync(int season, CancellationToken cancellationToken = default);
+
+    /// <returns>The driver, or nobody if the id is unknown.</returns>
+    /// <exception cref="Formula1DataProviderException">The provider could not deliver data.</exception>
+    Task<IReadOnlyList<F1Driver>> GetDriverAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <returns>The constructor, or none if the id is unknown.</returns>
+    /// <exception cref="Formula1DataProviderException">The provider could not deliver data.</exception>
+    Task<IReadOnlyList<F1Constructor>> GetConstructorAsync(string id, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Single failure type, so callers don't have to catch HTTP- or JSON-specific exceptions.</summary>

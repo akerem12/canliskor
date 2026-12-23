@@ -5,8 +5,9 @@ import type { Language } from '../i18n/language'
 import { dictionaries } from '../i18n/language'
 import { I18nContext } from '../i18n/useI18n'
 import { F1Page } from './F1Page'
+import { F1DriverPage, F1TeamPage } from './F1ProfilePage'
 import { F1RacePage } from './F1RacePage'
-import { fresh, race, result, russell } from './testData'
+import { career, fresh, race, result, russell } from './testData'
 import type { F1RaceStatus } from './types'
 
 // The pages as HTML, with their data already in the cache: nothing is fetched while rendering on a server.
@@ -18,11 +19,14 @@ async function given(answers: Record<string, unknown>) {
 
 /** The text of the page, tags left out. */
 function show(page: React.ReactNode, language: Language = 'en', search = '') {
+  return showHtml(page, language, search).replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ')
+}
+
+function showHtml(page: React.ReactNode, language: Language = 'en', search = '') {
   vi.stubGlobal('window', { location: { search } })
-  const html = renderToStaticMarkup(
+  return renderToStaticMarkup(
     <I18nContext.Provider value={{ language, t: dictionaries[language], setLanguage: () => {} }}>{page}</I18nContext.Provider>,
   )
-  return html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ')
 }
 
 const season = (number?: number) => <F1Page season={number} onNavigate={() => {}} />
@@ -79,8 +83,23 @@ describe('F1Page', () => {
     })
     const text = show(season(2026), 'tr', '?view=f1&tab=drivers')
 
-    expect(text).toContain('1 George Russell Mercedes, Williams 1 0,5')
-    expect(text).toContain('– George Reserve')
+    expect(text).toContain('1 GR George Russell Mercedes, Williams 1 0,5')
+    expect(text).toContain('– GR George Reserve')
+  })
+
+  it('shows pictures in the standings, and initials for who has none', async () => {
+    const row = { position: 1, teams: [], points: 1, wins: 0 }
+    await given({
+      'f1/2026/drivers': { season: 2026, rows: [{ ...row, driver: russell }, { ...row, driver: { ...russell, id: 'x', familyName: 'Zorro' } }], ...fresh },
+      'f1/2026/pictures/drivers': { pictures: { russell: 'https://pictures.test/russell.jpg' }, ...fresh },
+      'f1/2026/constructors': { season: 2026, rows: [{ position: 1, id: 'mercedes', team: 'Mercedes', points: 1, wins: 0 }], ...fresh },
+      'f1/2026/pictures/constructors': { pictures: { mercedes: 'https://pictures.test/mercedes.png' }, ...fresh },
+    })
+
+    const drivers = showHtml(season(2026), 'en', '?tab=drivers')
+    expect(drivers).toContain('src="https://pictures.test/russell.jpg"')
+    expect(drivers).toContain('>GZ<')
+    expect(showHtml(season(2026), 'en', '?tab=constructors')).toContain('src="https://pictures.test/mercedes.png"')
   })
 
   it("explains why there is no constructors' table before 1958", async () => {
@@ -132,4 +151,43 @@ describe('F1RacePage', () => {
     await given({ 'f1/2026/1': { season: 2026, race: race(1, status), results: [], ...fresh } })
     expect(show(racePage)).toContain(expected)
   })
+})
+
+describe('profiles', () => {
+  const picture = { url: 'https://pictures.test/1.jpg', pageUrl: 'https://pictures.test/about/1' }
+  const profile = { countryCode: 'GB', picture, career, careerMissing: false, ...fresh }
+  const driver = { ...profile, driver: russell, born: '1998-02-15', died: null }
+
+  it("shows a driver's career, titles and seasons, and credits the photo", async () => {
+    await given({ 'f1/driver/russell': driver })
+    const html = showHtml(<F1DriverPage id="russell" onBack={() => {}} />)
+    const text = show(<F1DriverPage id="russell" onBack={() => {}} />)
+
+    expect(html).toContain('href="https://pictures.test/about/1"')
+    expect(text).toContain('George Russell United Kingdom · Born')
+    expect(text).toContain('World champion 2 times: 2008, 2014')
+    expect(text).toContain('106 Race wins')
+    expect(text).toContain('70 Fastest laps')
+    expect(text).toContain('2014 Mercedes 1st 19 11 16 7 7 384')
+    expect(text).not.toContain('1–2 finishes')
+    expect(text).toMatch(/Jolpica-F1.*F1DB.*CC BY 4\.0/)
+  })
+
+  it('shows a constructor in Turkish, without what only drivers have', async () => {
+    const totals = { ...career.totals, grandSlams: null, oneTwoFinishes: 87 }
+    await given({ 'f1/team/ferrari': { ...profile, id: 'ferrari', team: 'Ferrari', career: { ...career, totals } } })
+    const text = show(<F1TeamPage id="ferrari" onBack={() => {}} />, 'tr')
+
+    expect(text).toContain('Ferrari Birleşik Krallık')
+    expect(text).toContain('87 İlk iki sıra')
+    expect(text).not.toContain('Grand slam')
+  })
+
+  it.each([[true, "The statistics aren't available right now. Try again"], [false, 'There are no statistics for this one.']])(
+    'says why there are no statistics (failed: %s)',
+    async (careerMissing, expected) => {
+      await given({ 'f1/driver/russell': { ...driver, career: null, careerMissing } })
+      expect(show(<F1DriverPage id="russell" onBack={() => {}} />)).toContain(expected)
+    },
+  )
 })

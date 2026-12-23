@@ -62,12 +62,39 @@ public class Formula1EndpointsTests(MatchEndpointsTests.Factory factory) : IClas
         Assert.Equal("Mercedes", Assert.Single(constructors.RootElement.GetProperty("rows").EnumerateArray()).GetProperty("team").GetString());
     }
 
+    [Fact]
+    public async Task Pictures_are_served_by_id()
+    {
+        using var json = await GetJson("/api/f1/seasons/2026/pictures/drivers");
+        Assert.Equal("https://pictures.test/russell.jpg", json.RootElement.GetProperty("pictures").GetProperty("russell").GetString());
+    }
+
+    [Fact]
+    public async Task Profiles_have_the_career_and_the_credit_of_the_picture()
+    {
+        using var driver = await GetJson("/api/f1/drivers/russell");
+        Assert.Equal("Russell", driver.RootElement.GetProperty("driver").GetProperty("familyName").GetString());
+        Assert.Equal("GB", driver.RootElement.GetProperty("countryCode").GetString());
+        Assert.Equal("https://pictures.test/about", driver.RootElement.GetProperty("picture").GetProperty("pageUrl").GetString());
+        var career = driver.RootElement.GetProperty("career");
+        Assert.Equal(12, career.GetProperty("totals").GetProperty("fastestLaps").GetInt32());
+        Assert.Equal(2025, Assert.Single(career.GetProperty("seasons").EnumerateArray()).GetProperty("year").GetInt32());
+
+        using var team = await GetJson("/api/f1/constructors/mercedes");
+        Assert.Equal("Mercedes", team.RootElement.GetProperty("team").GetString());
+        Assert.Equal(JsonValueKind.Null, team.RootElement.GetProperty("career").ValueKind);
+        Assert.False(team.RootElement.GetProperty("careerMissing").GetBoolean());
+    }
+
     [Theory]
     [InlineData("/api/f1/seasons/1949/races")]
     [InlineData("/api/f1/seasons/2099/standings/drivers")]
     [InlineData("/api/f1/seasons/2026/races/99")]
     [InlineData("/api/f1/seasons/2026/races/1/sprint")]
     [InlineData("/api/f1/seasons/abc/races")]
+    [InlineData("/api/f1/seasons/1949/pictures/drivers")]
+    [InlineData("/api/f1/drivers/nobody")]
+    [InlineData("/api/f1/constructors/No%20Id")]
     public async Task What_does_not_exist_is_404(string url) =>
         Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync(url)).StatusCode);
 
@@ -92,7 +119,7 @@ public class Formula1EndpointsTests(MatchEndpointsTests.Factory factory) : IClas
 /// <summary>A season of two races. Everything about 2025 fails.</summary>
 internal sealed class StubFormula1DataProvider : IFormula1DataProvider
 {
-    private static readonly F1Driver Russell = new("russell", "George", "Russell", "RUS");
+    private static readonly F1Driver Russell = new("russell", "George", "Russell", "RUS", Article: "George Russell");
     private static readonly F1Constructor Mercedes = new("mercedes", "Mercedes");
 
     public Task<IReadOnlyList<int>> GetSeasonsAsync(CancellationToken cancellationToken = default) =>
@@ -121,7 +148,32 @@ internal sealed class StubFormula1DataProvider : IFormula1DataProvider
     public Task<IReadOnlyList<F1ConstructorStanding>> GetConstructorStandingsAsync(int season, CancellationToken cancellationToken = default) =>
         Answer(season, new F1ConstructorStanding(1, Mercedes, 43, 1));
 
+    public Task<IReadOnlyList<F1Driver>> GetDriverAsync(string id, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<F1Driver>>(id == Russell.Id ? [Russell] : []);
+
+    public Task<IReadOnlyList<F1Constructor>> GetConstructorAsync(string id, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<F1Constructor>>(id == Mercedes.Id ? [Mercedes] : []);
+
     private static Task<IReadOnlyList<T>> Answer<T>(int season, params T[] answer) => season == 2025
         ? Task.FromException<IReadOnlyList<T>>(new Formula1DataProviderException("down"))
         : Task.FromResult<IReadOnlyList<T>>(answer);
+}
+
+/// <summary>One career for every driver, and a photo.</summary>
+internal sealed class StubFormula1Extras : IFormula1CareerProvider, IFormula1PictureProvider, IFormula1Careers
+{
+    public Task<IFormula1Careers> GetCareersAsync(CancellationToken cancellationToken = default) => Task.FromResult<IFormula1Careers>(this);
+
+    public F1Career? Of(F1Driver driver) => new(
+        "George Russell", "GB", new DateOnly(1998, 2, 15), null, new F1CareerTotals(0, 150, 9, 30, 9, 12, 1000, 1, 2, 1, 0, null), [],
+        [new F1CareerSeason(2025, 4, false, ["Mercedes"], 24, 2, 9, 2, 2, 319)]);
+
+    public F1Career? Of(F1Constructor constructor) => null;
+
+    public Task<IReadOnlyDictionary<string, F1Picture>> GetPhotosAsync(IReadOnlyCollection<string> articles, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<string, F1Picture>>(
+            articles.ToDictionary(a => a, _ => new F1Picture("https://pictures.test/russell.jpg", "https://pictures.test/about")));
+
+    public Task<IReadOnlyDictionary<string, F1Picture>> GetLogosAsync(IReadOnlyCollection<string> articles, CancellationToken cancellationToken = default) =>
+        GetPhotosAsync(articles, cancellationToken);
 }

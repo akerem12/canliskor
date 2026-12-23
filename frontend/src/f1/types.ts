@@ -89,3 +89,65 @@ export interface F1ConstructorStandings extends F1Freshness {
   /** None before 1958, when this championship began. */
   rows: { position: number | null; id: string; team: string; points: number; wins: number }[]
 }
+
+/** Picture URLs by driver or constructor id; those without a picture are left out. */
+export interface F1Pictures extends F1Freshness {
+  pictures: Record<string, string>
+}
+
+export interface F1Career {
+  totals: {
+    titles: number
+    /** Races started; a constructor's count once, however many cars it entered. */
+    starts: number
+    wins: number
+    podiums: number
+    poles: number
+    fastestLaps: number
+    points: number
+    sprintWins: number
+    bestChampionshipPosition: number | null
+    bestResult: number | null
+    /** Pole, win, fastest lap and every lap led; null for a constructor. */
+    grandSlams: number | null
+    /** Null for a driver. */
+    oneTwoFinishes: number | null
+  }
+  titleYears: number[]
+  /** Newest first. */
+  seasons: {
+    year: number
+    position: number | null
+    champion: boolean
+    /** Whom a driver drove for; empty for a constructor. */
+    teams: string[]
+    starts: number
+    wins: number
+    podiums: number
+    poles: number
+    fastestLaps: number
+    points: number
+  }[]
+}
+
+export interface F1Profile extends F1Freshness {
+  /** Two letters, "GB". */
+  countryCode: string | null
+  /** The page names the picture's author and licence. */
+  picture: { url: string; pageUrl: string } | null
+  career: F1Career | null
+  /** True if the statistics couldn't be loaded; without them and false: there are none. */
+  careerMissing: boolean
+}
+
+export interface F1DriverProfile extends F1Profile {
+  driver: F1Driver
+  /** YYYY-MM-DD. */
+  born: string | null
+  died: string | null
+}
+
+export interface F1TeamProfile extends F1Profile {
+  id: string
+  team: string
+}

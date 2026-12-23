@@ -14,8 +14,11 @@ export function OutdatedNotice({ data }: { data: F1Freshness }) {
   )
 }
 
-/** The licence of the data (CC BY-NC-SA 4.0) asks for the source and the licence to be named wherever it is shown. */
-export function SourceNote() {
+/**
+ * The licence of the data (CC BY-NC-SA 4.0) asks for the source and the licence to be named wherever it is shown.
+ * @param careers Whether career statistics are shown, which come from another source.
+ */
+export function SourceNote({ careers = false }: { careers?: boolean }) {
   const { t } = useI18n()
 
   return (
@@ -24,7 +27,18 @@ export function SourceNote() {
       <a href="https://github.com/jolpica/jolpica-f1" target="_blank" rel="noreferrer">Jolpica-F1</a>
       {' ('}
       <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">CC BY-NC-SA 4.0</a>
-      {'). '}
+      {')'}
+      {careers && (
+        <>
+          {', '}
+          <a href="https://github.com/f1db/f1db" target="_blank" rel="noreferrer">F1DB</a>
+          {' ('}
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>
+          {')'}
+        </>
+      )}
+      {'. '}
+      {t.f1.pictureSource}{' '}
       {t.f1.unofficial}
     </p>
   )

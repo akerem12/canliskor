@@ -20,6 +20,8 @@ describe('routeFromSearch', () => {
   it('reads a Formula 1 season and race', () => {
     expect(routeFromSearch('?view=f1')).toEqual({ view: 'f1' })
     expect(routeFromSearch('?view=f1&season=1988&tab=drivers')).toEqual({ view: 'f1', season: 1988, tab: 'drivers' })
+    expect(routeFromSearch('?view=f1&driver=hamilton')).toEqual({ view: 'f1-driver', id: 'hamilton' })
+    expect(routeFromSearch('?view=f1&team=ferrari')).toEqual({ view: 'f1-team', id: 'ferrari' })
     expect(routeFromSearch('?view=f1&season=2026&race=5')).toEqual({ view: 'f1-race', season: 2026, round: 5 })
   })
 
@@ -45,6 +47,8 @@ describe('routeToSearch', () => {
     { view: 'f1' },
     { view: 'f1', season: 1950, tab: 'constructors' },
     { view: 'f1-race', season: 2026, round: 23 },
+    { view: 'f1-driver', id: 'max_verstappen' },
+    { view: 'f1-team', id: 'lotus-climax' },
   ]
 
   it('round-trips every route', () => {

@@ -1,7 +1,9 @@
 using CanliSkor.Core.Abstractions;
 using CanliSkor.Infrastructure.Caching;
 using CanliSkor.Infrastructure.Espn;
+using CanliSkor.Infrastructure.F1Db;
 using CanliSkor.Infrastructure.Jolpica;
+using CanliSkor.Infrastructure.Wikipedia;
 using CanliSkor.Infrastructure.Portraits;
 using CanliSkor.Infrastructure.Push;
 using CanliSkor.Infrastructure.Storage;
@@ -160,6 +162,25 @@ public static class DependencyInjection
 
         services.AddSingleton<IFormula1DataProvider, JolpicaFormula1DataProvider>();
         services.AddSingleton<IFormula1Store, InMemoryFormula1Store>();
+
+        // Careers and pictures are extras of a page, so their clients fail on their own.
+        services.AddFormula1Client(F1DbCareerProvider.HttpClientName, TimeSpan.FromSeconds(20));
+        services.AddSingleton<IFormula1CareerProvider, F1DbCareerProvider>();
+        services.AddFormula1Client(WikipediaPictureProvider.HttpClientName, TimeSpan.FromSeconds(8));
+        services.AddSingleton<IFormula1PictureProvider, WikipediaPictureProvider>();
+    }
+
+    private static void AddFormula1Client(this IServiceCollection services, string name, TimeSpan timeout)
+    {
+        services.AddKeyedSingleton(name, (sp, _) => new FailurePause(sp.GetRequiredService<TimeProvider>()));
+        services.AddHttpClient(name, (sp, client) =>
+        {
+            client.Timeout = timeout;
+            client.MaxResponseContentBufferSize = 50 * 1024 * 1024;
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(sp.GetRequiredService<IOptions<JolpicaOptions>>().Value.UserAgent);
+        })
+            .AddHttpMessageHandler(sp => new FailurePauseHandler(
+                sp.GetRequiredKeyedService<FailurePause>(name), TimeSpan.FromSeconds(8), sp.GetRequiredService<ILogger<FailurePauseHandler>>()));
     }
 
     /// <summary>Transfermarkt normally answers within half a second. The limit is below what an opening page waits.</summary>

@@ -279,6 +279,21 @@ December 2026, with real requests and each API's own documentation:
 | TheSportsDB | Events | 30 a minute, most queries cut short | | Too little for free |
 | Ergast | | | | Switched off (404) |
 
+**Profiles and pictures.** A driver or constructor in the standings (or a driver in a race's result) opens a profile:
+championships, wins, podiums, poles, fastest laps, races, points and every season (`/?view=f1&driver=hamilton`,
+`/?view=f1&team=ferrari`). Two more sources, each with its own HTTP client and pause:
+
+- **Statistics: [F1DB](https://github.com/f1db/f1db)** (CC BY 4.0), a file published after every race. Jolpica has no
+  championships by driver, and hardly any fastest laps before 2004. The server fetches the 6 MB file when the first
+  profile is opened, keeps what it needs in memory, and asks every 6 hours whether there is a new release. The two
+  sources have different ids: drivers are matched by birthday and name, constructors by id or name, with the exceptions
+  listed in `F1DbCareers`. The old teams Jolpica splits by engine ("Lotus-Climax") all show the record of the whole team.
+- **Pictures: Wikipedia's** main picture of each article, loaded by the browser from Wikimedia. Drivers only get freely
+  licensed photos, and the profile links to the page with the author and licence. Constructors' logos are trademarks,
+  shown like the clubs' crests. Without a picture there are initials.
+
+If either fails, the rest of the page is still shown.
+
 `IFormula1DataProvider` hides the source (`Infrastructure/Jolpica`), and `Formula1Service` decides what is asked for:
 
 - **Apart from football:** its own HTTP client, pause after failures, cache and queue. Whatever happens to it, live
@@ -291,7 +306,7 @@ December 2026, with real requests and each API's own documentation:
   page offers a retry. The cache is in memory, so a restart empties it.
 
 **Checking it against the real API.** The normal tests never reach the internet. This one does: it goes through the
-app's own client and compares finished seasons with known facts (PowerShell, from `backend/`):
+app's own client and compares finished seasons and careers with known facts, F1DB and Wikipedia included (PowerShell, from `backend/`):
 
 ```powershell
 $env:F1_LIVE_TESTS = '1'; dotnet test tests/CanliSkor.Infrastructure.Tests --filter JolpicaLive; $env:F1_LIVE_TESTS = $null
@@ -448,6 +463,9 @@ merged in from `/live`.
 | `GET /api/f1/seasons/{year}/races/{round}/sprint` | The same for the sprint (`404` if there is none) |
 | `GET /api/f1/seasons/{year}/standings/drivers` | `{ season, rows }`, each row `{ position, driver, teams, points, wins }`; `position` is `null` for an unranked driver |
 | `GET /api/f1/seasons/{year}/standings/constructors` | `{ season, rows }`, each row `{ position, id, team, points, wins }`; no rows before 1958 |
+| `GET /api/f1/seasons/{year}/pictures/drivers`, `.../pictures/constructors` | `{ pictures }`, picture URLs by driver or constructor id, for the standings |
+| `GET /api/f1/drivers/{id}` | `{ driver, born, died, countryCode, picture, career, careerMissing }`; `career` is `{ totals, titleYears, seasons }`, or `null` without statistics (`careerMissing: true` if they couldn't be loaded); `picture` is `{ url, pageUrl }`, the page naming its author and licence (`404` for an unknown id) |
+| `GET /api/f1/constructors/{id}` | `{ id, team, countryCode, picture, career, careerMissing }`, in the same way |
 | `GET /api/push/key` | Server's VAPID public key (`{ publicKey }`) for Web Push subscriptions |
 | `PUT /api/push/subscription` | Registers or updates a browser Web Push or Android FCM subscriber and its followed teams/matches/muted matches (rate-limited, body capped at 32 KB) |
 | `DELETE /api/push/subscription?endpoint=` | Removes a subscriber by its push endpoint or FCM token (rate-limited) |

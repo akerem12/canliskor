@@ -6,7 +6,17 @@ namespace CanliSkor.Infrastructure.Jolpica;
 
 internal sealed record JolpicaResponse([property: JsonPropertyName("MRData")] JolpicaData? Data);
 
-internal sealed record JolpicaData(string? Total, JolpicaSeasonTable? SeasonTable, JolpicaRaceTable? RaceTable, JolpicaStandingsTable? StandingsTable);
+internal sealed record JolpicaData(
+    string? Total,
+    JolpicaSeasonTable? SeasonTable,
+    JolpicaRaceTable? RaceTable,
+    JolpicaStandingsTable? StandingsTable,
+    JolpicaDriverTable? DriverTable,
+    JolpicaConstructorTable? ConstructorTable);
+
+internal sealed record JolpicaDriverTable(IReadOnlyList<JolpicaDriver>? Drivers);
+
+internal sealed record JolpicaConstructorTable(IReadOnlyList<JolpicaConstructor>? Constructors);
 
 internal sealed record JolpicaSeasonTable(IReadOnlyList<JolpicaSeason>? Seasons);
 
@@ -54,9 +64,9 @@ internal sealed record JolpicaTime(string? Time);
 
 internal sealed record JolpicaFastestLap(string? Rank);
 
-internal sealed record JolpicaDriver(string? DriverId, string? Code, string? GivenName, string? FamilyName);
+internal sealed record JolpicaDriver(string? DriverId, string? Code, string? GivenName, string? FamilyName, string? DateOfBirth, string? Url);
 
-internal sealed record JolpicaConstructor(string? ConstructorId, string? Name);
+internal sealed record JolpicaConstructor(string? ConstructorId, string? Name, string? Url);
 
 internal sealed record JolpicaStandingsTable(IReadOnlyList<JolpicaStandingsList>? StandingsLists);
 

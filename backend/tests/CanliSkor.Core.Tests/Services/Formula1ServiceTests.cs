@@ -16,7 +16,7 @@ public sealed class Formula1ServiceTests : IDisposable
     private readonly Formula1Service _service;
 
     public Formula1ServiceTests() =>
-        _service = new Formula1Service(_provider, new Store(), _time, NullLogger<Formula1Service>.Instance);
+        _service = new Formula1Service(_provider, _provider, _provider, new Store(), _time, NullLogger<Formula1Service>.Instance);
 
     public void Dispose() => _service.Dispose();
 
@@ -166,6 +166,65 @@ public sealed class Formula1ServiceTests : IDisposable
     public void Status_goes_by_the_clock(string now, F1RaceStatus expected) =>
         Assert.Equal(expected, Provider.Races[1].StatusAt(DateTimeOffset.Parse(now, System.Globalization.CultureInfo.InvariantCulture)));
 
+    [Fact]
+    public async Task A_profile_has_career_and_photo()
+    {
+        var profile = (await _service.GetDriverAsync("russell"))!;
+
+        Assert.Equal(9, profile.Value.Career!.Totals.Wins);
+        Assert.Equal("https://pictures.test/George Russell", profile.Value.Picture!.Url);
+        Assert.False(profile.Outdated || profile.Value.CareerMissing);
+    }
+
+    [Theory]
+    [InlineData("careers")]
+    [InlineData("photos")]
+    public async Task A_profile_is_shown_without_what_fails(string failing)
+    {
+        _provider.Failing.Add(failing);
+        var profile = (await _service.GetDriverAsync("russell"))!;
+
+        Assert.Equal("Russell", profile.Value.Driver.FamilyName);
+        Assert.Equal(failing == "careers", profile.Value.CareerMissing);
+        Assert.Equal(failing == "careers", profile.Value.Career is null);
+        Assert.Equal(failing == "photos", profile.Value.Picture is null);
+    }
+
+    [Fact]
+    public async Task The_statistics_are_loaded_once_for_all_profiles()
+    {
+        await _service.GetDriverAsync("russell");
+        var team = (await _service.GetConstructorAsync("mercedes"))!;
+        Assert.Equal((null, false), (team.Value.Career, team.Value.CareerMissing));
+        Assert.Equal(1, _provider.Count("careers"));
+    }
+
+    [Fact]
+    public async Task Unknown_ids_are_asked_for_once_and_impossible_ones_never()
+    {
+        Assert.Null(await _service.GetDriverAsync("nobody"));
+        Assert.Null(await _service.GetDriverAsync("nobody"));
+        Assert.Equal(1, _provider.Count("driver"));
+
+        Assert.Null(await _service.GetDriverAsync("../seasons"));
+        Assert.Null(await _service.GetDriverAsync(new string('a', 61)));
+        Assert.Null(await _service.GetConstructorAsync(""));
+        Assert.Equal(1, _provider.Count("driver"));
+        Assert.Equal(0, _provider.Count("constructor"));
+    }
+
+    [Fact]
+    public async Task Pictures_for_the_standings_go_by_id()
+    {
+        var photos = (await _service.GetDriverPhotosAsync(2026))!;
+        Assert.Equal("https://pictures.test/George Russell", photos.Value["russell"].Url);
+
+        // The team has no article, so there is nothing to ask for.
+        Assert.Empty((await _service.GetConstructorLogosAsync(2026))!.Value);
+        Assert.Equal(1, _provider.Count("photos"));
+        Assert.Null(await _service.GetDriverPhotosAsync(1949));
+    }
+
     private sealed class Store : IFormula1Store
     {
         private readonly Dictionary<string, object> _entries = [];
@@ -177,9 +236,9 @@ public sealed class Formula1ServiceTests : IDisposable
             where T : class => _entries[key] = entry;
     }
 
-    private sealed class Provider : IFormula1DataProvider
+    private sealed class Provider : IFormula1DataProvider, IFormula1CareerProvider, IFormula1PictureProvider, IFormula1Careers
     {
-        private static readonly F1Driver Russell = new("russell", "George", "Russell", "RUS");
+        private static readonly F1Driver Russell = new("russell", "George", "Russell", "RUS", Article: "George Russell");
         private static readonly F1Constructor Mercedes = new("mercedes", "Mercedes");
         private static readonly F1Result Win = new(1, F1Outcome.Classified, Russell, Mercedes, "63", 1, 58, 0, 25, "1:23:06.801", null, false);
 
@@ -216,6 +275,31 @@ public sealed class Formula1ServiceTests : IDisposable
 
         public Task<IReadOnlyList<F1ConstructorStanding>> GetConstructorStandingsAsync(int season, CancellationToken cancellationToken = default) =>
             Answer("constructors", new F1ConstructorStanding(1, Mercedes, 43, 1));
+
+        public Task<IReadOnlyList<F1Driver>> GetDriverAsync(string id, CancellationToken cancellationToken = default) =>
+            id == Russell.Id ? Answer("driver", Russell) : Answer<F1Driver>("driver");
+
+        public Task<IReadOnlyList<F1Constructor>> GetConstructorAsync(string id, CancellationToken cancellationToken = default) => Answer("constructor", Mercedes);
+
+        public async Task<IFormula1Careers> GetCareersAsync(CancellationToken cancellationToken = default)
+        {
+            await Answer("careers", 0);
+            return this;
+        }
+
+        public F1Career? Of(F1Driver driver) => new(
+            "George Russell", "GB", null, null, new F1CareerTotals(0, 150, 9, 30, 9, 12, 1000, 1, 2, 1, 0, null), [], []);
+
+        public F1Career? Of(F1Constructor constructor) => null;
+
+        public async Task<IReadOnlyDictionary<string, F1Picture>> GetPhotosAsync(IReadOnlyCollection<string> articles, CancellationToken cancellationToken = default)
+        {
+            await Answer("photos", 0);
+            return articles.ToDictionary(a => a, a => new F1Picture($"https://pictures.test/{a}", "https://pictures.test/about"));
+        }
+
+        public Task<IReadOnlyDictionary<string, F1Picture>> GetLogosAsync(IReadOnlyCollection<string> articles, CancellationToken cancellationToken = default) =>
+            GetPhotosAsync(articles, cancellationToken);
 
         private static F1Race Race(int round, DateTimeOffset start, params F1Session[] sessions) =>
             new(2026, round, $"Race {round}", "Circuit", null, null, DateOnly.FromDateTime(start.UtcDateTime), start, sessions);

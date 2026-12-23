@@ -55,9 +55,11 @@ public enum F1SessionType
 }
 
 /// <param name="Code">E.g. "VER"; null for drivers of the past.</param>
-public sealed record F1Driver(string Id, string GivenName, string FamilyName, string? Code);
+/// <param name="Article">The title of the driver's article in the English Wikipedia; null if there is none.</param>
+public sealed record F1Driver(string Id, string GivenName, string FamilyName, string? Code, DateOnly? Born = null, string? Article = null);
 
-public sealed record F1Constructor(string Id, string Name);
+/// <param name="Article">The title of its article in the English Wikipedia; null if there is none.</param>
+public sealed record F1Constructor(string Id, string Name, string? Article = null);
 
 /// <summary>One line of a race's or a sprint's result.</summary>
 /// <param name="Position">The place in the list. Drivers who didn't finish have one too; see <paramref name="Outcome"/>.</param>

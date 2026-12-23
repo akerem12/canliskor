@@ -1687,6 +1687,30 @@ main.is-loading { opacity: 0.55; transition: opacity 0.15s; }
 .f1-who { display: flex; flex-direction: column; gap: 1px; padding: 8px 0; }
 .f1-who__name { font-weight: 600; }
 .f1-who__team { font-size: 0.75rem; color: var(--muted); }
+.f1-link {
+  display: inline-flex; align-items: center; gap: 10px; max-width: 100%; padding: 0;
+  font: inherit; color: inherit; text-align: left; cursor: pointer; border: none; background: none;
+}
+.f1-link:hover, .f1-link:hover .f1-who__name { color: var(--accent); }
+.f1-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.f1-logo {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; padding: 3px 4px;
+  border: 1px solid var(--border); border-radius: 8px; background: #fff; overflow: hidden;
+}
+.f1-logo img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.f1-logo--none { padding: 0; background: var(--surface-alt); }
+.f1-logo--none .avatar-wrap { border: none; background: none; }
+/* These photos show more than the head, which is near the top. */
+.f1-photo .avatar__img--photo { transform: scale(1.3); transform-origin: 50% 25%; }
+.f1-profile .f1-logo { padding: 10px; border-radius: 14px; }
+.f1-profile { display: flex; align-items: center; gap: 18px; }
+.f1-profile__text { min-width: 0; }
+.f1-profile__name { margin: 0; font-family: var(--font-display); font-size: 1.45rem; font-weight: 800; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.f1-profile__facts, .f1-profile__titles { margin: 4px 0 0; font-size: 0.84rem; color: var(--muted); }
+.f1-profile__titles strong { color: var(--gold); }
+.f1-profile__credit { display: inline-block; margin-top: 6px; font-size: 0.7rem; color: var(--subtle); }
+.f1-stats { grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); }
+.f1-champion { font-weight: 800; color: var(--gold); }
 .f1-fastest {
   margin-left: 7px; padding: 1px 5px; border-radius: 5px; font-size: 0.62rem; font-weight: 700; text-decoration: none; cursor: help;
   color: #fff; background: #7c3aed;

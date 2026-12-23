@@ -97,12 +97,12 @@ internal sealed partial class FailurePauseHandler(FailurePause pause, TimeSpan t
     }
 
     /// <summary>
-    /// An unknown id (404) is an answer; a 202 or a web page where data belongs is a bot check. The content decides
+    /// An unknown id (404) and "not changed" (304) are answers; a 202 or a web page where data belongs is a bot check. The content decides
     /// whether it is a web page: Transfermarkt sends some of its JSON labelled as HTML.
     /// </summary>
     private static async Task<bool> IsRefusalAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
-        if (response.StatusCode == HttpStatusCode.NotFound)
+        if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.NotModified)
         {
             return false;
         }

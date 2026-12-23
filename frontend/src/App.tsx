@@ -18,6 +18,7 @@ import { TeamPage } from './components/TeamPage'
 import { TeamSearchBox } from './components/TeamSearchBox'
 import { AlertsContext, useAlertsController } from './alerts/useAlerts'
 import { F1Page } from './f1/F1Page'
+import { F1DriverPage, F1TeamPage } from './f1/F1ProfilePage'
 import { F1RacePage } from './f1/F1RacePage'
 import { FavoritesPage } from './favorites/FavoritesPage'
 import { pinFavorites } from './favorites/pinned'
@@ -121,7 +122,7 @@ export default function App() {
   )
   const matchesNavActive = route.view === 'matches' || route.view === 'match'
   const leaguesNavActive = route.view === 'leagues' || route.view === 'league' || route.view === 'team'
-  const f1NavActive = route.view === 'f1' || route.view === 'f1-race'
+  const f1NavActive = route.view === 'f1' || route.view.startsWith('f1-')
   const favNavActive = route.view === 'favorites'
 
   const handleSelectLive = () => {
@@ -232,6 +233,8 @@ export default function App() {
           {route.view === 'f1-race' && (
             <F1RacePage season={route.season} round={route.round} onNavigate={navigate} onBack={back} />
           )}
+          {route.view === 'f1-driver' && <F1DriverPage id={route.id} onBack={back} />}
+          {route.view === 'f1-team' && <F1TeamPage id={route.id} onBack={back} />}
           {route.view === 'favorites' && <FavoritesPage onNavigate={navigate} />}
           {route.view === 'matches' && (
             <MatchList

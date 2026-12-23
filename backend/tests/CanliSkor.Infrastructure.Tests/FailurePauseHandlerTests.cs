@@ -77,6 +77,13 @@ public class FailurePauseHandlerTests
             await _client.GetAsync("https://site.test/");
         }
 
+        // "You already have the latest" is an answer as well.
+        _site.Answer = _ => Task.FromResult(Response(HttpStatusCode.NotModified, "application/json"));
+        for (var i = 0; i < 5; i++)
+        {
+            await _client.GetAsync("https://site.test/");
+        }
+
         _site.Answer = async ct =>
         {
             await Task.Delay(Timeout.Infinite, ct);

@@ -440,6 +440,8 @@ public class MatchEndpointsTests : IClassFixture<MatchEndpointsTests.Factory>
                 services.AddSingleton<IMatchDetailEnricher, StubMatchDetailEnricher>();
                 // Nor the Formula 1 source.
                 services.AddSingleton<IFormula1DataProvider, StubFormula1DataProvider>();
+                services.AddSingleton<IFormula1CareerProvider, StubFormula1Extras>();
+                services.AddSingleton<IFormula1PictureProvider, StubFormula1Extras>();
             });
     }
 }

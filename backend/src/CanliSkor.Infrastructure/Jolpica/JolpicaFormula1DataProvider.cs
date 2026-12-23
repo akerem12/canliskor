@@ -45,6 +45,12 @@ internal sealed class JolpicaFormula1DataProvider(IHttpClientFactory httpClients
     public Task<IReadOnlyList<F1ConstructorStanding>> GetConstructorStandingsAsync(int season, CancellationToken cancellationToken = default) =>
         GetAsync(Path($"{season}/constructorstandings"), JolpicaMapper.ConstructorStandings, cancellationToken);
 
+    public Task<IReadOnlyList<F1Driver>> GetDriverAsync(string id, CancellationToken cancellationToken = default) =>
+        GetAsync($"drivers/{Uri.EscapeDataString(id)}", JolpicaMapper.Drivers, cancellationToken);
+
+    public Task<IReadOnlyList<F1Constructor>> GetConstructorAsync(string id, CancellationToken cancellationToken = default) =>
+        GetAsync($"constructors/{Uri.EscapeDataString(id)}", JolpicaMapper.Constructors, cancellationToken);
+
     private static string Path(FormattableString path) => path.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>Everything under a path, page by page. All of it or an exception: half a table would look like a whole one.</summary>

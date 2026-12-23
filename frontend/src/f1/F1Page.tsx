@@ -6,9 +6,10 @@ import { TabBar } from '../components/TabBar'
 import { useI18n } from '../i18n/useI18n'
 import type { Route } from '../route'
 import { tabFromUrl, writeTabToUrl } from '../urlTab'
-import { getF1Calendar, getF1ConstructorStandings, getF1DriverStandings, getF1Seasons } from './api'
+import { getF1Calendar, getF1ConstructorStandings, getF1DriverStandings, getF1Pictures, getF1Seasons } from './api'
 import { driverName, FirstConstructorsSeason, formatPoints, formatStart, nextRace } from './f1'
 import { OutdatedNotice, SourceNote } from './F1Notes'
+import { DriverPhoto, TeamLogo } from './F1Pictures'
 import type { F1Race } from './types'
 
 const tabs = ['schedule', 'drivers', 'constructors'] as const
@@ -72,8 +73,8 @@ export function F1Page({ season: chosen, onNavigate }: Props) {
           />
           <div role="tabpanel" id={`${tabIdPrefix}-panel-${tab}`} aria-labelledby={`${tabIdPrefix}-tab-${tab}`}>
             {tab === 'schedule' && <Schedule season={season} onNavigate={onNavigate} />}
-            {tab === 'drivers' && <DriverStandings season={season} />}
-            {tab === 'constructors' && <ConstructorStandings season={season} />}
+            {tab === 'drivers' && <DriverStandings season={season} onNavigate={onNavigate} />}
+            {tab === 'constructors' && <ConstructorStandings season={season} onNavigate={onNavigate} />}
           </div>
         </>
       )}
@@ -140,9 +141,15 @@ function Schedule({ season, onNavigate }: { season: number; onNavigate: (route: 
   )
 }
 
-function DriverStandings({ season }: { season: number }) {
+interface StandingsProps {
+  season: number
+  onNavigate: (route: Route) => void
+}
+
+function DriverStandings({ season, onNavigate }: StandingsProps) {
   const { t } = useI18n()
   const standings = useFetch(`f1/${season}/drivers`, signal => getF1DriverStandings(season, signal))
+  const photos = useFetch(`f1/${season}/pictures/drivers`, signal => getF1Pictures(season, 'drivers', signal)).data?.pictures ?? {}
 
   return (
     <StandingsPanel standings={standings} firstColumn={t.f1.driver} emptyHint={undefined}>
@@ -150,10 +157,13 @@ function DriverStandings({ season }: { season: number }) {
         <tr key={row.driver.id} className="table__row">
           <td className="table__rank">{row.position ?? '–'}</td>
           <td className="table__team">
-            <span className="f1-who">
-              <span className="f1-who__name">{driverName(row.driver)}</span>
-              <span className="f1-who__team">{row.teams.join(', ')}</span>
-            </span>
+            <button className="f1-link" onClick={() => onNavigate({ view: 'f1-driver', id: row.driver.id })}>
+              <DriverPhoto driver={row.driver} url={photos[row.driver.id]} size={36} />
+              <span className="f1-who">
+                <span className="f1-who__name">{driverName(row.driver)}</span>
+                <span className="f1-who__team">{row.teams.join(', ')}</span>
+              </span>
+            </button>
           </td>
           <td>{row.wins}</td>
           <td className="table__points">{formatPoints(row.points, t)}</td>
@@ -163,9 +173,10 @@ function DriverStandings({ season }: { season: number }) {
   )
 }
 
-function ConstructorStandings({ season }: { season: number }) {
+function ConstructorStandings({ season, onNavigate }: StandingsProps) {
   const { t } = useI18n()
   const standings = useFetch(`f1/${season}/constructors`, signal => getF1ConstructorStandings(season, signal))
+  const logos = useFetch(`f1/${season}/pictures/constructors`, signal => getF1Pictures(season, 'constructors', signal)).data?.pictures ?? {}
 
   return (
     <StandingsPanel
@@ -176,7 +187,12 @@ function ConstructorStandings({ season }: { season: number }) {
       {standings.data?.rows.map(row => (
         <tr key={row.id} className="table__row">
           <td className="table__rank">{row.position ?? '–'}</td>
-          <td className="table__team"><span className="f1-who"><span className="f1-who__name">{row.team}</span></span></td>
+          <td className="table__team">
+            <button className="f1-link" onClick={() => onNavigate({ view: 'f1-team', id: row.id })}>
+              <TeamLogo name={row.team} url={logos[row.id]} size={36} />
+              <span className="f1-who"><span className="f1-who__name">{row.team}</span></span>
+            </button>
+          </td>
           <td>{row.wins}</td>
           <td className="table__points">{formatPoints(row.points, t)}</td>
         </tr>

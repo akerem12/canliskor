@@ -13,6 +13,15 @@ export const nextRace = (races: readonly F1Race[]) => races.find(race => race.st
 /** Points are halves and even smaller shares in some old seasons: "0.14", in Turkish "0,14". */
 export const formatPoints = (points: number, t: Dictionary) => points.toLocaleString(t.locale)
 
+/** "GB" → "United Kingdom", "Birleşik Krallık". */
+export function countryName(code: string, t: Dictionary): string | undefined {
+  try {
+    return new Intl.DisplayNames(t.locale, { type: 'region' }).of(code)
+  } catch {
+    return undefined
+  }
+}
+
 /** "Sun 8 Mar, 07:00" in Istanbul, or with the year ("13 May 1950") when only the day is known. */
 export const formatStart = ({ date, start }: { date: string; start: string | null }, t: Dictionary) =>
   start ? `${formatMatchDate(start, t)}, ${formatTime(start)}` : formatDate(`${date}T12:00:00+03:00`, t)

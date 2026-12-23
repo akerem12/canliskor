@@ -55,8 +55,8 @@ export function F1RacePage({ season, round, onNavigate, onBack }: Props) {
               <li className="f1-sessions__race"><span>{t.f1.race}</span><span>{formatStart(race, t)}</span></li>
             </ul>
           </section>
-          <ResultPanel title={t.f1.raceResult} data={result.data} />
-          {race.sessions.some(session => session.type === 'Sprint') && <SprintPanel season={season} round={round} />}
+          <ResultPanel title={t.f1.raceResult} data={result.data} onNavigate={onNavigate} />
+          {race.sessions.some(session => session.type === 'Sprint') && <SprintPanel season={season} round={round} onNavigate={onNavigate} />}
         </>
       )}
       <SourceNote />
@@ -64,7 +64,7 @@ export function F1RacePage({ season, round, onNavigate, onBack }: Props) {
   )
 }
 
-function SprintPanel({ season, round }: { season: number; round: number }) {
+function SprintPanel({ season, round, onNavigate }: Omit<Props, 'onBack'>) {
   const { t } = useI18n()
   const sprint = useFetch(`f1/${season}/${round}/sprint`, signal => getF1Sprint(season, round, signal))
 
@@ -72,7 +72,7 @@ function SprintPanel({ season, round }: { season: number; round: number }) {
     return (
       <>
         <OutdatedNotice data={sprint.data} />
-        <ResultPanel title={t.f1.sprintResult} data={sprint.data} />
+        <ResultPanel title={t.f1.sprintResult} data={sprint.data} onNavigate={onNavigate} />
       </>
     )
   }
@@ -86,7 +86,7 @@ function SprintPanel({ season, round }: { season: number; round: number }) {
   )
 }
 
-function ResultPanel({ title, data }: { title: string; data: F1RaceResult }) {
+function ResultPanel({ title, data, onNavigate }: { title: string; data: F1RaceResult; onNavigate: Props['onNavigate'] }) {
   const { t } = useI18n()
 
   return (
@@ -94,12 +94,12 @@ function ResultPanel({ title, data }: { title: string; data: F1RaceResult }) {
       <h3 className="panel__title">{title}</h3>
       {data.results.length === 0
         ? <EmptyState icon={<FlagIcon size={28} />} title={t.f1.noResult[data.race.status]} hint={t.f1.noResultHint} />
-        : <ResultTable results={data.results} />}
+        : <ResultTable results={data.results} onNavigate={onNavigate} />}
     </section>
   )
 }
 
-function ResultTable({ results }: { results: F1Result[] }) {
+function ResultTable({ results, onNavigate }: { results: F1Result[]; onNavigate: Props['onNavigate'] }) {
   const { t } = useI18n()
 
   return (
@@ -123,7 +123,7 @@ function ResultTable({ results }: { results: F1Result[] }) {
               <td className="table__team">
                 <span className="f1-who">
                   <span className="f1-who__name">
-                    {driverName(row.driver)}
+                    <button className="f1-link" onClick={() => onNavigate({ view: 'f1-driver', id: row.driver.id })}>{driverName(row.driver)}</button>
                     {row.fastestLap && <abbr className="f1-fastest" title={t.f1.fastestLap}>{t.f1.fastestLapShort}</abbr>}
                   </span>
                   <span className="f1-who__team">{row.team}</span>

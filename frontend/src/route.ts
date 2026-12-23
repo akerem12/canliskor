@@ -10,10 +10,13 @@ export type Route =
   /** Without a season: the latest one. The tab is only given when the page should open on it. */
   | { view: 'f1'; season?: number; tab?: string }
   | { view: 'f1-race'; season: number; round: number }
+  | { view: 'f1-driver'; id: string }
+  | { view: 'f1-team'; id: string }
 
 /**
  * "?league=tur.1&match=401888379" → that match; "?league=tur.1&team=1895" → that team; "?league=tur.1" → the
- * league's table; "?view=f1&season=2024&race=5" → that Formula 1 race, without a race the season; "?view=leagues" → the list of leagues; "?view=favorites" → the favourites; anything else → the matches of the day.
+ * league's table; "?view=f1&season=2024&race=5" → that Formula 1 race, without a race the season; "?view=f1&driver=hamilton"
+ * and "?view=f1&team=ferrari" → their profiles; "?view=leagues" → the list of leagues; "?view=favorites" → the favourites; anything else → the matches of the day.
  */
 export function routeFromSearch(search: string): Route {
   const params = new URLSearchParams(search)
@@ -30,6 +33,10 @@ export function routeFromSearch(search: string): Route {
     const season = numberParam(params, 'season', /^\d{4}$/)
     const round = numberParam(params, 'race', /^\d{1,2}$/)
     if (season && round) return { view: 'f1-race', season, round }
+    const driver = params.get('driver')
+    if (driver) return { view: 'f1-driver', id: driver }
+    const team = params.get('team')
+    if (team) return { view: 'f1-team', id: team }
     const tab = params.get('tab')
     return { view: 'f1', ...(season && { season }), ...(tab && { tab }) }
   }
@@ -66,6 +73,14 @@ export function routeToSearch(route: Route, currentSearch: string): string {
       params.set('view', 'f1')
       params.set('season', String(route.season))
       params.set('race', String(route.round))
+      break
+    case 'f1-driver':
+      params.set('view', 'f1')
+      params.set('driver', route.id)
+      break
+    case 'f1-team':
+      params.set('view', 'f1')
+      params.set('team', route.id)
       break
     case 'league':
       params.set('league', route.leagueCode)

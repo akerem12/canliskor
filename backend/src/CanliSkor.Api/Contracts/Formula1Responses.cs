@@ -65,8 +65,58 @@ public sealed record F1ConstructorStandingsResponse(
 /// <param name="Position">Null for a team without a place in the championship.</param>
 public sealed record F1ConstructorStandingResponse(int? Position, string Id, string Team, decimal Points, int Wins);
 
+/// <param name="Pictures">Picture URLs by driver or constructor id; those without a picture are left out.</param>
+public sealed record F1PicturesResponse(IReadOnlyDictionary<string, string> Pictures, DateTimeOffset LastUpdatedUtc, bool Outdated);
+
+/// <param name="Born">Null if unknown.</param>
+/// <param name="CountryCode">Two letters, "GB"; null if unknown.</param>
+/// <param name="Career">Null if there are no statistics: see <paramref name="CareerMissing"/>.</param>
+/// <param name="CareerMissing">True if the statistics couldn't be loaded; false if the driver never entered a race.</param>
+public sealed record F1DriverProfileResponse(
+    F1DriverResponse Driver,
+    DateOnly? Born,
+    DateOnly? Died,
+    string? CountryCode,
+    F1Picture? Picture,
+    F1CareerResponse? Career,
+    bool CareerMissing,
+    DateTimeOffset LastUpdatedUtc,
+    bool Outdated);
+
+/// <inheritdoc cref="F1DriverProfileResponse"/>
+public sealed record F1ConstructorProfileResponse(
+    string Id,
+    string Team,
+    string? CountryCode,
+    F1Picture? Picture,
+    F1CareerResponse? Career,
+    bool CareerMissing,
+    DateTimeOffset LastUpdatedUtc,
+    bool Outdated);
+
+public sealed record F1CareerResponse(F1CareerTotals Totals, IReadOnlyList<int> TitleYears, IReadOnlyList<F1CareerSeason> Seasons);
+
 public static class Formula1ResponseMapping
 {
+    public static F1PicturesResponse ToResponse(this F1Data<IReadOnlyDictionary<string, F1Picture>> data) =>
+        new(data.Value.ToDictionary(p => p.Key, p => p.Value.Url), data.FetchedAtUtc, data.Outdated);
+
+    public static F1DriverProfileResponse ToResponse(this F1Data<F1DriverProfile> data)
+    {
+        var (driver, career, missing, picture) = data.Value;
+        return new F1DriverProfileResponse(
+            driver.ToResponse(), driver.Born ?? career?.Born, career?.Died, career?.CountryCode, picture, career?.ToResponse(), missing, data.FetchedAtUtc, data.Outdated);
+    }
+
+    public static F1ConstructorProfileResponse ToResponse(this F1Data<F1ConstructorProfile> data)
+    {
+        var (constructor, career, missing, picture) = data.Value;
+        return new F1ConstructorProfileResponse(
+            constructor.Id, career?.Name ?? constructor.Name, career?.CountryCode, picture, career?.ToResponse(), missing, data.FetchedAtUtc, data.Outdated);
+    }
+
+    private static F1CareerResponse ToResponse(this F1Career career) => new(career.Totals, career.TitleYears, career.Seasons);
+
     public static F1SeasonsResponse ToResponse(this F1Data<IReadOnlyList<int>> data) => new(data.Value, data.FetchedAtUtc, data.Outdated);
 
     public static F1CalendarResponse ToResponse(this F1Data<IReadOnlyList<F1CalendarEntry>> data, int season) =>

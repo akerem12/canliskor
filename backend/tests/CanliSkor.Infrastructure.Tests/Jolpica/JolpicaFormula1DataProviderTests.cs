@@ -147,6 +147,24 @@ public class JolpicaFormula1DataProviderTests
         await Assert.ThrowsAsync<Formula1DataProviderException>(() => _provider.GetSeasonsAsync());
     }
 
+    [Fact]
+    public async Task Drivers_and_constructors_have_their_birthday_and_article()
+    {
+        _api.Answers["drivers/raikkonen.json?limit=100&offset=0"] = """
+            {"MRData":{"total":"1","DriverTable":{"Drivers":[{"driverId":"raikkonen","code":"RAI","url":"http://en.wikipedia.org/wiki/Kimi_R%C3%A4ikk%C3%B6nen","givenName":"Kimi","familyName":"Räikkönen","dateOfBirth":"1979-10-17"}]}}}
+            """;
+        _api.Answers["constructors/x.json?limit=100&offset=0"] = """
+            {"MRData":{"total":"1","ConstructorTable":{"Constructors":[{"constructorId":"x","url":"http://en.wikipedia.org/wiki/Some_race#Who_was_X","name":"X"}]}}}
+            """;
+        _api.Answers["drivers/nobody.json?limit=100&offset=0"] = """{"MRData":{"total":"0","DriverTable":{"Drivers":[]}}}""";
+
+        var driver = Assert.Single(await _provider.GetDriverAsync("raikkonen"));
+        Assert.Equal((new DateOnly(1979, 10, 17), "Kimi Räikkönen"), (driver.Born, driver.Article));
+        // A part of an article is about something else.
+        Assert.Null(Assert.Single(await _provider.GetConstructorAsync("x")).Article);
+        Assert.Empty(await _provider.GetDriverAsync("nobody"));
+    }
+
     private sealed class Api : HttpMessageHandler, IHttpClientFactory
     {
         public Dictionary<string, string> Answers { get; } = [];

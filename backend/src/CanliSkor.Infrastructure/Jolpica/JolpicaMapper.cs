@@ -37,6 +37,11 @@ internal static class JolpicaMapper
             where constructor is not null
             select new F1ConstructorStanding(Int(row.Position), constructor, Decimal(row.Points), Int(row.Wins) ?? 0)];
 
+    public static IReadOnlyList<F1Driver> Drivers(JolpicaData data) => [.. (data.DriverTable?.Drivers ?? []).Select(Driver).OfType<F1Driver>()];
+
+    public static IReadOnlyList<F1Constructor> Constructors(JolpicaData data) =>
+        [.. (data.ConstructorTable?.Constructors ?? []).Select(Constructor).OfType<F1Constructor>()];
+
     private static F1Race? Race(JolpicaRace race)
     {
         if (Int(race.Season) is not { } season || Int(race.Round) is not { } round || race.RaceName is not { } name || Date(race.Date) is not { } date)
@@ -122,10 +127,20 @@ internal static class JolpicaMapper
             : status;
 
     private static F1Driver? Driver(JolpicaDriver? driver) =>
-        driver is { DriverId: { } id, FamilyName: { } familyName } ? new F1Driver(id, driver.GivenName ?? "", familyName, driver.Code) : null;
+        driver is { DriverId: { } id, FamilyName: { } familyName }
+            ? new F1Driver(id, driver.GivenName ?? "", familyName, driver.Code, Date(driver.DateOfBirth), Article(driver.Url))
+            : null;
 
     private static F1Constructor? Constructor(JolpicaConstructor? constructor) =>
-        constructor is { ConstructorId: { } id, Name: { } name } ? new F1Constructor(id, name) : null;
+        constructor is { ConstructorId: { } id, Name: { } name } ? new F1Constructor(id, name, Article(constructor.Url)) : null;
+
+    /// <summary>"http://en.wikipedia.org/wiki/Kimi_R%C3%A4ikk%C3%B6nen" to "Kimi Räikkönen". A link into an article is about something else.</summary>
+    private static string? Article(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var link)
+        && link is { Host: "en.wikipedia.org", Fragment: "" }
+        && link.AbsolutePath.StartsWith("/wiki/", StringComparison.Ordinal)
+            ? Uri.UnescapeDataString(link.AbsolutePath["/wiki/".Length..]).Replace('_', ' ')
+            : null;
 
     private static int? Int(string? text) =>
         int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : null;
