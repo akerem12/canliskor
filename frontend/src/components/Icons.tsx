@@ -184,6 +184,16 @@ export function UserIcon({ size = 16, className }: IconProps) {
   )
 }
 
+/** A chequered flag. */
+export function FlagIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <path d="M5 21V4h14v10H5" />
+      <path d="M5 4h4.7v5H5zM14.3 4H19v5h-4.7zM9.7 9h4.6v5H9.7z" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
 export function BallIcon({ size = 14, className }: IconProps) {
   return (
     <svg {...baseProps(size, className)}>

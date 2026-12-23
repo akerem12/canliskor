@@ -1,0 +1,91 @@
+// Mirrors backend/src/CanliSkor.Api/Contracts/Formula1Responses.cs.
+
+/** On every answer. */
+export interface F1Freshness {
+  lastUpdatedUtc: string
+  /** The last known data, served because the source couldn't be reached. */
+  outdated: boolean
+}
+
+export interface F1Seasons extends F1Freshness {
+  /** Years, newest first. */
+  seasons: number[]
+}
+
+export type F1RaceStatus = 'Upcoming' | 'InProgress' | 'Finished'
+export type F1SessionType = 'Practice1' | 'Practice2' | 'Practice3' | 'SprintQualifying' | 'Sprint' | 'Qualifying'
+
+export interface F1Driver {
+  id: string
+  givenName: string
+  familyName: string
+  /** e.g. "VER"; null for drivers of the past. */
+  abbreviation: string | null
+}
+
+export interface F1Session {
+  type: F1SessionType
+  /** YYYY-MM-DD. */
+  date: string
+  /** Istanbul time with offset; null if only the day is known. */
+  start: string | null
+}
+
+export interface F1Race {
+  round: number
+  raceName: string
+  circuit: string
+  locality: string | null
+  country: string | null
+  /** YYYY-MM-DD. */
+  date: string
+  /** Istanbul time with offset; null for races before 2005. */
+  start: string | null
+  status: F1RaceStatus
+  sessions: F1Session[]
+  /** Usually one; two when they shared a car (1950s). Empty until the result is known. */
+  winners: { driver: F1Driver; team: string | null }[]
+}
+
+export interface F1Calendar extends F1Freshness {
+  season: number
+  races: F1Race[]
+}
+
+export type F1Outcome =
+  | 'Classified' | 'Retired' | 'Disqualified' | 'Excluded' | 'Withdrawn' | 'DidNotQualify' | 'DidNotStart'
+
+export interface F1Result {
+  position: number
+  outcome: F1Outcome
+  driver: F1Driver
+  team: string | null
+  number: string | null
+  grid: number | null
+  laps: number | null
+  lapsBehind: number | null
+  points: number
+  /** The winner's race time, or the gap to it; null for lapped and retired drivers. */
+  time: string | null
+  /** Why a driver stopped, in the source's words; null if unknown. */
+  reason: string | null
+  fastestLap: boolean
+}
+
+export interface F1RaceResult extends F1Freshness {
+  season: number
+  race: F1Race
+  /** Empty until the result is known. */
+  results: F1Result[]
+}
+
+export interface F1DriverStandings extends F1Freshness {
+  season: number
+  rows: { position: number | null; driver: F1Driver; teams: string[]; points: number; wins: number }[]
+}
+
+export interface F1ConstructorStandings extends F1Freshness {
+  season: number
+  /** None before 1958, when this championship began. */
+  rows: { position: number | null; id: string; team: string; points: number; wins: number }[]
+}

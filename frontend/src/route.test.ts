@@ -17,6 +17,18 @@ describe('routeFromSearch', () => {
     expect(routeFromSearch('?view=favorites')).toEqual({ view: 'favorites' })
   })
 
+  it('reads a Formula 1 season and race', () => {
+    expect(routeFromSearch('?view=f1')).toEqual({ view: 'f1' })
+    expect(routeFromSearch('?view=f1&season=1988&tab=drivers')).toEqual({ view: 'f1', season: 1988, tab: 'drivers' })
+    expect(routeFromSearch('?view=f1&season=2026&race=5')).toEqual({ view: 'f1-race', season: 2026, round: 5 })
+  })
+
+  it('ignores a season or race that is no number', () => {
+    expect(routeFromSearch('?view=f1&season=last')).toEqual({ view: 'f1' })
+    expect(routeFromSearch('?view=f1&season=2026&race=x')).toEqual({ view: 'f1', season: 2026 })
+    expect(routeFromSearch('?view=f1&race=5')).toEqual({ view: 'f1' })
+  })
+
   it('still opens links to a match tab', () => {
     expect(routeFromSearch('?league=tur.1&match=401&tab=squads')).toEqual({ view: 'match', leagueCode: 'tur.1', matchId: '401' })
   })
@@ -30,6 +42,9 @@ describe('routeToSearch', () => {
     { view: 'league', leagueCode: 'bra.1' },
     { view: 'team', leagueCode: 'bra.1', teamId: '2026' },
     { view: 'match', leagueCode: 'bra.1', matchId: '401' },
+    { view: 'f1' },
+    { view: 'f1', season: 1950, tab: 'constructors' },
+    { view: 'f1-race', season: 2026, round: 23 },
   ]
 
   it('round-trips every route', () => {

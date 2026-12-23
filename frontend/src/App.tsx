@@ -5,7 +5,7 @@ import { ConnectionBadge } from './components/ConnectionBadge'
 import { DateNav, MaxDaysAway } from './components/DateNav'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { HeaderTools } from './components/HeaderTools'
-import { ActivityIcon, CalendarIcon, LayoutGridIcon, StarIcon } from './components/Icons'
+import { ActivityIcon, CalendarIcon, FlagIcon, LayoutGridIcon, StarIcon } from './components/Icons'
 import { LeaguePage, LeaguesPage } from './components/LeaguePages'
 import { LeagueSection } from './components/LeagueSection'
 import { LeftSidebar } from './components/LeftSidebar'
@@ -17,6 +17,8 @@ import { TabBar } from './components/TabBar'
 import { TeamPage } from './components/TeamPage'
 import { TeamSearchBox } from './components/TeamSearchBox'
 import { AlertsContext, useAlertsController } from './alerts/useAlerts'
+import { F1Page } from './f1/F1Page'
+import { F1RacePage } from './f1/F1RacePage'
 import { FavoritesPage } from './favorites/FavoritesPage'
 import { pinFavorites } from './favorites/pinned'
 import { useFavorites } from './favorites/useFavorites'
@@ -119,6 +121,7 @@ export default function App() {
   )
   const matchesNavActive = route.view === 'matches' || route.view === 'match'
   const leaguesNavActive = route.view === 'leagues' || route.view === 'league' || route.view === 'team'
+  const f1NavActive = route.view === 'f1' || route.view === 'f1-race'
   const favNavActive = route.view === 'favorites'
 
   const handleSelectLive = () => {
@@ -154,6 +157,13 @@ export default function App() {
                 onClick={() => navigate({ view: 'leagues' })}
               >
                 {t.nav.leagues}
+              </button>
+              <button
+                className={f1NavActive ? 'mainnav__item mainnav__item--active' : 'mainnav__item'}
+                aria-current={f1NavActive ? 'page' : undefined}
+                onClick={() => navigate({ view: 'f1' })}
+              >
+                {t.nav.f1}
               </button>
               <button
                 className={favNavActive ? 'mainnav__item mainnav__item--active' : 'mainnav__item'}
@@ -218,6 +228,10 @@ export default function App() {
             <LeaguePage leagueCode={route.leagueCode} leagueName={leagueOf(route.leagueCode)?.name} onNavigate={navigate} onBack={back} />
           )}
           {route.view === 'leagues' && <LeaguesPage onNavigate={navigate} />}
+          {route.view === 'f1' && <F1Page season={route.season} onNavigate={navigate} />}
+          {route.view === 'f1-race' && (
+            <F1RacePage season={route.season} round={route.round} onNavigate={navigate} onBack={back} />
+          )}
           {route.view === 'favorites' && <FavoritesPage onNavigate={navigate} />}
           {route.view === 'matches' && (
             <MatchList
@@ -263,6 +277,14 @@ export default function App() {
         >
           <LayoutGridIcon size={20} />
           <span>{t.nav.leagues}</span>
+        </button>
+        <button
+          className={f1NavActive ? 'bottomnav__item bottomnav__item--active' : 'bottomnav__item'}
+          aria-current={f1NavActive ? 'page' : undefined}
+          onClick={() => navigate({ view: 'f1' })}
+        >
+          <FlagIcon size={20} />
+          <span>{t.nav.f1}</span>
         </button>
         <button
           className={favNavActive ? 'bottomnav__item bottomnav__item--active' : 'bottomnav__item'}

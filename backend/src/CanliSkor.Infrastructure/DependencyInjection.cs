@@ -1,6 +1,7 @@
 using CanliSkor.Core.Abstractions;
 using CanliSkor.Infrastructure.Caching;
 using CanliSkor.Infrastructure.Espn;
+using CanliSkor.Infrastructure.Jolpica;
 using CanliSkor.Infrastructure.Portraits;
 using CanliSkor.Infrastructure.Push;
 using CanliSkor.Infrastructure.Storage;
@@ -121,10 +122,44 @@ public static class DependencyInjection
             services.AddSingleton<IPushSubscriberStore, PostgresPushSubscriberStore>();
         }
 
+        services.AddFormula1(configuration);
+
         services.AddMemoryCache(options => options.SizeLimit = InMemoryMatchStore.CacheSizeLimit);
         services.AddSingleton<IMatchStore, InMemoryMatchStore>();
 
         return services;
+    }
+
+    /// <summary>
+    /// Formula 1 has a client, a pace, a pause and a cache of its own: whatever happens to its source, football carries on.
+    /// </summary>
+    private static void AddFormula1(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<JolpicaOptions>()
+            .Bind(configuration.GetSection(JolpicaOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddSingleton(sp => new RequestPace(
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<IOptions<JolpicaOptions>>().Value.MaxRequestsPerHour));
+        services.AddKeyedSingleton(JolpicaFormula1DataProvider.HttpClientName, (sp, _) => new FailurePause(sp.GetRequiredService<TimeProvider>()));
+        services.AddHttpClient(JolpicaFormula1DataProvider.HttpClientName, (sp, client) =>
+        {
+            var options = sp.GetRequiredService<IOptions<JolpicaOptions>>().Value;
+            client.BaseAddress = new Uri(options.BaseUrl);
+            // Waiting for a turn and a second try included; below the 30 seconds a page waits.
+            client.Timeout = TimeSpan.FromSeconds(20);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(options.UserAgent);
+        })
+            // The pace comes first, so holding back a request of our own doesn't count as a failure of the site.
+            .AddHttpMessageHandler(sp => new RequestPaceHandler(sp.GetRequiredService<RequestPace>(), sp.GetRequiredService<TimeProvider>()))
+            .AddHttpMessageHandler(sp => new FailurePauseHandler(
+                sp.GetRequiredKeyedService<FailurePause>(JolpicaFormula1DataProvider.HttpClientName),
+                TimeSpan.FromSeconds(8),
+                sp.GetRequiredService<ILogger<FailurePauseHandler>>()));
+
+        services.AddSingleton<IFormula1DataProvider, JolpicaFormula1DataProvider>();
+        services.AddSingleton<IFormula1Store, InMemoryFormula1Store>();
     }
 
     /// <summary>Transfermarkt normally answers within half a second. The limit is below what an opening page waits.</summary>

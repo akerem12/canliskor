@@ -37,7 +37,7 @@ export function describeError(error: unknown, t: Dictionary): string {
 /** Generous enough for Render's free-plan cold start while still preventing requests from hanging forever. */
 const DefaultTimeoutMs = 30_000
 
-async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const controller = new AbortController()
   let timedOut = false
   const timer = setTimeout(() => {

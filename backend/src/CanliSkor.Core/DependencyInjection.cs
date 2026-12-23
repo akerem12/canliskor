@@ -35,6 +35,7 @@ public static class DependencyInjection
         services.AddScoped<LeagueInfoService>();
         services.AddScoped<ExpectedLineupService>();
         services.AddSingleton<OnDemandFetchGate>();
+        services.AddSingleton<Formula1Service>();
         services.AddSingleton<MatchViewerRegistry>();
         services.AddSingleton<PollSchedule>();
         services.AddScoped<LiveDetailRefresher>();

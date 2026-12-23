@@ -42,6 +42,7 @@ app.MapHealthChecks("/health");
 app.MapLeagueEndpoints();
 app.MapMatchEndpoints();
 app.MapPushEndpoints();
+app.MapFormula1Endpoints();
 app.MapHub<LiveScoresHub>(LiveScoresHub.Path);
 
 app.Run();

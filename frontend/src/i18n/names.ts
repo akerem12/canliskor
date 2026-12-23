@@ -120,7 +120,7 @@ const countryAliases: Readonly<Record<string, string>> = {
   'antigua and barbuda': 'AG', 'st. kitts and nevis': 'KN', 'st. vincent and the grenadines': 'VC', 'saint lucia': 'LC',
   'sao tome and principe': 'ST', 'myanmar': 'MM', 'palestine': 'PS', 'korea republic': 'KR', 'korea dpr': 'KP',
   'ir iran': 'IR', 'the gambia': 'GM', 'swaziland': 'SZ', 'east timor': 'TL', 'chinese taipei': 'TW',
-  'kyrgyz republic': 'KG', 'brunei darussalam': 'BN', 'turks and caicos islands': 'TC',
+  'kyrgyz republic': 'KG', 'brunei darussalam': 'BN', 'uk': 'GB', 'uae': 'AE', 'korea': 'KR', 'turks and caicos islands': 'TC',
 }
 
 /** Where everyday Turkish differs from the browser's formal name. */
@@ -128,6 +128,52 @@ const turkishCountryOverrides: Readonly<Record<string, string>> = {
   US: 'ABD', CI: 'Fildişi Sahili', CD: 'Demokratik Kongo', CG: 'Kongo', HK: 'Hong Kong', MO: 'Makao',
   CV: 'Yeşil Burun Adaları', MM: 'Myanmar', PS: 'Filistin',
 }
+
+/** What a Grand Prix is named after, where Turkish has another word; the others (Miami, Las Vegas) stay. */
+const grandsPrix: ReadonlyMap<string, string> = new Map([
+  ['British', 'Britanya'],
+  ['Monaco', 'Monako'],
+  ['Swiss', 'İsviçre'],
+  ['Belgian', 'Belçika'],
+  ['French', 'Fransa'],
+  ['Italian', 'İtalya'],
+  ['German', 'Almanya'],
+  ['Spanish', 'İspanya'],
+  ['Dutch', 'Hollanda'],
+  ['Argentine', 'Arjantin'],
+  ['Portuguese', 'Portekiz'],
+  ['Moroccan', 'Fas'],
+  ['United States', 'ABD'],
+  ['South African', 'Güney Afrika'],
+  ['Mexican', 'Meksika'],
+  ['Austrian', 'Avusturya'],
+  ['Canadian', 'Kanada'],
+  ['Brazilian', 'Brezilya'],
+  ['Swedish', 'İsveç'],
+  ['Japanese', 'Japonya'],
+  ['European', 'Avrupa'],
+  ['Australian', 'Avustralya'],
+  ['Hungarian', 'Macaristan'],
+  ['Pacific', 'Pasifik'],
+  ['Luxembourg', 'Lüksemburg'],
+  ['Malaysian', 'Malezya'],
+  ['Bahrain', 'Bahreyn'],
+  ['Chinese', 'Çin'],
+  ['Turkish', 'Türkiye'],
+  ['Singapore', 'Singapur'],
+  ['Abu Dhabi', 'Abu Dabi'],
+  ['Korean', 'Kore'],
+  ['Indian', 'Hindistan'],
+  ['Russian', 'Rusya'],
+  ['Azerbaijan', 'Azerbaycan'],
+  ['Styrian', 'Steiermark'],
+  ['70th Anniversary', '70. Yıl'],
+  ['Tuscan', 'Toskana'],
+  ['Sakhir', 'Sahir'],
+  ['Qatar', 'Katar'],
+  ['Saudi Arabian', 'Suudi Arabistan'],
+  ['Barcelona', 'Barselona'],
+])
 
 /** Lower case without accents, and Turkish's two i's as one, so names compare however they are typed. */
 const fold = (text: string) =>
@@ -260,6 +306,12 @@ function seasonLeagueNameTr(code: string | null | undefined, name: string): stri
   return season ? `${season[1]} ${leagueNameTr(code, season[2])}` : leagueNameTr(code, name)
 }
 
+/** "Australian Grand Prix" → "Avustralya Grand Prix'si". A name of another shape ("Indianapolis 500") stays. */
+export function raceNameTr(name: string): string {
+  const parts = /^(.+) Grand Prix( .+)?$/.exec(name)
+  return parts && !parts[2] ? `${grandsPrix.get(parts[1]) ?? parts[1]} Grand Prix'si` : name
+}
+
 /** A table section ("Group A1" → "A1 Grubu") or what a position means ("Relegation" → "Küme düşme"). */
 export function tablePhraseTr(text: string): string {
   const group = /^Group (.+)$/.exec(text)
@@ -295,6 +347,7 @@ function localizeFields(source: Json, result: Json) {
   }
 
   if (isText(source.leagueCode) && isText(source.leagueName)) result.leagueName = leagueNameTr(source.leagueCode, source.leagueName)
+  if (isText(source.raceName)) result.raceName = raceNameTr(source.raceName)
   if (isText(source.teamName)) result.teamName = teamNameTr(source.teamName)
   if (isText(source.nationality)) result.nationality = countryNameTr(source.nationality)
   if (isText(source.country)) result.country = countryNameTr(source.country)

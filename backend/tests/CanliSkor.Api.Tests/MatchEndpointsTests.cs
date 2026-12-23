@@ -438,6 +438,8 @@ public class MatchEndpointsTests : IClassFixture<MatchEndpointsTests.Factory>
                 services.AddScoped<IFootballDataProvider, StubFootballDataProvider>();
                 // Nor the sites the photos and player statistics come from.
                 services.AddSingleton<IMatchDetailEnricher, StubMatchDetailEnricher>();
+                // Nor the Formula 1 source.
+                services.AddSingleton<IFormula1DataProvider, StubFormula1DataProvider>();
             });
     }
 }

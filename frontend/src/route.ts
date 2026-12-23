@@ -7,10 +7,13 @@ export type Route =
   | { view: 'league'; leagueCode: string }
   | { view: 'team'; leagueCode: string; teamId: string }
   | { view: 'match'; leagueCode: string; matchId: string }
+  /** Without a season: the latest one. The tab is only given when the page should open on it. */
+  | { view: 'f1'; season?: number; tab?: string }
+  | { view: 'f1-race'; season: number; round: number }
 
 /**
  * "?league=tur.1&match=401888379" → that match; "?league=tur.1&team=1895" → that team; "?league=tur.1" → the
- * league's table; "?view=leagues" → the list of leagues; "?view=favorites" → the favourites; anything else → the matches of the day.
+ * league's table; "?view=f1&season=2024&race=5" → that Formula 1 race, without a race the season; "?view=leagues" → the list of leagues; "?view=favorites" → the favourites; anything else → the matches of the day.
  */
 export function routeFromSearch(search: string): Route {
   const params = new URLSearchParams(search)
@@ -23,7 +26,19 @@ export function routeFromSearch(search: string): Route {
   if (leagueCode) return { view: 'league', leagueCode }
   if (params.get('view') === 'leagues') return { view: 'leagues' }
   if (params.get('view') === 'favorites') return { view: 'favorites' }
+  if (params.get('view') === 'f1') {
+    const season = numberParam(params, 'season', /^\d{4}$/)
+    const round = numberParam(params, 'race', /^\d{1,2}$/)
+    if (season && round) return { view: 'f1-race', season, round }
+    const tab = params.get('tab')
+    return { view: 'f1', ...(season && { season }), ...(tab && { tab }) }
+  }
   return { view: 'matches' }
+}
+
+function numberParam(params: URLSearchParams, name: string, shape: RegExp): number | undefined {
+  const value = params.get(name)
+  return value && shape.test(value) ? Number(value) : undefined
 }
 
 /**
@@ -41,6 +56,16 @@ export function routeToSearch(route: Route, currentSearch: string): string {
       break
     case 'favorites':
       params.set('view', 'favorites')
+      break
+    case 'f1':
+      params.set('view', 'f1')
+      if (route.season) params.set('season', String(route.season))
+      if (route.tab) params.set('tab', route.tab)
+      break
+    case 'f1-race':
+      params.set('view', 'f1')
+      params.set('season', String(route.season))
+      params.set('race', String(route.round))
       break
     case 'league':
       params.set('league', route.leagueCode)

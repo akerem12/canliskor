@@ -261,6 +261,45 @@ are skipped, and so are matches ESPN has no formation for (all eleven would come
 "Possible line-ups" and drawn with a dashed outline; hovering a team's name says which match the eleven is from.
 Injuries, suspensions and rotation aren't known. Once the real line-ups are out they replace it.
 
+### Formula 1
+
+"Formula 1" in the menu shows any season since 1950: the races with their winners (and the next race), the drivers'
+and the constructors' championship. A race opens with its weekend's sessions in Istanbul time, its result, and the
+sprint's if it had one. Links: `/?view=f1&season=1988&tab=drivers`, `/?view=f1&season=2026&race=5`. There is no live
+timing: a result appears once the source has it, usually within hours of the finish.
+
+The data comes from [Jolpica-F1](https://github.com/jolpica/jolpica-f1), the successor of the Ergast API. Compared in
+December 2026, with real requests and each API's own documentation:
+
+| API | Covers | Free limits | Terms | |
+|---|---|---|---|---|
+| **Jolpica-F1** | Schedule, results, sprints, both championships, 1950 to today | 4 a second, 500 an hour, no key | Non-commercial, CC BY-NC-SA 4.0, a User-Agent of one's own | **Chosen**: complete, and limits and terms are written down |
+| f1api.dev | Much the same, 1950 to today | None found in its documentation | Code under MIT; no terms for the data found | Runner-up |
+| OpenF1 | Sessions, laps, telemetry; only since 2023 | 3 a second, 30 a minute; live data is paid | Non-commercial | No history |
+| TheSportsDB | Events | 30 a minute, most queries cut short | | Too little for free |
+| Ergast | | | | Switched off (404) |
+
+`IFormula1DataProvider` hides the source (`Infrastructure/Jolpica`), and `Formula1Service` decides what is asked for:
+
+- **Apart from football:** its own HTTP client, pause after failures, cache and queue. Whatever happens to it, live
+  scores and notifications carry on.
+- **Few requests:** only when somebody looks, two a second and 400 an hour at most. Past seasons are kept for 7 days, the
+  current championships 30 minutes, the calendar 6 hours, a new result 15 minutes (6 hours once it is 3 days old).
+- **Failures:** a short `Retry-After` is waited out once and a longer one respected; what failed isn't asked for again
+  for a minute, and after three failures in a row the source is left alone for 15 minutes (`FailurePause`). Meanwhile
+  the last known data is served with `outdated: true`, which the page says; without any, the answer is a `503` and the
+  page offers a retry. The cache is in memory, so a restart empties it.
+
+**Checking it against the real API.** The normal tests never reach the internet. This one does: it goes through the
+app's own client and compares finished seasons with known facts (PowerShell, from `backend/`):
+
+```powershell
+$env:F1_LIVE_TESTS = '1'; dotnet test tests/CanliSkor.Infrastructure.Tests --filter JolpicaLive; $env:F1_LIVE_TESTS = $null
+```
+
+On a running server, `/api/f1/seasons` answers `200` with the years if the source can be reached and `503` if not. Check
+that after deploying too: some sites answer a home connection but not a hosting provider's.
+
 ### Languages and themes
 
 The header has two switches. **Language:** English or Turkish; a browser set to Turkish starts in Turkish. Every
@@ -279,6 +318,8 @@ can't be loaded is left out. A club that plays in several followed competitions 
 league, so its page opens with its league table. Names that start with the query come first; at most 20 results.
 
 ## Data source
+
+Football comes from ESPN, described here; Formula 1 from Jolpica-F1 ([above](#formula-1)).
 
 ESPN's public JSON API (no key required), e.g.
 `https://site.api.espn.com/apis/site/v2/sports/soccer/tur.1/scoreboard?dates=YYYYMMDD`.
@@ -401,6 +442,12 @@ merged in from `/live`.
 | `GET /api/leagues/{code}/teams/{teamId}` | A team: `{ team, isNationalTeam, standingSummary, stadium, stadiumCity, recentMatches, upcomingMatches, competitions, lastUpdatedUtc }`. Matches have the same shape as in `/api/matches` and cover every competition the team plays in; `competitions` names them (`[{ code, name }]`) |
 | `GET /api/leagues/{code}/players/{playerId}` | A player: `{ id, name, jersey, position, nationality, flagUrl, age, heightCm, team, competitions, lastUpdatedUtc }`; each competition `{ name, leagueCode, teamName, starts, substituteAppearances, goals, assists, shots, shotsOnTarget, yellowCards, redCards, foulsCommitted, foulsSuffered, offsides, cleanSheets, saves, goalsConceded }` (the last three for goalkeepers only; `404` if unknown) |
 | `GET /api/leagues/{code}/teams/{teamId}/squad` | A team's squad: `{ teamId, teamName, players, lastUpdatedUtc }`, each player `{ id, name, jersey, position, age, nationality }` (`404` if unknown, `503` if ESPN is down and nothing is cached) |
+| `GET /api/f1/seasons` | Formula 1 seasons, newest first: `{ seasons }`. This and the other `/api/f1` answers also have `lastUpdatedUtc` and `outdated` (`503` if the source is down and nothing is cached) |
+| `GET /api/f1/seasons/{year}/races` | The season's races: `{ season, races }`, each `{ round, raceName, circuit, locality, country, date, start, status, sessions, winners }` with `status` one of `Upcoming`, `InProgress`, `Finished`; `start` is `null` before 2005 |
+| `GET /api/f1/seasons/{year}/races/{round}` | One race: `{ season, race, results }`, each result `{ position, outcome, driver, team, number, grid, laps, lapsBehind, points, time, reason, fastestLap }`; no results until they are known (`404` if there is no such race) |
+| `GET /api/f1/seasons/{year}/races/{round}/sprint` | The same for the sprint (`404` if there is none) |
+| `GET /api/f1/seasons/{year}/standings/drivers` | `{ season, rows }`, each row `{ position, driver, teams, points, wins }`; `position` is `null` for an unranked driver |
+| `GET /api/f1/seasons/{year}/standings/constructors` | `{ season, rows }`, each row `{ position, id, team, points, wins }`; no rows before 1958 |
 | `GET /api/push/key` | Server's VAPID public key (`{ publicKey }`) for Web Push subscriptions |
 | `PUT /api/push/subscription` | Registers or updates a browser Web Push or Android FCM subscriber and its followed teams/matches/muted matches (rate-limited, body capped at 32 KB) |
 | `DELETE /api/push/subscription?endpoint=` | Removes a subscriber by its push endpoint or FCM token (rate-limited) |
@@ -451,5 +498,18 @@ Recommended client flow: connect, subscribe, then load `GET /api/matches` and ap
   "ErrorRetryInterval": "00:01:00"
 }
 ```
+
+Formula 1 needs no key and no setting; these are the defaults:
+
+```json
+"Jolpica": {
+  "BaseUrl": "https://api.jolpi.ca/ergast/f1/",
+  "UserAgent": "LiveScoresApp/1.0",
+  "MaxRequestsPerHour": 400
+}
+```
+
+Jolpica asks each app to send a name and version of its own. To use another, change `UserAgent` or set the environment
+variable `Jolpica__UserAgent` (on Render under Environment), in the form `Name/1.0`.
 
 Options are validated at startup; invalid values stop the app with a clear error.
