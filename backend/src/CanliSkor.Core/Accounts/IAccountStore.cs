@@ -50,7 +50,8 @@ public interface IAccountStore
 
     /// <summary>
     /// Notes a link for the account with this address, if there is one, the link makes sense for it and it hasn't had
-    /// too many. One statement either way, so the time it takes doesn't tell whether there is an account.
+    /// too many, also when several ask at once. The same statements either way, so the time it takes doesn't tell whether
+    /// there is an account.
     /// </summary>
     /// <returns>The address to send it to; null if none is to be sent.</returns>
     Task<string?> AddLinkAsync(NewLink link, CancellationToken cancellationToken = default);

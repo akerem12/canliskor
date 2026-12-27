@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using CanliSkor.Api.Security;
+using CanliSkor.Core.Accounts;
 using CanliSkor.Infrastructure.Tests.Storage;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CanliSkor.Api.Tests.Accounts;
 
@@ -96,6 +98,34 @@ public class RegistrationTests
         Assert.Equal(1L, await site.Database.ScalarAsync("select count(*) from users"));
         Assert.Equal(1L, await site.Database.ScalarAsync("select count(*) from auth_tokens"));
         Assert.Equal((HttpStatusCode.OK, null), await site.Browser().VerifyAsync(await site.Mails.LinkForAsync(Ada)).AnswerAsync());
+    }
+
+    /// <summary>Straight at the database, where nothing before it spreads the requests out.</summary>
+    [PostgresFact]
+    public async Task However_many_ask_at_once_the_limits_on_links_hold()
+    {
+        await using var site = await AccountSite.StartAsync();
+        await site.Browser().PostAsync("/api/auth/register", Answers.Registration(Ada));
+        var store = site.Server.Services.GetRequiredService<IAccountStore>();
+        var address = (string)(await site.Database.ScalarAsync("select normalized_email from users"))!;
+        var now = site.Time.GetUtcNow();
+
+        // Between two mails there is a pause.
+        for (var round = 1; round <= 10; round++)
+        {
+            now += TimeSpan.FromMinutes(2);
+            Assert.Equal(1, await MadeAtOnceAsync(TimeSpan.FromMinutes(1), perDay: 1000));
+        }
+
+        // And there are only so many a day: eleven so far.
+        Assert.Equal(4, await MadeAtOnceAsync(TimeSpan.Zero, perDay: 15));
+
+        async Task<int> MadeAtOnceAsync(TimeSpan cooldown, int perDay)
+        {
+            var links = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => Task.Run(() => store.AddLinkAsync(
+                new NewLink(address, LinkPurpose.VerifyEmail, Guid.NewGuid().ToString("N"), now, now.AddDays(1), cooldown, perDay)))));
+            return links.Count(to => to is not null);
+        }
     }
 
     [PostgresFact]

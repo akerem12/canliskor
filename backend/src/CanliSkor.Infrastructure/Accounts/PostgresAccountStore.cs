@@ -17,6 +17,9 @@ internal sealed class PostgresAccountStore(NpgsqlDataSource dataSource, IOptions
         s.revoked_at is null and s.expires_at > $1 and (s.remembered or s.last_seen_at > $2) and s.security_stamp = u.security_stamp
         """;
 
+    /// <summary>Sets the locks of <see cref="AddLinkAsync"/> apart from others that are taken by two numbers.</summary>
+    private const int LinkTurns = 1;
+
     private const string FromSessions = "from user_sessions s join users u on u.id = s.user_id join devices d on d.id = s.device_id";
 
     public Task<AccountSession?> FindSessionAsync(string tokenHash, DateTimeOffset now, CancellationToken cancellationToken = default) =>
@@ -178,7 +181,20 @@ internal sealed class PostgresAccountStore(NpgsqlDataSource dataSource, IOptions
 
     public Task<string?> AddLinkAsync(NewLink link, CancellationToken cancellationToken = default) => StorageCall.RunAsync(async () =>
     {
-        await using var command = Command("""
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        // Requests about one address take turns until the commit. At the same time, none would see the others' links, and
+        // each would find itself within the limits. By the address and not by the account's row: an address without an
+        // account is treated the same.
+        await using (var turn = new NpgsqlCommand("select pg_advisory_xact_lock($1, hashtext($2))", connection, transaction))
+        {
+            Fill(turn.Parameters, [LinkTurns, link.NormalizedEmail]);
+            await turn.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        // A statement of its own, as a statement only sees what was committed before it began.
+        await using var command = new NpgsqlCommand("""
             with owner as (
                 select id, email, security_stamp from users u
                 where normalized_email = $1 and ($2 <> 'verify_email' or email_verified_at is null)
@@ -188,9 +204,13 @@ internal sealed class PostgresAccountStore(NpgsqlDataSource dataSource, IOptions
                 insert into auth_tokens (token_hash, user_id, purpose, security_stamp, created_at, expires_at)
                 select $3, id, $2, security_stamp, $4, $5 from owner returning user_id)
             select email from owner join link on link.user_id = owner.id
-            """,
-            link.NormalizedEmail, Name(link.Purpose), link.TokenHash, link.Now, link.ExpiresAt, link.Now - link.Cooldown, link.Now.AddDays(-1), (long)link.PerDay);
-        return (string?)await command.ExecuteScalarAsync(cancellationToken);
+            """, connection, transaction);
+        Fill(
+            command.Parameters,
+            [link.NormalizedEmail, Name(link.Purpose), link.TokenHash, link.Now, link.ExpiresAt, link.Now - link.Cooldown, link.Now.AddDays(-1), (long)link.PerDay]);
+        var to = (string?)await command.ExecuteScalarAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return to;
     });
 
     public Task RestampLinkAsync(string tokenHash, string securityStamp, CancellationToken cancellationToken = default) =>
