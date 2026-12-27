@@ -74,16 +74,6 @@ export const LeagueLogo = memo(function LeagueLogo({ code, size = 18, className 
   return <GlobeIcon size={Math.max(12, size - 2)} className={`league-logo league-logo--icon${extra}`} />
 })
 
-/** What stands before a league's name: the flag of its country, or for a competition across countries its own logo. */
-export function LeagueMark({ code, size = 20 }: { code: string; size?: number }) {
-  const flagUrl = countryFlagUrl(code)
-  const [failedUrl, setFailedUrl] = useState<string | null>(null)
-
-  return flagUrl && failedUrl !== flagUrl
-    ? <Picture className="flag" url={flagUrl} size={size} onBroken={() => setFailedUrl(flagUrl)} />
-    : <LeagueLogo code={code} size={size} />
-}
-
 function initialsOf(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
   if (parts.length === 0) return '?'

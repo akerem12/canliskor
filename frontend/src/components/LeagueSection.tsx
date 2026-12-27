@@ -4,7 +4,7 @@ import { FavoriteButton } from '../favorites/FavoriteButton'
 import { leaguePlace } from '../i18n/names'
 import { useI18n } from '../i18n/useI18n'
 import type { Route } from '../route'
-import { LeagueMark } from './common'
+import { LeagueLogo } from './common'
 import { ChevronDownIcon, TableIcon } from './Icons'
 import { MatchRow } from './MatchRow'
 
@@ -37,7 +37,7 @@ export const LeagueSection = memo(function LeagueSection({
     <section className="league" aria-label={league.name}>
       <header className="league__header">
         <h2>
-          <LeagueMark code={league.code} />
+          <LeagueLogo code={league.code} size={22} />
           <button className="league__name" onClick={open}>{league.name}</button>
           {place && <span className="league__place">{place}</span>}
           <FavoriteButton league={{ code: league.code, name: league.name }} />

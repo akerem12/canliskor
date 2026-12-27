@@ -1,3 +1,6 @@
+import superLigDark from './assets/super-lig-dark.svg'
+import superLig from './assets/super-lig.svg'
+
 // Domestic competitions carry their country in their code: "tur.1" is Türkiye's first tier, "bra.2" Brazil's second.
 // Competitions across countries ("uefa.champions", "fifa.friendly") have none.
 
@@ -23,10 +26,15 @@ export interface LeagueLogoSet {
 
 const EspnLeagueLogoBase = 'https://a.espncdn.com/i/leaguelogos/soccer'
 
+// ESPN still has the Süper Lig's logo from 2019, with a sponsor it no longer has. This is the emblem in use since 2024,
+// from Wikimedia Commons ("Trendyol Süper Lig logo dikey.svg", public domain there), without the lettering under it.
+const ownLogos: Readonly<Record<string, LeagueLogoSet>> = {
+  'tur.1': { light: superLig, dark: superLigDark },
+}
+
 // Competition code → ESPN official logo id. Every followed league is verified in both 500 and 500-dark.
 const leagueLogoIds: Readonly<Record<string, { id: number; hasDark?: boolean }>> = {
-  // Followed competitions
-  'tur.1': { id: 18 },
+  // Followed competitions (the Süper Lig's is above)
   'eng.1': { id: 23 },
   'esp.1': { id: 15 },
   'uefa.champions': { id: 2 },
@@ -65,6 +73,8 @@ const leagueLogoIds: Readonly<Record<string, { id: number; hasDark?: boolean }>>
 
 /** Official competition logo URLs for light and dark themes; null if unknown. */
 export function leagueLogoUrls(leagueCode: string): LeagueLogoSet | null {
+  const own = ownLogos[leagueCode]
+  if (own) return own
   const entry = leagueLogoIds[leagueCode]
   if (!entry) return null
   const light = `${EspnLeagueLogoBase}/500/${entry.id}.png`

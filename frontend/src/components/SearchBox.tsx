@@ -8,7 +8,7 @@ import { useFavorites } from '../favorites/useFavorites'
 import { findLeagues, localizeNames, searchQueryFor } from '../i18n/names'
 import { useI18n } from '../i18n/useI18n'
 import type { Route } from '../route'
-import { EmptyState, LeagueMark, Skeleton, TeamLogo } from './common'
+import { EmptyState, LeagueLogo, Skeleton, TeamLogo } from './common'
 import { AlertTriangleIcon, CloseIcon, SearchIcon } from './Icons'
 
 /** The server ignores shorter queries. */
@@ -193,7 +193,7 @@ function LeagueItem({ league, onGo }: { league: { code: string; name: string }; 
   return (
     <li>
       <button className="search__item" data-result onClick={() => onGo({ view: 'league', leagueCode: league.code })}>
-        <LeagueMark code={league.code} size={24} />
+        <LeagueLogo code={league.code} size={24} />
         <span className="search__name">{league.name}</span>
       </button>
       <FavoriteButton league={{ code: league.code, name: league.name }} />

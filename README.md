@@ -460,7 +460,8 @@ ESPN's public JSON API (no key required), e.g.
 `https://site.api.espn.com/apis/site/v2/sports/soccer/tur.1/scoreboard?dates=YYYYMMDD`.
 
 This is an unofficial, non-commercial hobby project. It is not affiliated with or endorsed by ESPN or by any club,
-league or federation; team names and crests belong to their owners and are shown straight from ESPN's servers. The
+league or federation; team names, crests and league logos belong to their owners and are shown straight from ESPN's
+servers, except the Süper Lig's emblem: ESPN has an old one, so the present one is in `frontend/src/assets`. The
 API is undocumented and not offered for third-party use, so the app is deliberately gentle with it (everything is
 cached, at most a few requests run at a time) and will be taken down on request.
 

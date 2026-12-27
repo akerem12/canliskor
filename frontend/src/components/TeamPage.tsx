@@ -15,7 +15,7 @@ import { formGuide, isFriendly, resultFor } from '../teamForm'
 import { seasonTimeline, timelinePoints } from '../teamTimeline'
 import { formatMatchDate, formatNumericDate, formatTime } from '../time'
 import { tabFromUrl, writeTabToUrl } from '../urlTab'
-import { EmptyState, LeagueMark, Picture, PlayerAvatar, Skeleton, TeamLogo } from './common'
+import { EmptyState, LeagueLogo, Picture, PlayerAvatar, Skeleton, TeamLogo } from './common'
 import { BarChartIcon, CalendarIcon, MapPinIcon, ShieldIcon, StadiumIcon } from './Icons'
 import { ClubLeadersSection } from './LeadersPanel'
 import { OddsStrip } from './Odds'
@@ -227,7 +227,7 @@ function Hero({ profile, league, competitions, onNavigate }: {
           </span>
         )}
         <span>
-          <LeagueMark code={home ?? profile.leagueCode} size={16} /> {leagueLine}
+          <LeagueLogo code={home ?? profile.leagueCode} size={16} /> {leagueLine}
         </span>
       </div>
 
@@ -331,7 +331,7 @@ function MatchCard({ label, match, competitions, onNavigate }: {
   const content = (
     <>
       <span className="match-card__league">
-        <LeagueMark code={match.leagueCode} size={15} />
+        <LeagueLogo code={match.leagueCode} size={15} />
         <span className="match-card__league-name"><CompetitionLabel match={match} competitions={competitions} /></span>
       </span>
       <span className="match-card__body">

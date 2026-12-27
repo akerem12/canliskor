@@ -4,7 +4,7 @@ import { useFetch } from '../api/useFetch'
 import { useFavorites } from '../favorites/useFavorites'
 import { useI18n } from '../i18n/useI18n'
 import type { Route } from '../route'
-import { LeagueMark, Skeleton, TeamLogo } from './common'
+import { LeagueLogo, Skeleton, TeamLogo } from './common'
 import { ChevronRightIcon, PlusIcon, StarIcon } from './Icons'
 
 /** How many leagues are listed; the page behind "All leagues" has every one. */
@@ -42,7 +42,7 @@ export function LeftSidebar({ leagues, route, onSearch, onNavigate }: Props) {
             return (
               <li key={code}>
                 <button className={itemClass(active)} aria-current={active ? 'page' : undefined} onClick={() => onNavigate({ view: 'league', leagueCode: code })}>
-                  <LeagueMark code={code} />
+                  <LeagueLogo code={code} size={20} />
                   <span className="rail-list__name">{name}</span>
                   {favoriteCodes.has(code) && <StarIcon filled size={13} className="rail-list__star" />}
                   {count > 0 && <span className="rail-list__count" title={t.sidebar.matchCount(count)}>{count}<span className="visually-hidden"> {t.sidebar.matchUnit}</span></span>}

@@ -10,7 +10,7 @@ import { matchDays, openingDay } from '../leagueTimeline'
 import type { Route } from '../route'
 import { formatDayLabel, formatLongDate, istanbulToday } from '../time'
 import { tabFromUrl, writeTabToUrl } from '../urlTab'
-import { EmptyState, LeagueMark, Skeleton } from './common'
+import { EmptyState, LeagueLogo, Skeleton } from './common'
 import { BarChartIcon, CalendarIcon, ChevronRightIcon, TrophyIcon } from './Icons'
 import { LeagueLeadersSection } from './LeadersPanel'
 import { MatchRow } from './MatchRow'
@@ -41,7 +41,7 @@ export function LeaguesPage({ onNavigate }: { onNavigate: (route: Route) => void
             <li key={league.code}>
               <button className="league-list__item" onClick={() => onNavigate({ view: 'league', leagueCode: league.code })}>
                 <span className="league-list__label">
-                  <LeagueMark code={league.code} size={24} />
+                  <LeagueLogo code={league.code} size={24} />
                   <span>{league.name}</span>
                 </span>
                 <ChevronRightIcon size={16} className="league-list__chevron" />
@@ -105,7 +105,7 @@ export function LeaguePage({ leagueCode, leagueName, onNavigate, onBack }: Leagu
         <button className="page__crumb" onClick={() => onNavigate({ view: 'leagues' })}>{t.leagues.all}</button>
       </header>
       <h2 className="page__title">
-        <LeagueMark code={leagueCode} size={28} />
+        <LeagueLogo code={leagueCode} size={28} />
         <span>{name}</span>
         <FavoriteButton league={{ code: leagueCode, name }} size="large" />
       </h2>

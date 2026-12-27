@@ -3,7 +3,7 @@ import type { Match, Team } from '../api/types'
 import { isInPlay } from '../api/types'
 import { useI18n } from '../i18n/useI18n'
 import { formatMatchDate, formatTime } from '../time'
-import { LeagueMark, TeamLogo } from './common'
+import { LeagueLogo, TeamLogo } from './common'
 import { ChevronRightIcon, MapPinIcon } from './Icons'
 
 /** The stands of a stadium seen from the pitch: rims, rows of seats and the lights along the roof. Only decoration. */
@@ -47,7 +47,7 @@ export function MatchHero({ match, leagueName, venue, before, actions, onOpenLea
     Postponed: t.status.postponed,
     Cancelled: t.status.cancelled,
   }[match.status]
-  const league = <><LeagueMark code={match.leagueCode} size={18} /><span>{leagueName}</span></>
+  const league = <><LeagueLogo code={match.leagueCode} size={18} /><span>{leagueName}</span></>
 
   return (
     <div className="stadium">

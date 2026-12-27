@@ -7,7 +7,7 @@ import type { Team } from '../api/types'
 import { isInPlay } from '../api/types'
 import { useFetch } from '../api/useFetch'
 import { OddsStrip } from '../components/Odds'
-import { EmptyState, LeagueMark, Skeleton, TeamLogo } from '../components/common'
+import { EmptyState, LeagueLogo, Skeleton, TeamLogo } from '../components/common'
 import { CalendarIcon, MapPinIcon, StarIcon } from '../components/Icons'
 import { localizeNames } from '../i18n/names'
 import { useI18n } from '../i18n/useI18n'
@@ -303,7 +303,7 @@ function QuickBar({ favorites, filter, onPick, onNavigate }: {
               aria-pressed={active}
               onClick={() => onPick(active ? null : { kind: 'league', code: league.code })}
             >
-              <LeagueMark code={league.code} size={18} />
+              <LeagueLogo code={league.code} size={18} />
               {league.name}
             </button>
           )
@@ -371,7 +371,7 @@ function FeedCard({ item, teamLeague, canOpenMatch, onNavigate }: {
     <>
       <span className="feed__meta">
         <span className="feed__league">
-          <LeagueMark code={match.leagueCode} size={15} />
+          <LeagueLogo code={match.leagueCode} size={15} />
           <span>{leagueName}</span>
         </span>
         <span>{formatMatchDate(match.kickoff, t)}</span>

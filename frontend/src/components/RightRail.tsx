@@ -6,7 +6,7 @@ import { useI18n } from '../i18n/useI18n'
 import { domesticLeague } from '../leagueCountry'
 import type { Route } from '../route'
 import { formatTime } from '../time'
-import { LeagueMark, Skeleton, TeamLogo } from './common'
+import { LeagueLogo, Skeleton, TeamLogo } from './common'
 import { ChevronRightIcon } from './Icons'
 import { MiniTable } from './MiniTable'
 
@@ -90,7 +90,7 @@ function TableCard({ leagueCode, onNavigate }: { leagueCode: string; onNavigate:
     <section className="rail-card" aria-label={t.leagues.standings}>
       <header className="rail-card__head">
         <h2 className="rail-card__title-truncate">
-          <LeagueMark code={leagueCode} size={18} />
+          <LeagueLogo code={leagueCode} size={18} />
           <span>{standings.data?.leagueName ?? t.leagues.standings}</span>
         </h2>
       </header>
