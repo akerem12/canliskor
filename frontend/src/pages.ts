@@ -2,7 +2,6 @@
 
 import { lazyPage } from './lazyPage'
 import { loadPlayerDialog } from './players/loadPlayerDialog'
-import { QuickMatchPanel } from './quick/QuickMatchPanel'
 import type { Route } from './route'
 
 const f1 = () => import('./f1/pages')
@@ -31,6 +30,6 @@ export const preloadPage = (route: Route) => pageOf[route.view]?.preload()
 
 /** The pages of football, which most visitors go to next. Called when the scores are there and nothing else is waiting. */
 export function preloadFootball() {
-  for (const page of [QuickMatchPanel, MatchPage, LeaguePage, TeamPage, FavoritesPage]) page.preload()
+  for (const page of [MatchPage, LeaguePage, TeamPage, FavoritesPage]) page.preload()
   void loadPlayerDialog().catch(() => {})
 }

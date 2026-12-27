@@ -12,24 +12,20 @@ interface Props {
   league: LeagueMatches
   recentGoals: ReadonlySet<string>
   showOdds: boolean
-  /** The match shown beside the list, in whichever league. */
-  selectedId: string | null
   collapsed: boolean
   onToggle: (leagueCode: string) => void
-  onSelect: (match: Match) => void
+  onOpen: (match: Match) => void
   onNavigate: (route: Route) => void
 }
 
-/** A goal or a selection in another league changes nothing here. */
+/** A goal in another league changes nothing here. */
 const looksTheSame = (before: Props, now: Props) =>
   before.league === now.league && before.showOdds === now.showOdds && before.collapsed === now.collapsed
-  && before.onToggle === now.onToggle && before.onSelect === now.onSelect && before.onNavigate === now.onNavigate
-  && now.league.matches.every(match =>
-    before.recentGoals.has(match.id) === now.recentGoals.has(match.id)
-    && (before.selectedId === match.id) === (now.selectedId === match.id))
+  && before.onToggle === now.onToggle && before.onOpen === now.onOpen && before.onNavigate === now.onNavigate
+  && now.league.matches.every(match => before.recentGoals.has(match.id) === now.recentGoals.has(match.id))
 
 export const LeagueSection = memo(function LeagueSection({
-  league, recentGoals, showOdds, selectedId, collapsed, onToggle, onSelect, onNavigate,
+  league, recentGoals, showOdds, collapsed, onToggle, onOpen, onNavigate,
 }: Props) {
   const { t, language } = useI18n()
   const listId = useId()
@@ -69,8 +65,7 @@ export const LeagueSection = memo(function LeagueSection({
             match={match}
             justScored={recentGoals.has(match.id)}
             showOdds={showOdds}
-            selected={selectedId === match.id}
-            onSelect={onSelect}
+            onOpen={onOpen}
           />
         ))}
       </ul>

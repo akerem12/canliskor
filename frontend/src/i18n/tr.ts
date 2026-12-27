@@ -154,17 +154,6 @@ export const tr: Dictionary = {
       defenseDiscipline: 'Savunma ve Disiplin',
     },
   },
-  quick: {
-    title: 'Maç detayı',
-    tabs: { summary: 'Özet', stats: 'İstatistik', standings: 'Puan durumu' },
-    open: 'Maç detayı',
-    statsTitle: 'Maç istatistikleri',
-    allStats: 'Tüm istatistikler',
-    noStats: 'Bu maç için istatistik yok.',
-    noMoments: 'Henüz gol ya da kart yok.',
-    postponed: 'Bu maç ertelendi.',
-    cancelled: 'Bu maç iptal edildi.',
-  },
   odds: {
     title: 'Maç oranları',
     closing: 'Kapanış oranları',

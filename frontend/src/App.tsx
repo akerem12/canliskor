@@ -28,11 +28,6 @@ import type { MatchFilter } from './matchFilter'
 import { countLive, filterLeagues, matchFilters } from './matchFilter'
 import { useShowOdds } from './oddsPreference'
 import { AccountPage, F1DriverPage, F1Page, F1RacePage, F1TeamPage, FavoritesPage, LeaguePage, LeaguesPage, MatchPage, preloadFootball, PrivacyPage, TeamPage } from './pages'
-import { QuickMatchPanel } from './quick/QuickMatchPanel'
-import { QuickSheet } from './quick/QuickSheet'
-import type { MatchRef } from './quick/selection'
-import { findMatch, refOf } from './quick/selection'
-import { useQuickMatch } from './quick/useQuickMatch'
 import type { Route } from './route'
 import { routeFromSearch, routeToSearch, sameRoute } from './route'
 import { addDays, formatTime, istanbulToday } from './time'
@@ -61,30 +56,19 @@ interface AppHistoryState {
   inApp?: boolean
   /** Where the page was scrolled to when it was left. */
   scroll?: number
-  /** The match that lay over the list. It is an entry of its own, so that Back closes it. */
-  sheet?: MatchRef
 }
 
 const historyState = () => (window.history.state ?? {}) as AppHistoryState
 
-interface Place {
-  route: Route
-  sheet: MatchRef | null
-}
-
-const placeFromHistory = (): Place => ({ route: routeFromSearch(window.location.search), sheet: historyState().sheet ?? null })
-
-const rememberScroll = () => window.history.replaceState({ ...historyState(), scroll: window.scrollY } satisfies AppHistoryState, '')
-
 /** The open page, in step with the URL and the browser's Back and Forward. */
 function useRoute() {
-  const [place, setPlace] = useState(placeFromHistory)
+  const [route, setRoute] = useState<Route>(() => routeFromSearch(window.location.search))
   const returnTo = useRef<number | null>(null)
 
   useEffect(() => {
     const onPopState = () => {
       returnTo.current = historyState().scroll ?? null
-      setPlace(placeFromHistory())
+      setRoute(routeFromSearch(window.location.search))
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
@@ -94,14 +78,14 @@ function useRoute() {
   useLayoutEffect(() => {
     if (returnTo.current !== null) window.scrollTo({ top: returnTo.current, behavior: 'instant' })
     returnTo.current = null
-  }, [place])
+  }, [route])
 
   const navigate = useCallback((next: Route) => {
     if (sameRoute(next, routeFromSearch(window.location.search))) return
     const url = window.location.pathname + routeToSearch(next, window.location.search)
-    rememberScroll()
+    window.history.replaceState({ ...historyState(), scroll: window.scrollY } satisfies AppHistoryState, '')
     window.history.pushState({ inApp: true } satisfies AppHistoryState, '', url)
-    setPlace({ route: next, sheet: null })
+    setRoute(next)
     window.scrollTo(0, 0)
   }, [])
 
@@ -112,22 +96,11 @@ function useRoute() {
     } else {
       const home: Route = { view: 'matches' }
       window.history.replaceState(null, '', window.location.pathname + routeToSearch(home, window.location.search))
-      setPlace({ route: home, sheet: null })
+      setRoute(home)
     }
   }, [])
 
-  const openSheet = useCallback((sheet: MatchRef) => {
-    rememberScroll()
-    window.history.pushState({ inApp: true, sheet } satisfies AppHistoryState, '')
-    setPlace(current => ({ ...current, sheet }))
-  }, [])
-
-  const closeSheet = useCallback(() => {
-    if (historyState().sheet) window.history.back()
-    else setPlace(current => ({ ...current, sheet: null }))
-  }, [])
-
-  return { ...place, navigate, back, openSheet, closeSheet }
+  return { route, navigate, back }
 }
 
 /** A key pressed while typing belongs to the field. */
@@ -153,7 +126,7 @@ export default function App() {
     if (!next.delete(code)) next.add(code)
     return next
   }), [])
-  const { route, sheet, navigate, back, openSheet, closeSheet } = useRoute()
+  const { route, navigate, back } = useRoute()
   const { t, language } = useI18n()
   const hasPanel = useMediaQuery(PanelWidth)
   const hasSidebar = useMediaQuery(SidebarWidth)
@@ -164,12 +137,13 @@ export default function App() {
     }
   }, [route.view, t.common.siteTitle])
 
-  const { favorites, status: favoritesStatus } = useFavorites()
+  const { favorites } = useFavorites()
   const favoriteTeamIds = useMemo(() => new Set(favorites.teams.map(t => t.teamId)), [favorites.teams])
 
   // Alerts listen to every live update; a click on one opens the match.
-  const alerts = useAlertsController(favoriteTeamIds, match => navigate({ view: 'match', leagueCode: match.leagueCode, matchId: match.id }), t, language)
-  const { leagues, loaded, completeness, missingLeagues, status, date, recentGoals, error, watchMatch, retry } =
+  const openMatch = useCallback((match: Match) => navigate({ view: 'match', leagueCode: match.leagueCode, matchId: match.id }), [navigate])
+  const alerts = useAlertsController(favoriteTeamIds, openMatch, t, language)
+  const { leagues, loaded, completeness, missingLeagues, status, recentGoals, error, watchMatch, retry } =
     useLiveScores(dayOffset, alerts.handleUpdate, alerts.needsOpenPage)
 
   // The scores are what everybody came for. Only once they are there may other pages take up the network.
@@ -182,18 +156,6 @@ export default function App() {
   const leagueOf = (code: string) => leagues.find(l => l.code === code)
   const routeKey = JSON.stringify(route)
   const besideList = route.view === 'matches'
-
-  // An account's favourites may arrive after the matches, and they decide which match is suggested.
-  const canSuggest = loaded && favoritesStatus !== 'loading'
-  const quick = useQuickMatch(leagues, date, canSuggest && leagues.length > 0, favorites, hasPanel)
-  const { pick } = quick
-  const openMatch = useCallback((match: Match) => navigate({ view: 'match', ...refOf(match) }), [navigate])
-  const selectMatch = useCallback((match: Match) => {
-    pick(match, leagues.find(league => league.code === match.leagueCode)?.name)
-    if (!hasPanel) openSheet(refOf(match))
-  }, [pick, leagues, hasPanel, openSheet])
-  // The sheet may be one from the browser's history, of another match than the last one chosen.
-  const sheetMatch = sheet && (findMatch(leagues, sheet) ?? (quick.selected?.matchId === sheet.matchId ? quick.match : undefined))
 
   const [isSearchOpen, setIsSearchOpen] = useState(false)
   const openSearch = useCallback(() => {
@@ -317,10 +279,9 @@ export default function App() {
               error={error}
               onRetry={retry}
               recentGoals={recentGoals}
-              selectedId={hasPanel ? quick.selected?.matchId ?? null : null}
               collapsed={collapsed}
               onToggleLeague={toggleLeague}
-              onSelect={selectMatch}
+              onOpen={openMatch}
               onNavigate={navigate}
             />
           )}
@@ -334,25 +295,12 @@ export default function App() {
         </div>
 
         {hasPanel && (
-          <aside className="aside-col" aria-label={besideList ? t.quick.title : t.rightRail.upcoming}>
+          <aside className="aside-col" aria-label={t.rightRail.upcoming}>
             <RightRail
               leagues={leagues}
               isReady={loaded && completeness !== 'Loading'}
-              canSuggest={canSuggest}
               route={route}
-              quick={besideList && quick.selected && (
-                <QuickMatchPanel
-                  selected={quick.selected}
-                  match={quick.match}
-                  isListed={quick.isListed}
-                  leagueName={quick.leagueName}
-                  isPicked={quick.isPicked}
-                  watchMatch={watchMatch}
-                  onEngage={quick.engage}
-                  onNavigate={navigate}
-                />
-              )}
-              onSelect={besideList ? selectMatch : openMatch}
+              onOpen={openMatch}
               onNavigate={navigate}
             />
           </aside>
@@ -360,18 +308,6 @@ export default function App() {
       </div>
 
       {menu('bottomnav')}
-      {sheet && besideList && !hasPanel && (
-        <QuickSheet
-          selected={sheet}
-          match={sheetMatch ?? undefined}
-          isListed={findMatch(leagues, sheet) !== undefined}
-          leagueName={leagueOf(sheet.leagueCode)?.name ?? quick.leagueName}
-          isPicked
-          watchMatch={watchMatch}
-          onNavigate={navigate}
-          onClose={closeSheet}
-        />
-      )}
       {isSearchOpen && <SearchSheet onNavigate={navigate} onClose={() => setIsSearchOpen(false)} />}
       <div className="toasts">
         <Notice />
@@ -399,17 +335,16 @@ interface MatchListProps {
   error: string | null
   onRetry: () => void
   recentGoals: ReadonlySet<string>
-  selectedId: string | null
   collapsed: ReadonlySet<string>
   onToggleLeague: (code: string) => void
-  onSelect: (match: Match) => void
+  onOpen: (match: Match) => void
   onNavigate: (route: Route) => void
 }
 
 /** The matches of one day, grouped by league. Leagues without a match that day aren't listed here. */
 function MatchList({
   dayOffset, onDayChange, filter, onFilterChange, leagues, loaded, completeness, missingLeagues, offline, error, onRetry, recentGoals,
-  selectedId, collapsed, onToggleLeague, onSelect, onNavigate,
+  collapsed, onToggleLeague, onOpen, onNavigate,
 }: MatchListProps) {
   const { t } = useI18n()
   // A server that has just started may answer before it has any matches itself: that isn't a day without matches yet.
@@ -482,8 +417,7 @@ function MatchList({
                       match={match}
                       justScored={recentGoals.has(match.id)}
                       showOdds={showOdds}
-                      selected={selectedId === match.id}
-                      onSelect={onSelect}
+                      onOpen={onOpen}
                     />
                   ))}
                 </ul>
@@ -495,10 +429,9 @@ function MatchList({
                 league={league}
                 recentGoals={recentGoals}
                 showOdds={showOdds}
-                selectedId={selectedId}
                 collapsed={collapsed.has(league.code)}
                 onToggle={onToggleLeague}
-                onSelect={onSelect}
+                onOpen={onOpen}
                 onNavigate={onNavigate}
               />
             ))}

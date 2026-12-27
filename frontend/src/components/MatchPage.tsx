@@ -118,7 +118,6 @@ export function MatchPage({ leagueCode, matchId, leagueName, pushed, watchMatch,
           match={match}
           leagueName={leagueName ?? leagueCode}
           venue={detail?.info?.venue ?? match.venue}
-          crest={64}
           before={<button className="page__back" onClick={onClose}>{t.common.back}</button>}
           actions={<MatchAlertButton match={match} />}
           onOpenLeague={() => onNavigate({ view: 'league', leagueCode })}

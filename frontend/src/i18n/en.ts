@@ -155,17 +155,6 @@ export const en = {
       defenseDiscipline: 'Defense & Discipline',
     },
   },
-  quick: {
-    title: 'Match details',
-    tabs: { summary: 'Summary', stats: 'Statistics', standings: 'Standings' },
-    open: 'Match details',
-    statsTitle: 'Match statistics',
-    allStats: 'All statistics',
-    noStats: 'There are no statistics for this match.',
-    noMoments: 'No goals or cards yet.',
-    postponed: 'This match has been postponed.',
-    cancelled: 'This match has been cancelled.',
-  },
   odds: {
     title: 'Match odds',
     closing: 'Closing odds',

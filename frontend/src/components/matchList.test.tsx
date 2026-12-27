@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AlertsContextValue } from '../alerts/useAlerts'
 import { AlertsContext } from '../alerts/useAlerts'
-import type { Match, MatchEvent } from '../api/types'
+import type { Match } from '../api/types'
 import type { Favorites } from '../favorites/favorites'
 import { noFavorites } from '../favorites/favorites'
 import { FavoritesContext } from '../favorites/useFavorites'
@@ -10,13 +10,11 @@ import type { Language } from '../i18n/language'
 import { dictionaries } from '../i18n/language'
 import { I18nContext } from '../i18n/useI18n'
 import { PlayerProfileContext } from '../players/usePlayerProfile'
-import { useQuickMatch } from '../quick/useQuickMatch'
 import { league, match, team } from '../testMatch'
 import { stubDevice } from '../testDevice'
 import { ConnectionNotice } from './ConnectionBadge'
 import { LeagueSection } from './LeagueSection'
 import { MatchHero } from './MatchHero'
-import { Moments } from './MatchEvents'
 import { MatchRow } from './MatchRow'
 import { StatBars } from './MatchStats'
 
@@ -43,7 +41,7 @@ function show(content: React.ReactNode, { language = 'tr', alerts = {}, favorite
   )
 }
 const row = (shown: Match, props: Partial<React.ComponentProps<typeof MatchRow>> = {}) =>
-  <MatchRow match={shown} justScored={false} showOdds={false} onSelect={nothing} {...props} />
+  <MatchRow match={shown} justScored={false} showOdds={false} onOpen={nothing} {...props} />
 /** What there is to read, without the pictures and the marks. */
 const words = (markup: string) => markup.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
 const odds = { home: 1.5, draw: 4, away: 6, favorite: 'Home' } as Match['odds']
@@ -74,11 +72,6 @@ describe('a row of the list', () => {
   it('has the match and its bell side by side, never one button in the other', () => {
     const buttons = show(row(match('1', 'Live'))).match(/<\/?button/g)
     expect(buttons).toEqual(['<button', '</button', '<button', '</button'])
-  })
-
-  it('marks the one that is shown beside the list', () => {
-    expect(show(row(match('1', 'Live'), { selected: true }))).toMatch(/row--selected.*aria-current="true"/)
-    expect(show(row(match('1', 'Live')))).not.toContain('aria-current')
   })
 
   it('keeps the whole name of a long team at hand, and draws a shield where there is no crest', () => {
@@ -124,7 +117,7 @@ describe('the bell of a match', () => {
 
 describe('a league of the list', () => {
   const section = (collapsed: boolean) => show(
-    <LeagueSection league={{ ...league('tur.1', match('1', 'Live')), name: 'Süper Lig' }} recentGoals={new Set()} showOdds={false} selectedId={null} collapsed={collapsed} onToggle={nothing} onSelect={nothing} onNavigate={nothing} />,
+    <LeagueSection league={{ ...league('tur.1', match('1', 'Live')), name: 'Süper Lig' }} recentGoals={new Set()} showOdds={false} collapsed={collapsed} onToggle={nothing} onOpen={nothing} onNavigate={nothing} />,
   )
 
   it('names itself, its country and its two other buttons', () => {
@@ -132,44 +125,21 @@ describe('a league of the list', () => {
     expect(words(open)).toContain('Süper Lig Türkiye')
     expect(open).toContain('aria-expanded="true"')
     expect(open).toContain('aria-label="Süper Lig: puan durumu"')
-    expect(open).toContain('data-match="1"')
+    expect(open).toContain('class="match"')
   })
 
   it('keeps its head when it is closed', () => {
     expect(section(true)).toContain('aria-expanded="false"')
-    expect(section(true)).not.toContain('data-match')
+    expect(section(true)).not.toContain('class="match"')
   })
 })
 
-describe('the match beside the list', () => {
-  function Suggested({ favorites, enabled = true }: { favorites: Favorites; enabled?: boolean }) {
-    const day = [league('eng.1', match('2', 'Live')), league('tur.1', match('3', 'Live'))]
-    const { selected, isPicked, isListed } = useQuickMatch(day, '2026-12-26', true, favorites, enabled)
-    return JSON.stringify([selected?.matchId ?? null, isPicked, isListed])
-  }
-
-  it('is suggested without counting as chosen, so it is not followed live', () => {
-    const teams = [{ leagueCode: 'tur.1', teamId: '3h', name: 'x', logoUrl: null }]
-    expect(words(show(<Suggested favorites={noFavorites} />))).toBe('[&quot;2&quot;,false,true]')
-    expect(words(show(<Suggested favorites={{ teams, leagues: [] }} />))).toBe('[&quot;3&quot;,false,true]')
-  })
-
-  it('is not even suggested where there is no room for it', () => {
-    expect(words(show(<Suggested favorites={noFavorites} enabled={false} />))).toBe('[null,false,false]')
-  })
-
+describe('the page of a match', () => {
   it('shows the time instead of a score before kick-off, and a stadium only if one is known', () => {
     const before = show(<MatchHero match={match('1')} leagueName="Süper Lig" />)
     expect(before).toContain('stadium__score--time">19:00<')
     expect(words(before)).not.toContain('Stadyum')
     expect(words(show(<MatchHero match={match('1', 'HalfTime')} leagueName="Süper Lig" venue="RAMS Park" />))).toMatch(/2 - 1 Devre arası.*Stadyum: RAMS Park/)
-  })
-
-  it('tells goals and cards from the latest to the first, with the score each goal made', () => {
-    const event = (type: MatchEvent['type'], clock: string, side: MatchEvent['side'], player: string) => ({ type, clock, side, player, playerId: null }) as MatchEvent
-    const told = words(show(<Moments match={match('1', 'Live')} events={[event('Goal', "18'", 'Home', 'Mauro Icardi'), event('YellowCard', "30'", 'Away', 'Fred'), event('PenaltyGoal', "50'", 'Away', 'Edin Dzeko')]} />, { language: 'en' }))
-    expect(told).toMatch(/50.*Dzeko.*Penalty.*1 to 1.*30.*Fred.*Yellow card.*18.*Icardi.*1 to 0/)
-    expect(words(show(<Moments match={match('1', 'Live')} events={[]} />))).toBe('Henüz gol ya da kart yok.')
   })
 
   it('draws no bar where both sides have nothing', () => {

@@ -47,8 +47,6 @@ export interface LiveSessionEvents {
   /** @param previous The match as it was known before, on whichever day; undefined if it wasn't. */
   updated(message: MatchUpdatedMessage, previous: Match | undefined): void
   status(status: ConnectionStatus): void
-  /** The day being shown. */
-  date(date: string): void
   /** Why the last request failed; null after one that didn't. */
   error(error: unknown): void
   /** The live connection's id, null while there is none. */
@@ -366,7 +364,6 @@ export class LiveSession {
     const mine = ++this.asked
     const { offset, dayLoads } = this
     const day = this.day()
-    this.events.date(day)
     this.apply(isQuiet ? { type: 'refreshing' } : { type: 'loading', known: this.days.get(day) })
     if (!isQuiet && this.current?.date !== day) this.current = null
 

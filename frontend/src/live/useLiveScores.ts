@@ -6,7 +6,6 @@ import { MaxDaysAway } from '../components/DateNav'
 import { localizeNames } from '../i18n/names'
 import { useI18n } from '../i18n/useI18n'
 import { onAppActiveChange } from '../native/app'
-import { addDays, istanbulToday } from '../time'
 import { getDayOnce } from './firstDay'
 import { announceAccountChange, setLiveConnection } from './liveConnection'
 import type { ConnectionStatus, WatchedMatch } from './liveSession'
@@ -44,7 +43,6 @@ export type UpdateListener = (message: MatchUpdatedMessage, previous: Match | un
 export function useLiveScores(dayOffset: number, onUpdate: UpdateListener, isNeededHidden: () => boolean) {
   const [state, setState] = useState(initialState)
   const [status, setStatus] = useState<ConnectionStatus>('connecting')
-  const [date, setDate] = useState(() => addDays(istanbulToday(), dayOffset))
   const [recentGoals, setRecentGoals] = useState<ReadonlySet<string>>(new Set())
   const [failure, setFailure] = useState<unknown>(null)
   const { language, t } = useI18n()
@@ -83,7 +81,6 @@ export function useLiveScores(dayOffset: number, onUpdate: UpdateListener, isNee
       {
         scores: setState,
         status: setStatus,
-        date: setDate,
         error: setFailure,
         connection: setLiveConnection,
         accountChanged: announceAccountChange,
@@ -144,7 +141,7 @@ export function useLiveScores(dayOffset: number, onUpdate: UpdateListener, isNee
     loaded: state.loaded,
     completeness: state.completeness,
     missingLeagues: state.missingLeagues,
-    status, date, recentGoals,
+    status, recentGoals,
     error: failure === null ? null : describeError(failure, t),
     watchMatch, retry,
   }

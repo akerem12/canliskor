@@ -54,7 +54,7 @@ export function Stats({ stats }: { stats: MatchStat[] }) {
     <section className="overview" aria-label={t.match.statistics}>
       {groups.map(({ title, items }) => items.length > 0 && (
         <div key={title} className="overview__card overview__card--bars">
-          {title && <h3 className="quick__title">{title}</h3>}
+          {title && <h3 className="overview__title">{title}</h3>}
           <StatBars stats={items} />
         </div>
       ))}

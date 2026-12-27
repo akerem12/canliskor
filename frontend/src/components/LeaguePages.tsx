@@ -257,7 +257,7 @@ function SeasonMatches({ leagueCode, active, onNavigate }: { leagueCode: string;
                   match={match}
                   justScored={false}
                   showOdds={false}
-                  onSelect={openMatch}
+                  onOpen={openMatch}
                 />
               ))}
             </ul>

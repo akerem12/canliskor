@@ -26,8 +26,6 @@ interface Props {
   leagueName: string
   /** The stadium, if known. */
   venue?: string | null
-  /** The size of the crests. */
-  crest?: number
   /** Before the league's name. */
   before?: ReactNode
   /** At the end of the first line. */
@@ -38,7 +36,7 @@ interface Props {
 }
 
 /** The head of a match: its league, both teams, the score or the time it starts, how it stands with it, and where it is played. */
-export function MatchHero({ match, leagueName, venue, crest = 54, before, actions, onOpenLeague, onOpenTeam, children }: Props) {
+export function MatchHero({ match, leagueName, venue, before, actions, onOpenLeague, onOpenTeam, children }: Props) {
   const { t } = useI18n()
   const live = isInPlay(match.status)
   const status = {
@@ -62,7 +60,7 @@ export function MatchHero({ match, leagueName, venue, crest = 54, before, action
         {actions}
       </div>
       <div className="stadium__teams">
-        <HeroTeam team={match.homeTeam} crest={crest} onOpen={onOpenTeam} />
+        <HeroTeam team={match.homeTeam} onOpen={onOpenTeam} />
         <div className="stadium__center">
           {match.score
             ? <span className="stadium__score">{match.score.home}<i>-</i>{match.score.away}</span>
@@ -72,7 +70,7 @@ export function MatchHero({ match, leagueName, venue, crest = 54, before, action
             {status}
           </span>
         </div>
-        <HeroTeam team={match.awayTeam} crest={crest} onOpen={onOpenTeam} />
+        <HeroTeam team={match.awayTeam} onOpen={onOpenTeam} />
       </div>
       <p className="stadium__venue">
         {venue && <><MapPinIcon size={14} /><span className="visually-hidden">{t.info.venue}: </span>{venue}</>}
@@ -82,9 +80,9 @@ export function MatchHero({ match, leagueName, venue, crest = 54, before, action
   )
 }
 
-function HeroTeam({ team, crest, onOpen }: { team: Team; crest: number; onOpen?: (teamId: string) => void }) {
+function HeroTeam({ team, onOpen }: { team: Team; onOpen?: (teamId: string) => void }) {
   const { t } = useI18n()
-  const content = <><TeamLogo team={team} size={crest} /><span>{team.name}</span></>
+  const content = <><TeamLogo team={team} size={64} /><span>{team.name}</span></>
   return onOpen
     ? <button className="stadium__team" onClick={() => onOpen(team.id)} title={t.match.teamTitle(team.name)}>{content}</button>
     : <span className="stadium__team">{content}</span>

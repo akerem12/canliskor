@@ -90,7 +90,6 @@ function open(options: { offset?: number; refused?: boolean; isNeededHidden?: bo
         site.draws++
       },
       status: status => void (site.status = status),
-      date: () => {},
       error: error => void (site.error = error),
       connection: () => {},
       accountChanged: () => {},

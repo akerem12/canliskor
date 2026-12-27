@@ -7,22 +7,17 @@ import { TeamLogo } from './common'
 interface Props {
   group: StandingsGroup
   leagueCode: string
-  /** Said above the table where there are several. */
-  title?: string
   /** Only this many from the top. */
-  limit?: number
-  /** Whose rows are marked. */
-  teamIds?: readonly string[]
+  limit: number
   onNavigate: (route: Route) => void
 }
 
 /** A table in little room: place, team, matches, goal difference and points. */
-export function MiniTable({ group, leagueCode, title, limit, teamIds = [], onNavigate }: Props) {
+export function MiniTable({ group, leagueCode, limit, onNavigate }: Props) {
   const { t } = useI18n()
 
   return (
     <table className="mini-table">
-      {title && <caption>{title}</caption>}
       <thead>
         <tr>
           <th scope="col" className="mini-table__rank">#</th>
@@ -36,7 +31,7 @@ export function MiniTable({ group, leagueCode, title, limit, teamIds = [], onNav
         {group.rows.slice(0, limit).map(row => {
           const color = standingsZoneColor(row.note, row.noteColor)
           return (
-            <tr key={row.team.id} className={teamIds.includes(row.team.id) ? 'mini-table__row--own' : undefined}>
+            <tr key={row.team.id}>
               <td className="mini-table__rank" style={color ? { boxShadow: `inset 3px 0 0 ${color}` } : undefined} title={row.note ?? undefined}>{row.rank}</td>
               <td className="mini-table__team">
                 <button className="mini-table__link" onClick={() => onNavigate({ view: 'team', leagueCode, teamId: row.team.id })}>

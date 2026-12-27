@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react'
 
-/** From this width on there is room for the match beside the list. The same figures are in index.css. */
+/** From this width on there is room for a column beside the list. The same figures are in index.css. */
 export const PanelWidth = '(min-width: 956px)'
 /** From this width on there is room for the leagues and teams too. */
 export const SidebarWidth = '(min-width: 1121px)'

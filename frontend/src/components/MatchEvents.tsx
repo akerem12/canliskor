@@ -1,10 +1,9 @@
 import type { Match, MatchEvent, Score } from '../api/types'
-import type { Dictionary } from '../i18n/en'
 import { useI18n } from '../i18n/useI18n'
-import { assistOf, isGoal, shortPlayerName, withRunningScore } from '../matchEvents'
+import { assistOf, isGoal, withRunningScore } from '../matchEvents'
 import { PlayerName } from '../players/PlayerName'
 import { formatTime } from '../time'
-import { OwnGoalMark, TeamLogo } from './common'
+import { OwnGoalMark } from './common'
 import { BallIcon, CloseIcon, SubArrowsIcon } from './Icons'
 
 /** Everything that happened, the two sides left and right of the minutes. */
@@ -105,51 +104,4 @@ function EventText({ event, leagueCode }: { event: MatchEvent; leagueCode: strin
     default:
       return <span className="event__player">{player}</span>
   }
-}
-
-/** What stands at the end of a line: a card's or a missed penalty's name, for a goal the score it made. */
-function momentEnd(event: MatchEvent, score: Score, t: Dictionary): string {
-  switch (event.type) {
-    case 'YellowCard': return t.match.yellowCard
-    case 'RedCard': return t.match.redCard
-    case 'PenaltyMissed': return t.match.penaltyMissed
-    default: return t.matchList.score(score.home, score.away)
-  }
-}
-
-/** Goals, cards and missed penalties in little room, the latest on top. */
-export function Moments({ events, match }: { events: MatchEvent[]; match: Match }) {
-  const { t } = useI18n()
-  const moments = withRunningScore(events)
-    .filter(({ event }) => isGoal(event) || event.type === 'YellowCard' || event.type === 'RedCard' || event.type === 'PenaltyMissed')
-    .reverse()
-  if (moments.length === 0) return <p className="quick__text">{t.quick.noMoments}</p>
-
-  return (
-    <ol className="moments" aria-label={t.match.eventsLabel}>
-      {moments.map(({ event, score }, i) => {
-        const team = event.side === 'Home' ? match.homeTeam : match.awayTeam
-        const name = event.player ?? t.match.unknownPlayer
-        const assist = assistOf(event)
-        const note = event.type === 'PenaltyGoal' ? t.match.penaltyTitle
-          : event.type === 'OwnGoal' ? t.lineups.ownGoal
-          : assist ? `${t.match.assist}: ${shortPlayerName(assist.name)}` : null
-        return (
-          <li key={`${event.type}-${event.clock}-${event.playerId ?? event.player ?? ''}-${moments.length - i}`} className="moment">
-            <span className="moment__clock">{event.clock}</span>
-            <span className="moment__icon"><EventIcon type={event.type} /></span>
-            <span className="moment__who">
-              <TeamLogo team={team} size={16} />
-              <span className="visually-hidden">{team.shortName}: </span>
-              <span className="moment__name">
-                <PlayerName leagueCode={match.leagueCode} playerId={event.playerId} name={name} label={shortPlayerName(name)} />
-                {note && <span className="moment__note">{note}</span>}
-              </span>
-            </span>
-            <span className={isGoal(event) ? 'moment__end moment__end--goal' : 'moment__end'}>{momentEnd(event, score, t)}</span>
-          </li>
-        )
-      })}
-    </ol>
-  )
 }

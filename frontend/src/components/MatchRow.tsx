@@ -34,21 +34,19 @@ interface Props {
   match: Match
   justScored: boolean
   showOdds: boolean
-  /** The one shown beside the list. */
-  selected?: boolean
-  onSelect: (match: Match) => void
+  onOpen: (match: Match) => void
 }
 
 /** One match of a list, and beside it, as a button of its own, the bell for its notifications. */
-export const MatchRow = memo(function MatchRow({ match, justScored, showOdds, selected = false, onSelect }: Props) {
+export const MatchRow = memo(function MatchRow({ match, justScored, showOdds, onOpen }: Props) {
   const { t } = useI18n()
   const { score } = match
   const live = isInPlay(match.status)
   const lead = match.status === 'Finished' && score ? score.home - score.away : 0
 
   return (
-    <li className={['row', live && 'row--live', selected && 'row--selected', justScored && 'row--goal'].filter(Boolean).join(' ')}>
-      <button className="match" data-match={match.id} aria-current={selected || undefined} onClick={() => onSelect(match)}>
+    <li className={['row', live && 'row--live', justScored && 'row--goal'].filter(Boolean).join(' ')}>
+      <button className="match" onClick={() => onOpen(match)}>
         <span className="match__when">
           {live && <span className="pulse" aria-hidden />}
           {whenText(match, t)}

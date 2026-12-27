@@ -434,15 +434,13 @@ red kept for what is live, open or selected; the colours are tokens at the top o
 on `<html>`, which a small script in `index.html` sets before the first paint. The choices are remembered in
 localStorage, or in the account of somebody who is signed in.
 
-### The list and the match beside it
+### The list of matches
 
 - **Filters** over the list (`matchFilter.ts`): all, live, upcoming, finished. A postponed or cancelled match is only
   under "all".
-- **Choosing a match** shows it without leaving the list (`src/quick`): from 956px in the panel on the right, below that
-  in a sheet from the bottom, which Escape, the phone's Back, a tap outside and the cross close. From there a link leads
-  to the match's own page. Coming back restores the day, the filter, the choice and the place in the list.
-- **Requests:** one match is followed at a time (`SubscribeToMatch`), and only once it has been chosen. Until then the
-  panel suggests a live match, a favourite's first, and asks once for its detail; on a phone nothing is asked for.
+- **Choosing a match** opens its page. Coming back restores the day, the filter and the place in the list. Only the match
+  whose page is open is followed in detail (`SubscribeToMatch`); the list itself asks for no match's detail.
+- **The column on the right** has what is on now, or else what comes next, and a league's table.
 - **Widths:** three columns, two from 1120px down, one from 955px, and the navigation at the bottom from 740px.
 
 ### Search
