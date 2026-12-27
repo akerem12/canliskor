@@ -57,9 +57,9 @@ function GroupTable({ group, title, leagueCode, teamIds, onNavigate }: {
             <th className="table__rank" scope="col">#</th>
             <th className="table__team" scope="col">{t.table.team}</th>
             <th scope="col" title={t.table.playedTitle}>{t.table.played}</th>
-            <th scope="col" title={t.table.wonTitle}>{t.table.won}</th>
-            <th scope="col" title={t.table.drawnTitle}>{t.table.drawn}</th>
-            <th scope="col" title={t.table.lostTitle}>{t.table.lost}</th>
+            <th className="table__results" scope="col" title={t.table.wonTitle}>{t.table.won}</th>
+            <th className="table__results" scope="col" title={t.table.drawnTitle}>{t.table.drawn}</th>
+            <th className="table__results" scope="col" title={t.table.lostTitle}>{t.table.lost}</th>
             <th className="table__wide" scope="col" title={t.table.goalsTitle}>{t.table.goals}</th>
             <th scope="col" title={t.table.differenceTitle}>{t.table.difference}</th>
             <th scope="col" title={t.table.pointsTitle}>{t.table.points}</th>
@@ -82,9 +82,9 @@ function GroupTable({ group, title, leagueCode, teamIds, onNavigate }: {
                   </button>
                 </td>
                 <td>{row.played}</td>
-                <td>{row.wins}</td>
-                <td>{row.draws}</td>
-                <td>{row.losses}</td>
+                <td className="table__results">{row.wins}</td>
+                <td className="table__results">{row.draws}</td>
+                <td className="table__results">{row.losses}</td>
                 <td className="table__wide">{row.goalsFor}:{row.goalsAgainst}</td>
                 <td>{row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}</td>
                 <td className="table__points">{row.points}</td>

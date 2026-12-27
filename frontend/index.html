@@ -7,15 +7,16 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0f1115" />
+    <meta name="theme-color" content="#161719" />
+    <meta name="color-scheme" content="dark" />
     <script>
       // Keep in step with src/theme/theme.ts and src/account/accountHint.ts.
       try {
         var account = JSON.parse(localStorage.getItem('canliskor.account.v1'))
         if (((account && account.theme) || localStorage.getItem('canliskor.theme.v1')) === 'light') {
           document.documentElement.dataset.theme = 'light'
-          var meta = document.querySelector('meta[name="theme-color"]')
-          if (meta) meta.setAttribute('content', '#f3f4f6')
+          document.querySelector('meta[name="theme-color"]').content = '#ffffff'
+          document.querySelector('meta[name="color-scheme"]').content = 'light'
         }
       } catch (e) {}
     </script>

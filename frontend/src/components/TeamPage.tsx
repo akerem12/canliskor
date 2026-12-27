@@ -15,7 +15,7 @@ import { formGuide, isFriendly, resultFor } from '../teamForm'
 import { seasonTimeline, timelinePoints } from '../teamTimeline'
 import { formatMatchDate, formatNumericDate, formatTime } from '../time'
 import { tabFromUrl, writeTabToUrl } from '../urlTab'
-import { EmptyState, LeagueLogo, Picture, PlayerAvatar, Skeleton, TeamLogo } from './common'
+import { EmptyState, LeagueMark, Picture, PlayerAvatar, Skeleton, TeamLogo } from './common'
 import { BarChartIcon, CalendarIcon, MapPinIcon, ShieldIcon, StadiumIcon } from './Icons'
 import { ClubLeadersSection } from './LeadersPanel'
 import { OddsStrip } from './Odds'
@@ -227,7 +227,7 @@ function Hero({ profile, league, competitions, onNavigate }: {
           </span>
         )}
         <span>
-          <LeagueLogo code={home ?? profile.leagueCode} size={16} /> {leagueLine}
+          <LeagueMark code={home ?? profile.leagueCode} size={16} /> {leagueLine}
         </span>
       </div>
 
@@ -288,7 +288,7 @@ function Hero({ profile, league, competitions, onNavigate }: {
 /** A country's flag as a small round icon; nothing at all if the image doesn't load. */
 function Flag({ url }: { url: string }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
-  return failedUrl === url ? null : <Picture className="hero__flag" url={url} size={18} onBroken={() => setFailedUrl(url)} />
+  return failedUrl === url ? null : <Picture className="flag" url={url} size={18} onBroken={() => setFailedUrl(url)} />
 }
 
 /**
@@ -331,7 +331,7 @@ function MatchCard({ label, match, competitions, onNavigate }: {
   const content = (
     <>
       <span className="match-card__league">
-        <LeagueLogo code={match.leagueCode} size={15} />
+        <LeagueMark code={match.leagueCode} size={15} />
         <span className="match-card__league-name"><CompetitionLabel match={match} competitions={competitions} /></span>
       </span>
       <span className="match-card__body">

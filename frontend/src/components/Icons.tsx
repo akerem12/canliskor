@@ -223,21 +223,49 @@ export function ChevronDownIcon({ size = 16, className }: IconProps) {
   )
 }
 
-export function ActivityIcon({ size = 16, className }: IconProps) {
+export function ArrowRightIcon({ size = 16, className }: IconProps) {
   return (
     <svg {...baseProps(size, className)}>
-      <path d="M22 12h-4l-3 7L9 5l-3 7H2" />
+      <path d="M5 12h14m-6-6 6 6-6 6" />
     </svg>
   )
 }
 
-export function LayoutGridIcon({ size = 16, className }: IconProps) {
+export function PlusIcon({ size = 16, className }: IconProps) {
   return (
     <svg {...baseProps(size, className)}>
-      <rect x="3" y="3" width="7" height="7" rx="1.5" />
-      <rect x="14" y="3" width="7" height="7" rx="1.5" />
-      <rect x="3" y="14" width="7" height="7" rx="1.5" />
-      <rect x="14" y="14" width="7" height="7" rx="1.5" />
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  )
+}
+
+/** A league table. */
+export function TableIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <rect x="3" y="5" width="18" height="14" rx="1.5" />
+      <path d="M3 9.7h18M3 14.3h18M8.5 5v14" />
+    </svg>
+  )
+}
+
+export function SettingsIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <path d="M4 7h9m5 0h2M4 17h2m5 0h9" />
+      <circle cx="15.5" cy="7" r="2.5" />
+      <circle cx="8.5" cy="17" r="2.5" />
+    </svg>
+  )
+}
+
+/** Filled while it notifies; crossed out for a match whose notifications were switched off. */
+export function BellIcon({ size = 16, className, filled = false, off = false }: IconProps & { filled?: boolean; off?: boolean }) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <path d="M12 3a6 6 0 0 0-6 6v3.6l-1.7 2.8a1 1 0 0 0 .9 1.6h13.6a1 1 0 0 0 .9-1.6L18 12.6V9a6 6 0 0 0-6-6Z" fill={filled ? 'currentColor' : 'none'} />
+      <path d="M9.8 19.6a2.4 2.4 0 0 0 4.4 0" />
+      {off && <path d="M4 4l16 16" />}
     </svg>
   )
 }

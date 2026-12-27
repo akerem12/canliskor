@@ -1,72 +1,79 @@
-import { memo, useState } from 'react'
-import type { LeagueMatches } from '../api/types'
-import { isInPlay } from '../api/types'
+import { memo, useId } from 'react'
+import type { LeagueMatches, Match } from '../api/types'
 import { FavoriteButton } from '../favorites/FavoriteButton'
+import { leaguePlace } from '../i18n/names'
 import { useI18n } from '../i18n/useI18n'
 import type { Route } from '../route'
-import { formatTime } from '../time'
-import { LeagueLogo } from './common'
-import { ChevronDownIcon } from './Icons'
+import { LeagueMark } from './common'
+import { ChevronDownIcon, TableIcon } from './Icons'
 import { MatchRow } from './MatchRow'
 
 interface Props {
   league: LeagueMatches
   recentGoals: ReadonlySet<string>
   showOdds: boolean
+  /** The match shown beside the list, in whichever league. */
+  selectedId: string | null
+  collapsed: boolean
+  onToggle: (leagueCode: string) => void
+  onSelect: (match: Match) => void
   onNavigate: (route: Route) => void
 }
 
-/** A goal in another league changes nothing here, though the set of recent goals is a new one. */
+/** A goal or a selection in another league changes nothing here. */
 const looksTheSame = (before: Props, now: Props) =>
-  before.league === now.league && before.showOdds === now.showOdds && before.onNavigate === now.onNavigate
-  && now.league.matches.every(match => before.recentGoals.has(match.id) === now.recentGoals.has(match.id))
+  before.league === now.league && before.showOdds === now.showOdds && before.collapsed === now.collapsed
+  && before.onToggle === now.onToggle && before.onSelect === now.onSelect && before.onNavigate === now.onNavigate
+  && now.league.matches.every(match =>
+    before.recentGoals.has(match.id) === now.recentGoals.has(match.id)
+    && (before.selectedId === match.id) === (now.selectedId === match.id))
 
-export const LeagueSection = memo(function LeagueSection({ league, recentGoals, showOdds, onNavigate }: Props) {
-  const { t } = useI18n()
-  const [collapsed, setCollapsed] = useState(false)
-  const hasLive = league.matches.some(match => isInPlay(match.status))
+export const LeagueSection = memo(function LeagueSection({
+  league, recentGoals, showOdds, selectedId, collapsed, onToggle, onSelect, onNavigate,
+}: Props) {
+  const { t, language } = useI18n()
+  const listId = useId()
+  const place = leaguePlace(league.code, language)
+  const toggleLabel = `${league.name}: ${collapsed ? t.matchList.expand : t.matchList.collapse}`
+  const open = () => onNavigate({ view: 'league', leagueCode: league.code })
 
   return (
-    <section className={collapsed ? 'league league--collapsed' : 'league'}>
+    <section className="league" aria-label={league.name}>
       <header className="league__header">
         <h2>
-          <LeagueLogo code={league.code} size={18} />
-          <button className="league__name" onClick={() => onNavigate({ view: 'league', leagueCode: league.code })} title={t.matchList.tableAndTeams}>
-            {league.name}
-          </button>
+          <LeagueMark code={league.code} />
+          <button className="league__name" onClick={open}>{league.name}</button>
+          {place && <span className="league__place">{place}</span>}
           <FavoriteButton league={{ code: league.code, name: league.name }} />
-          {hasLive && <span className="pulse league__live-dot" aria-hidden />}
-          <span className="league__count">{t.matchList.matchCount(league.matches.length)}</span>
         </h2>
         <div className="league__meta">
-          <span className="league__updated" title={t.matchList.fetchedTitle}>
-            {t.common.updated(formatTime(league.lastUpdatedUtc))}
-          </span>
+          <button className="iconbutton" aria-label={t.matchList.standingsOf(league.name)} title={t.leagues.standings} onClick={open}>
+            <TableIcon size={18} />
+          </button>
           <button
-            type="button"
-            className={collapsed ? 'league__toggle league__toggle--collapsed' : 'league__toggle'}
+            className="iconbutton league__toggle"
             aria-expanded={!collapsed}
-            aria-label={collapsed ? t.matchList.expand : t.matchList.collapse}
-            title={collapsed ? t.matchList.expand : t.matchList.collapse}
-            onClick={() => setCollapsed(value => !value)}
+            aria-controls={listId}
+            aria-label={toggleLabel}
+            title={toggleLabel}
+            onClick={() => onToggle(league.code)}
           >
-            <ChevronDownIcon size={15} />
+            <ChevronDownIcon size={18} />
           </button>
         </div>
       </header>
-      {!collapsed && (
-        <ul className="league__matches">
-          {league.matches.map(match => (
-            <MatchRow
-              key={match.id}
-              match={match}
-              justScored={recentGoals.has(match.id)}
-              showOdds={showOdds}
-              onNavigate={onNavigate}
-            />
-          ))}
-        </ul>
-      )}
+      <ul className="league__matches" id={listId} hidden={collapsed}>
+        {!collapsed && league.matches.map(match => (
+          <MatchRow
+            key={match.id}
+            match={match}
+            justScored={recentGoals.has(match.id)}
+            showOdds={showOdds}
+            selected={selectedId === match.id}
+            onSelect={onSelect}
+          />
+        ))}
+      </ul>
     </section>
   )
 }, looksTheSame)

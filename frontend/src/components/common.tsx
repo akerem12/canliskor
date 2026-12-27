@@ -74,6 +74,16 @@ export const LeagueLogo = memo(function LeagueLogo({ code, size = 18, className 
   return <GlobeIcon size={Math.max(12, size - 2)} className={`league-logo league-logo--icon${extra}`} />
 })
 
+/** What stands before a league's name: the flag of its country, or for a competition across countries its own logo. */
+export function LeagueMark({ code, size = 20 }: { code: string; size?: number }) {
+  const flagUrl = countryFlagUrl(code)
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+
+  return flagUrl && failedUrl !== flagUrl
+    ? <Picture className="flag" url={flagUrl} size={size} onBroken={() => setFailedUrl(flagUrl)} />
+    : <LeagueLogo code={code} size={size} />
+}
+
 function initialsOf(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
   if (parts.length === 0) return '?'
@@ -121,13 +131,12 @@ export function PlayerAvatar({ photoUrl, name, size = 34, className }: {
   )
 }
 
-/** The site's mark: a goal frame with a ball in the net. Frame and net take their colours from the theme. */
+/** The site's mark, in the colour of the text around it. */
 export function LogoMark() {
   return (
-    <svg className="logo-mark" viewBox="0 0 120 120" aria-hidden>
-      <path className="logo-mark__net" d="M40 30 V92 M60 30 V92 M80 30 V92 M18 52 H102 M18 72 H102" strokeWidth="2" />
-      <path d="M18 94 V28 H102 V94" fill="none" stroke="currentColor" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="66" cy="76" r="13" fill="#2BB673" />
+    <svg className="logo-mark" viewBox="0 0 38 34" fill="currentColor" aria-hidden>
+      <path d="M0 18 10 4h27l-5 7H14l-4 6h6l-5 7H4Z" />
+      <path d="M20 14h13L22 30H2l4-6h13l3-4h-6Z" />
     </svg>
   )
 }

@@ -38,6 +38,9 @@ export interface LiveServer {
  */
 export type ConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'polling' | 'offline'
 
+/** Whether what is on the page may be behind what happens on the pitch. */
+export const isStale = (status: ConnectionStatus) => status === 'reconnecting' || status === 'offline'
+
 export interface LiveSessionEvents {
   /** Only called if there is something else to show. */
   scores(state: ScoresState): void

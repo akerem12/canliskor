@@ -1,15 +1,20 @@
 import { useEffect, useState } from 'react'
-import type { ComponentType } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import { EmptyState, Skeleton } from './components/common'
 import { AlertTriangleIcon } from './components/Icons'
 import { useI18n } from './i18n/useI18n'
 import { reloadForNewVersion } from './newVersion'
 
+const asPage = (message: ReactNode) => (
+  <main id="main-content" className="page">{message ?? <Skeleton rows={8} height={22} />}</main>
+)
+
 /**
  * A page whose code is only fetched when it is opened, or before that with `preload`. Unlike with React's own lazy() a
  * page that is there already is drawn at once, and one that couldn't be fetched can be asked for again.
+ * @param frame What stands in its place until then, around the message if there is one.
  */
-export function lazyPage<P extends object>(load: () => Promise<ComponentType<P>>) {
+export function lazyPage<P extends object>(load: () => Promise<ComponentType<P>>, frame: (message: ReactNode) => ReactNode = asPage) {
   let loaded: ComponentType<P> | null = null
   let loading: Promise<void> | null = null
 
@@ -37,13 +42,9 @@ export function lazyPage<P extends object>(load: () => Promise<ComponentType<P>>
     }, [Page, failed])
 
     if (Page) return <Page {...props} />
-    return (
-      <main id="main-content" className="page">
-        {failed
-          ? <EmptyState icon={<AlertTriangleIcon size={28} />} title={t.common.errorTitle} hint={t.errors.offline} onRetry={() => setFailed(false)} />
-          : <Skeleton rows={8} height={22} />}
-      </main>
-    )
+    return frame(failed
+      ? <EmptyState icon={<AlertTriangleIcon size={28} />} title={t.common.errorTitle} hint={t.errors.offline} onRetry={() => setFailed(false)} />
+      : null)
   }
 
   return Object.assign(LazyPage, { preload: () => void preload().catch(() => {}) })

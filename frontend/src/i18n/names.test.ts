@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  countryNameTr, leagueCountryName, leagueNameTr, localizeNames, searchQueryFor, sourceLeagueName, sourceTeamName,
+  countryNameTr, findLeagues, leagueCountryName, leagueNameTr, leaguePlace, localizeNames, searchQueryFor, sourceLeagueName, sourceTeamName,
   standingSummaryTr, tablePhraseTr, teamNameTr,
 } from './names'
 
@@ -145,5 +145,29 @@ describe('going back to the data source\'s names', () => {
 
     expect(first).toBe(second)
     expect(first.name).toBe('Fenerbahçe')
+  })
+})
+
+describe('leagues by name', () => {
+  const leagues = [
+    { code: 'tur.1', name: 'Süper Lig' }, { code: 'esp.1', name: 'La Liga' },
+    { code: 'uefa.champions', name: 'UEFA Şampiyonlar Ligi' }, { code: 'conmebol.libertadores', name: 'Libertadores Kupası' },
+  ]
+  const found = (query: string) => findLeagues(leagues, query, 'tr').map(league => league.code)
+
+  it('says where they are played', () => {
+    expect(leaguePlace('esp.1', 'tr')).toBe('İspanya')
+    expect(leaguePlace('esp.1', 'en')).toBe('Spain')
+    expect(leaguePlace('uefa.champions', 'tr')).toBe('Avrupa')
+    expect(leaguePlace('conmebol.libertadores', 'en')).toBe('South America')
+    expect(leaguePlace('nowhere.1', 'tr')).toBeNull()
+  })
+
+  it('finds them by either name or by country, however it is typed', () => {
+    expect(found('super')).toEqual(['tur.1'])
+    expect(found('ŞAMPİYON')).toEqual(['uefa.champions'])
+    expect(found('champions')).toEqual(['uefa.champions'])
+    expect(found('ispanya')).toEqual(['esp.1'])
+    expect(found('zzz')).toEqual([])
   })
 })

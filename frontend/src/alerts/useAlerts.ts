@@ -25,8 +25,8 @@ export interface AlertsContextValue {
   isFavoriteMatch: (match: Match) => boolean
   /** True if this favourite team's match was muted with the bell. */
   isMuted: (match: Match) => boolean
-  /** Starts or stops alerts for one match; starting asks for permission first if needed. */
-  toggleMatch: (match: Match) => Promise<void>
+  /** Starts or stops alerts for one match; starting asks for permission first if needed. Gives back how that stands now. */
+  toggleMatch: (match: Match) => Promise<AlertPermission>
 }
 
 /** How often an open page repeats what it wants to the server, in case the server lost it. */
@@ -123,9 +123,9 @@ export function useAlertsController(favoriteTeamIds: ReadonlySet<string>, onOpen
     })
   }, [mode, change])
 
-  /** True if notifications may be shown, asking the visitor if they haven't decided yet. */
-  const ensurePermission = useCallback(async () => {
-    if (!supported()) return false
+  /** Whether notifications may be shown, asking the visitor if they haven't decided yet. */
+  const ensurePermission = useCallback(async (): Promise<AlertPermission> => {
+    if (!supported()) return 'unsupported'
     let result: NotificationPermission
     if (isNativeApp) {
       const current = await nativePermission()
@@ -134,7 +134,7 @@ export function useAlertsController(favoriteTeamIds: ReadonlySet<string>, onOpen
       result = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission
     }
     setPermission(result)
-    return result === 'granted'
+    return result
   }, [])
 
   const askPermission = useCallback(async () => {
@@ -143,10 +143,13 @@ export function useAlertsController(favoriteTeamIds: ReadonlySet<string>, onOpen
 
   const toggle = useCallback(async (match: Match) => {
     const starting = !wantsAlert(match, settingsRef.current, favoritesRef.current) || permissionRef.current !== 'granted'
-    if (starting && !(await ensurePermission())) return
+    if (starting) {
+      const allowed = await ensurePermission()
+      if (allowed !== 'granted') return allowed
+    }
     // Alerts that were only off for want of permission are on now: nothing to switch.
-    if (starting && wantsAlert(match, settingsRef.current, favoritesRef.current)) return
-    switchMatch(match)
+    if (!starting || !wantsAlert(match, settingsRef.current, favoritesRef.current)) switchMatch(match)
+    return 'granted'
   }, [ensurePermission, switchMatch])
 
   // What the server should push, as text: the effect below only runs when the wishes themselves change.

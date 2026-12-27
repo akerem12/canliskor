@@ -350,6 +350,29 @@ describe('LiveSession', () => {
     session.dispose()
   })
 
+  it('follows one match at a time', async () => {
+    const { session, live } = open()
+    const watched = (matchId: string) => ({ leagueCode: 'tur.1', matchId, onDetail: vi.fn(), onMissed: vi.fn() })
+    const [first, second] = [watched('1'), watched('2')]
+    session.watch(first)
+    await pass(1)
+
+    session.unwatch(first)
+    session.watch(second)
+    // Late, after the other one has been chosen: ends nothing that is still wanted.
+    session.unwatch(first)
+    await pass(1)
+    expect(live().calls.slice(1)).toEqual([
+      'SubscribeToMatch tur.1 1', 'UnsubscribeFromMatch tur.1 1', 'SubscribeToMatch tur.1 2', 'UnsubscribeFromMatch tur.1 1',
+    ])
+
+    live().push('MatchDetailUpdated', { match: match('1'), lastUpdatedUtc: '2026-10-09T17:30:00Z' })
+    live().push('MatchDetailUpdated', { match: match('2'), lastUpdatedUtc: '2026-10-09T17:30:00Z' })
+    expect(first.onDetail).not.toHaveBeenCalled()
+    expect(second.onDetail).toHaveBeenCalledTimes(1)
+    session.dispose()
+  })
+
   it('leaves nothing behind when the page is closed', async () => {
     const { site, session, live } = open()
     session.dispose()

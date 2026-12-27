@@ -2,6 +2,7 @@
 // players' nationalities), Turkish clubs spelt with their own letters, a few clubs with a Turkish name, and the
 // short phrases around a league table. Whatever isn't known here is shown as it arrives.
 
+import { leagueCountryCode } from '../leagueCountry'
 import type { Language } from './language'
 
 /** Competition code, the data source's English name, the Turkish name. */
@@ -176,7 +177,7 @@ const grandsPrix: ReadonlyMap<string, string> = new Map([
 ])
 
 /** Lower case without accents, and Turkish's two i's as one, so names compare however they are typed. */
-const fold = (text: string) =>
+export const fold = (text: string) =>
   text.trim().toLowerCase().replace(/ı/g, 'i').normalize('NFD').replace(/[̀-ͯ]/g, '')
 
 const leagueByCode = new Map(leagues.map(league => [league[0], league]))
@@ -278,6 +279,19 @@ export function leagueCountryName(countryCode: string, language: Language): stri
   if (!region) return null
   const override = language === 'tr' ? turkishCountryOverrides[region] : undefined
   return override ?? regionNamesFor(language)?.of(region) ?? null
+}
+
+/** Where competitions across countries are played, by the first part of their code. */
+const leagueRegions: Readonly<Record<string, Readonly<Record<Language, string>>>> = {
+  uefa: { en: 'Europe', tr: 'Avrupa' },
+  conmebol: { en: 'South America', tr: 'Güney Amerika' },
+  fifa: { en: 'International', tr: 'Uluslararası' },
+}
+
+/** The country or the part of the world a competition belongs to ("tur.1" → "Türkiye"); null if not known. */
+export function leaguePlace(leagueCode: string, language: Language): string | null {
+  const country = leagueCountryCode(leagueCode)
+  return country ? leagueCountryName(country, language) : leagueRegions[leagueCode.split('.')[0]]?.[language] ?? null
 }
 
 /** A club's Turkish name or spelling, or a national team's country in Turkish ("Norway U21" → "Norveç U21"). */
@@ -423,4 +437,14 @@ export function searchQueryFor(query: string, language: Language): string {
     }
   }
   return query
+}
+
+/**
+ * The competitions a visitor may mean by what they typed: by their name in either language, or by where they are played.
+ * Case and accents don't matter.
+ */
+export function findLeagues<T extends { code: string; name: string }>(leagues: readonly T[], query: string, language: Language): T[] {
+  const wanted = fold(query)
+  return leagues.filter(({ code, name }) =>
+    [name, sourceLeagueName(code, name), leaguePlace(code, language) ?? ''].some(text => fold(text).includes(wanted)))
 }

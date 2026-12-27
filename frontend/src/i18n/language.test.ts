@@ -47,10 +47,8 @@ describe('dictionaries', () => {
     }
   })
 
-  it('name themselves on the switch, and offer the other language in its own words', () => {
-    expect(en.settings.language).toBe('English')
-    expect(tr.settings.language).toBe('Türkçe')
-    expect(en.settings.languageTitle).toBe('Türkçeye geç')
-    expect(tr.settings.languageTitle).toBe('Switch to English')
+  it('write a share the way each language does', () => {
+    expect(en.match.percent('58')).toBe('58%')
+    expect(tr.match.percent('58')).toBe('%58')
   })
 })

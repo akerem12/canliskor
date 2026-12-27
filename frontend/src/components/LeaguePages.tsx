@@ -1,6 +1,6 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getCompetitions, getLeagueLeaders, getLeagueSeason, getStandings } from '../api/http'
-import type { LeagueFixtures } from '../api/types'
+import type { LeagueFixtures, Match } from '../api/types'
 import { isInPlay } from '../api/types'
 import { prefetch, useFetch } from '../api/useFetch'
 import { FavoriteButton } from '../favorites/FavoriteButton'
@@ -10,13 +10,13 @@ import { matchDays, openingDay } from '../leagueTimeline'
 import type { Route } from '../route'
 import { formatDayLabel, formatLongDate, istanbulToday } from '../time'
 import { tabFromUrl, writeTabToUrl } from '../urlTab'
-import { EmptyState, LeagueLogo, Skeleton } from './common'
+import { EmptyState, LeagueMark, Skeleton } from './common'
 import { BarChartIcon, CalendarIcon, ChevronRightIcon, TrophyIcon } from './Icons'
 import { LeagueLeadersSection } from './LeadersPanel'
 import { MatchRow } from './MatchRow'
+import { SearchBox } from './SearchBox'
 import { StandingsTable } from './StandingsTable'
 import { TabBar } from './TabBar'
-import { TeamSearchBox } from './TeamSearchBox'
 
 /** Every followed competition; each leads to its table, and from there to its teams. */
 export function LeaguesPage({ onNavigate }: { onNavigate: (route: Route) => void }) {
@@ -30,7 +30,7 @@ export function LeaguesPage({ onNavigate }: { onNavigate: (route: Route) => void
   return (
     <main id="main-content" className="page" aria-label={t.leagues.title}>
       <h2 className="page__title">{t.leagues.title}</h2>
-      <TeamSearchBox onNavigate={onNavigate} />
+      <SearchBox variant="page" onNavigate={onNavigate} />
       <p className="page__intro">{t.leagues.intro}</p>
 
       {competitions.loading && <Skeleton rows={8} height={44} />}
@@ -41,7 +41,7 @@ export function LeaguesPage({ onNavigate }: { onNavigate: (route: Route) => void
             <li key={league.code}>
               <button className="league-list__item" onClick={() => onNavigate({ view: 'league', leagueCode: league.code })}>
                 <span className="league-list__label">
-                  <LeagueLogo code={league.code} size={22} />
+                  <LeagueMark code={league.code} size={24} />
                   <span>{league.name}</span>
                 </span>
                 <ChevronRightIcon size={16} className="league-list__chevron" />
@@ -105,7 +105,7 @@ export function LeaguePage({ leagueCode, leagueName, onNavigate, onBack }: Leagu
         <button className="page__crumb" onClick={() => onNavigate({ view: 'leagues' })}>{t.leagues.all}</button>
       </header>
       <h2 className="page__title">
-        <LeagueLogo code={leagueCode} size={26} />
+        <LeagueMark code={leagueCode} size={28} />
         <span>{name}</span>
         <FavoriteButton league={{ code: leagueCode, name }} size="large" />
       </h2>
@@ -169,6 +169,7 @@ const LiveRefreshMs = 30_000
  */
 function SeasonMatches({ leagueCode, active, onNavigate }: { leagueCode: string; active: boolean; onNavigate: (route: Route) => void }) {
   const { t, language } = useI18n()
+  const openMatch = useCallback((match: Match) => onNavigate({ view: 'match', leagueCode: match.leagueCode, matchId: match.id }), [onNavigate])
   const season = useFetch(`season/${leagueCode}`, signal => getLeagueSeason(leagueCode, signal))
   // Store raw API data keyed by leagueCode so language switches always re-localize cleanly.
   const [refreshed, setRefreshed] = useState<{ leagueCode: string; data: LeagueFixtures } | null>(null)
@@ -256,7 +257,7 @@ function SeasonMatches({ leagueCode, active, onNavigate }: { leagueCode: string;
                   match={match}
                   justScored={false}
                   showOdds={false}
-                  onOpen={() => onNavigate({ view: 'match', leagueCode, matchId: match.id })}
+                  onSelect={openMatch}
                 />
               ))}
             </ul>

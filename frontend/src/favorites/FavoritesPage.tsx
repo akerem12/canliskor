@@ -7,7 +7,7 @@ import type { Team } from '../api/types'
 import { isInPlay } from '../api/types'
 import { useFetch } from '../api/useFetch'
 import { OddsStrip } from '../components/Odds'
-import { EmptyState, LeagueLogo, Skeleton, TeamLogo } from '../components/common'
+import { EmptyState, LeagueMark, Skeleton, TeamLogo } from '../components/common'
 import { CalendarIcon, MapPinIcon, StarIcon } from '../components/Icons'
 import { localizeNames } from '../i18n/names'
 import { useI18n } from '../i18n/useI18n'
@@ -87,7 +87,7 @@ function useFavoriteMatches(favorites: Favorites) {
  * The visitor's favourites: a bar of their teams and leagues for quick access and filtering, and below it a
  * scrollable timeline starting on upcoming/live matches with previous results a scroll up.
  */
-export function FavoritesPage({ onNavigate }: { onNavigate: (route: Route) => void }) {
+export function FavoritesPage({ onNavigate, onSearch }: { onNavigate: (route: Route) => void; onSearch: () => void }) {
   const { t } = useI18n()
   const { favorites, status } = useFavorites()
   const { refresh } = useAccountData()
@@ -172,7 +172,10 @@ export function FavoritesPage({ onNavigate }: { onNavigate: (route: Route) => vo
             title={t.favourites.emptyTitle}
             hint={t.favourites.emptyHint}
           />
-          <button className="cta" onClick={() => onNavigate({ view: 'leagues' })}>{t.favourites.browse}</button>
+          <div className="panel__actions">
+            <button className="button button--primary" onClick={onSearch}>{t.favourites.search}</button>
+            <button className="button" onClick={() => onNavigate({ view: 'leagues' })}>{t.favourites.browse}</button>
+          </div>
         </div>
       </main>
     )
@@ -300,7 +303,7 @@ function QuickBar({ favorites, filter, onPick, onNavigate }: {
               aria-pressed={active}
               onClick={() => onPick(active ? null : { kind: 'league', code: league.code })}
             >
-              <LeagueLogo code={league.code} size={18} />
+              <LeagueMark code={league.code} size={18} />
               {league.name}
             </button>
           )
@@ -368,7 +371,7 @@ function FeedCard({ item, teamLeague, canOpenMatch, onNavigate }: {
     <>
       <span className="feed__meta">
         <span className="feed__league">
-          <LeagueLogo code={match.leagueCode} size={15} />
+          <LeagueMark code={match.leagueCode} size={15} />
           <span>{leagueName}</span>
         </span>
         <span>{formatMatchDate(match.kickoff, t)}</span>

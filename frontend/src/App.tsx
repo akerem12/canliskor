@@ -1,36 +1,42 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AccountButton } from './account/AccountButton'
 import { AccountProblem } from './account/AccountProblem'
+import { AlertsContext, useAlertsController } from './alerts/useAlerts'
 import { getCompetitions } from './api/http'
-import type { DayCompleteness } from './api/types'
-import { isInPlay } from './api/types'
+import type { DayCompleteness, LeagueMatches, Match } from './api/types'
 import { useFetch } from './api/useFetch'
 import { EmptyState, LogoMark, Skeleton } from './components/common'
-import { ConnectionBadge } from './components/ConnectionBadge'
+import { ConnectionNotice } from './components/ConnectionBadge'
 import { DateNav, MaxDaysAway } from './components/DateNav'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { HeaderTools } from './components/HeaderTools'
-import { ActivityIcon, CalendarIcon, FlagIcon, LayoutGridIcon, StarIcon } from './components/Icons'
+import { AlertTriangleIcon, BallIcon, CalendarIcon, FlagIcon, SearchIcon, StarIcon, TrophyIcon } from './components/Icons'
 import { LeagueSection } from './components/LeagueSection'
 import { LeftSidebar } from './components/LeftSidebar'
-import { LiveSpotlight } from './components/LiveSpotlight'
 import { MatchRow } from './components/MatchRow'
+import { Notice } from './components/Notice'
 import { RightRail } from './components/RightRail'
-import { TabBar } from './components/TabBar'
-import { TeamSearchBox } from './components/TeamSearchBox'
-import { AlertsContext, useAlertsController } from './alerts/useAlerts'
+import { SearchBox } from './components/SearchBox'
+import { SearchSheet } from './components/SearchSheet'
+import { SettingsMenu, ThemeButton } from './components/SettingsMenu'
 import { pinFavorites } from './favorites/pinned'
 import { useFavorites } from './favorites/useFavorites'
 import { useI18n } from './i18n/useI18n'
+import { isStale } from './live/liveSession'
+import { useSlowStart } from './live/slowStart'
 import { useLiveScores } from './live/useLiveScores'
+import type { MatchFilter } from './matchFilter'
+import { countLive, filterLeagues, matchFilters } from './matchFilter'
 import { useShowOdds } from './oddsPreference'
 import { AccountPage, F1DriverPage, F1Page, F1RacePage, F1TeamPage, FavoritesPage, LeaguePage, LeaguesPage, MatchPage, preloadFootball, PrivacyPage, TeamPage } from './pages'
+import { QuickMatchPanel } from './quick/QuickMatchPanel'
+import { QuickSheet } from './quick/QuickSheet'
+import type { MatchRef } from './quick/selection'
+import { findMatch, refOf } from './quick/selection'
+import { useQuickMatch } from './quick/useQuickMatch'
 import type { Route } from './route'
 import { routeFromSearch, routeToSearch, sameRoute } from './route'
-import { useSlowStart } from './live/slowStart'
-import { addDays, formatLongDate, istanbulToday } from './time'
-
-type Filter = 'all' | 'live'
+import { addDays, formatTime, istanbulToday } from './time'
+import { PanelWidth, SidebarWidth, useMediaQuery } from './useMediaQuery'
 
 const PreloadAfterMs = 1_500
 
@@ -49,42 +55,84 @@ function writeOffsetToUrl(offset: number) {
   window.history.replaceState(window.history.state, '', url)
 }
 
-/** Marks history entries we pushed, so Back inside the app can tell them from the page the visitor came from. */
+/** What a history entry keeps besides its address. */
 interface AppHistoryState {
+  /** Pushed by this page, so Back inside the site can be told from the page the visitor came from. */
   inApp?: boolean
+  /** Where the page was scrolled to when it was left. */
+  scroll?: number
+  /** The match that lay over the list. It is an entry of its own, so that Back closes it. */
+  sheet?: MatchRef
 }
+
+const historyState = () => (window.history.state ?? {}) as AppHistoryState
+
+interface Place {
+  route: Route
+  sheet: MatchRef | null
+}
+
+const placeFromHistory = (): Place => ({ route: routeFromSearch(window.location.search), sheet: historyState().sheet ?? null })
+
+const rememberScroll = () => window.history.replaceState({ ...historyState(), scroll: window.scrollY } satisfies AppHistoryState, '')
 
 /** The open page, in step with the URL and the browser's Back and Forward. */
 function useRoute() {
-  const [route, setRoute] = useState(() => routeFromSearch(window.location.search))
+  const [place, setPlace] = useState(placeFromHistory)
+  const returnTo = useRef<number | null>(null)
 
   useEffect(() => {
-    const onPopState = () => setRoute(routeFromSearch(window.location.search))
+    const onPopState = () => {
+      returnTo.current = historyState().scroll ?? null
+      setPlace(placeFromHistory())
+    }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
 
+  // Back in the list, as soon as it is as long again as it was.
+  useLayoutEffect(() => {
+    if (returnTo.current !== null) window.scrollTo({ top: returnTo.current, behavior: 'instant' })
+    returnTo.current = null
+  }, [place])
+
   const navigate = useCallback((next: Route) => {
     if (sameRoute(next, routeFromSearch(window.location.search))) return
     const url = window.location.pathname + routeToSearch(next, window.location.search)
+    rememberScroll()
     window.history.pushState({ inApp: true } satisfies AppHistoryState, '', url)
-    setRoute(next)
+    setPlace({ route: next, sheet: null })
     window.scrollTo(0, 0)
   }, [])
 
   /** Back to where the visitor was. Arrived by a link, there is no such page: the matches of the day instead. */
   const back = useCallback(() => {
-    if ((window.history.state as AppHistoryState | null)?.inApp) {
+    if (historyState().inApp) {
       window.history.back()
     } else {
       const home: Route = { view: 'matches' }
       window.history.replaceState(null, '', window.location.pathname + routeToSearch(home, window.location.search))
-      setRoute(home)
+      setPlace({ route: home, sheet: null })
     }
   }, [])
 
-  return { route, navigate, back }
+  const openSheet = useCallback((sheet: MatchRef) => {
+    rememberScroll()
+    window.history.pushState({ inApp: true, sheet } satisfies AppHistoryState, '')
+    setPlace(current => ({ ...current, sheet }))
+  }, [])
+
+  const closeSheet = useCallback(() => {
+    if (historyState().sheet) window.history.back()
+    else setPlace(current => ({ ...current, sheet: null }))
+  }, [])
+
+  return { ...place, navigate, back, openSheet, closeSheet }
 }
+
+/** A key pressed while typing belongs to the field. */
+const isTyping = (target: EventTarget | null) =>
+  target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select') !== null)
 
 export default function App() {
   const [dayOffset, setDayOffsetState] = useState(offsetFromUrl)
@@ -97,9 +145,18 @@ export default function App() {
     setDayOffsetState(offset)
     writeOffsetToUrl(offset)
   }
-  const [filter, setFilter] = useState<Filter>('all')
-  const { route, navigate, back } = useRoute()
+  // Kept here rather than in the list, so that coming back from another page finds the list as it was.
+  const [filter, setFilter] = useState<MatchFilter>('all')
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
+  const toggleLeague = useCallback((code: string) => setCollapsed(current => {
+    const next = new Set(current)
+    if (!next.delete(code)) next.add(code)
+    return next
+  }), [])
+  const { route, sheet, navigate, back, openSheet, closeSheet } = useRoute()
   const { t, language } = useI18n()
+  const hasPanel = useMediaQuery(PanelWidth)
+  const hasSidebar = useMediaQuery(SidebarWidth)
 
   useEffect(() => {
     if (route.view === 'matches') {
@@ -107,8 +164,7 @@ export default function App() {
     }
   }, [route.view, t.common.siteTitle])
 
-  const { favorites } = useFavorites()
-  const favoriteCount = favorites.teams.length + favorites.leagues.length
+  const { favorites, status: favoritesStatus } = useFavorites()
   const favoriteTeamIds = useMemo(() => new Set(favorites.teams.map(t => t.teamId)), [favorites.teams])
 
   // Alerts listen to every live update; a click on one opens the match.
@@ -125,91 +181,90 @@ export default function App() {
 
   const leagueOf = (code: string) => leagues.find(l => l.code === code)
   const routeKey = JSON.stringify(route)
-  const totalLiveCount = useMemo(
-    () => leagues.reduce((sum, league) => sum + league.matches.filter(m => isInPlay(m.status)).length, 0),
-    [leagues],
-  )
-  const matchesNavActive = route.view === 'matches' || route.view === 'match'
-  const leaguesNavActive = route.view === 'leagues' || route.view === 'league' || route.view === 'team'
-  const f1NavActive = route.view === 'f1' || route.view.startsWith('f1-')
-  const favNavActive = route.view === 'favorites'
+  const besideList = route.view === 'matches'
 
-  const handleSelectLive = () => {
-    setDayOffset(0)
-    setFilter('live')
-    navigate({ view: 'matches' })
-  }
+  // An account's favourites may arrive after the matches, and they decide which match is suggested.
+  const canSuggest = loaded && favoritesStatus !== 'loading'
+  const quick = useQuickMatch(leagues, date, canSuggest && leagues.length > 0, favorites, hasPanel)
+  const { pick } = quick
+  const openMatch = useCallback((match: Match) => navigate({ view: 'match', ...refOf(match) }), [navigate])
+  const selectMatch = useCallback((match: Match) => {
+    pick(match, leagues.find(league => league.code === match.leagueCode)?.name)
+    if (!hasPanel) openSheet(refOf(match))
+  }, [pick, leagues, hasPanel, openSheet])
+  // The sheet may be one from the browser's history, of another match than the last one chosen.
+  const sheetMatch = sheet && (findMatch(leagues, sheet) ?? (quick.selected?.matchId === sheet.matchId ? quick.match : undefined))
+
+  const [isSearchOpen, setIsSearchOpen] = useState(false)
+  const openSearch = useCallback(() => {
+    // The field in the header, or without one the window that has it.
+    const field = document.querySelector<HTMLInputElement>('.appbar [data-search]')
+    if (field) field.focus()
+    else setIsSearchOpen(true)
+  }, [])
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target) || document.querySelector('dialog[open]')) return
+      event.preventDefault()
+      openSearch()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [openSearch])
+
+  const sections = [
+    { view: 'matches', label: t.nav.matches, Icon: BallIcon, isActive: besideList || route.view === 'match' },
+    { view: 'leagues', label: t.nav.leagues, Icon: TrophyIcon, isActive: route.view === 'leagues' || route.view === 'league' || route.view === 'team' },
+    { view: 'favorites', label: t.nav.favourites, Icon: StarIcon, isActive: route.view === 'favorites' },
+    { view: 'f1', label: t.nav.f1, Icon: FlagIcon, isActive: route.view === 'f1' || route.view.startsWith('f1-') },
+  ] as const
+  const menu = (className: 'mainnav' | 'bottomnav') => (
+    <nav className={className} aria-label={t.nav.sections}>
+      {sections.map(({ view, label, Icon, isActive }) => (
+        <button
+          key={view}
+          className={isActive ? `${className}__item ${className}__item--active` : `${className}__item`}
+          aria-current={isActive ? 'page' : undefined}
+          onClick={() => navigate({ view })}
+        >
+          <Icon size={20} />
+          <span>{label}</span>
+        </button>
+      ))}
+    </nav>
+  )
 
   return (
     <AlertsContext.Provider value={alerts.value}>
-    <div className="app">
+    <div className={isStale(status) ? 'app app--stale' : 'app'}>
       <a className="skip-link" href="#main-content">{t.common.skipToContent}</a>
       <header className="appbar">
-        <div className="appbar__inner">
-          <div className="appbar__left">
-            <h1 className="topbar__heading">
-              <button className="topbar__home" onClick={() => navigate({ view: 'matches' })}>
-                <LogoMark />
-                <span className="topbar__name">CanlıSkor</span>
-              </button>
-            </h1>
-            <nav className="mainnav" aria-label={t.nav.sections}>
-              <button
-                className={matchesNavActive ? 'mainnav__item mainnav__item--active' : 'mainnav__item'}
-                aria-current={matchesNavActive ? 'page' : undefined}
-                onClick={() => navigate({ view: 'matches' })}
-              >
-                {t.nav.matches}
-              </button>
-              <button
-                className={leaguesNavActive ? 'mainnav__item mainnav__item--active' : 'mainnav__item'}
-                aria-current={leaguesNavActive ? 'page' : undefined}
-                onClick={() => navigate({ view: 'leagues' })}
-              >
-                {t.nav.leagues}
-              </button>
-              <button
-                className={f1NavActive ? 'mainnav__item mainnav__item--active' : 'mainnav__item'}
-                aria-current={f1NavActive ? 'page' : undefined}
-                onClick={() => navigate({ view: 'f1' })}
-              >
-                {t.nav.f1}
-              </button>
-              <button
-                className={favNavActive ? 'mainnav__item mainnav__item--active' : 'mainnav__item'}
-                aria-current={favNavActive ? 'page' : undefined}
-                onClick={() => navigate({ view: 'favorites' })}
-              >
-                <StarIcon filled={favNavActive} size={14} className="mainnav__star" />
-                {t.nav.favourites}
-                {favoriteCount > 0 && <span className="mainnav__count">{favoriteCount}</span>}
-              </button>
-            </nav>
-          </div>
-
-          <div className="appbar__search">
-            <TeamSearchBox compact onNavigate={navigate} />
-          </div>
-
+        <div className="appbar__inner frame">
+          <h1 className="topbar__heading">
+            <button className="topbar__home" onClick={() => navigate({ view: 'matches' })}>
+              <LogoMark />
+              <span className="topbar__name">Canlı<span>Skor</span></span>
+            </button>
+          </h1>
+          {menu('mainnav')}
           <div className="topbar__side">
-            <span className="topbar__date">{formatLongDate(date, t)}</span>
-            <ConnectionBadge status={status} />
-            <HeaderTools />
+            {hasPanel
+              ? <div className="appbar__search"><SearchBox variant="header" onNavigate={navigate} /></div>
+              : <button className="iconbutton" aria-label={t.search.open} title={t.search.open} onClick={openSearch}><SearchIcon size={20} /></button>}
+            <SettingsMenu status={status} />
+            <ThemeButton />
             <AccountButton active={route.view === 'account'} onNavigate={navigate} />
           </div>
         </div>
+        <ConnectionNotice status={status} asOf={latestUpdate(leagues)} />
       </header>
 
-      <div className="shell">
-        <aside className="sidebar" aria-label={t.sidebar.competitions}>
-          <LeftSidebar
-            leagues={leagues}
-            route={route}
-            liveCount={totalLiveCount}
-            onSelectLive={handleSelectLive}
-            onNavigate={navigate}
-          />
-        </aside>
+      <div className="shell frame">
+        {hasSidebar && (
+          <aside className="sidebar" aria-label={t.sidebar.leagues}>
+            <LeftSidebar leagues={leagues} route={route} onSearch={openSearch} onNavigate={navigate} />
+          </aside>
+        )}
 
         {/* Keyed by page, so each one fades in, isolates errors and starts with its own state. */}
         <div className="main-col page-enter" key={routeKey}>
@@ -245,10 +300,10 @@ export default function App() {
           )}
           {route.view === 'f1-driver' && <F1DriverPage id={route.id} onBack={back} />}
           {route.view === 'f1-team' && <F1TeamPage id={route.id} onBack={back} />}
-          {route.view === 'favorites' && <FavoritesPage onNavigate={navigate} />}
+          {route.view === 'favorites' && <FavoritesPage onNavigate={navigate} onSearch={openSearch} />}
           {route.view === 'account' && <AccountPage page={route.page} onNavigate={navigate} onBack={back} />}
           {route.view === 'privacy' && <PrivacyPage onBack={back} />}
-          {route.view === 'matches' && (
+          {besideList && (
             <MatchList
               dayOffset={dayOffset}
               onDayChange={setDayOffset}
@@ -262,6 +317,10 @@ export default function App() {
               error={error}
               onRetry={retry}
               recentGoals={recentGoals}
+              selectedId={hasPanel ? quick.selected?.matchId ?? null : null}
+              collapsed={collapsed}
+              onToggleLeague={toggleLeague}
+              onSelect={selectMatch}
               onNavigate={navigate}
             />
           )}
@@ -274,60 +333,65 @@ export default function App() {
           </footer>
         </div>
 
-        <aside className="aside-col" aria-label={t.rightRail.liveAndNext}>
-          <RightRail leagues={leagues} isReady={loaded && completeness !== 'Loading'} route={route} onNavigate={navigate} />
-        </aside>
+        {hasPanel && (
+          <aside className="aside-col" aria-label={besideList ? t.quick.title : t.rightRail.upcoming}>
+            <RightRail
+              leagues={leagues}
+              isReady={loaded && completeness !== 'Loading'}
+              canSuggest={canSuggest}
+              route={route}
+              quick={besideList && quick.selected && (
+                <QuickMatchPanel
+                  selected={quick.selected}
+                  match={quick.match}
+                  isListed={quick.isListed}
+                  leagueName={quick.leagueName}
+                  isPicked={quick.isPicked}
+                  watchMatch={watchMatch}
+                  onEngage={quick.engage}
+                  onNavigate={navigate}
+                />
+              )}
+              onSelect={besideList ? selectMatch : openMatch}
+              onNavigate={navigate}
+            />
+          </aside>
+        )}
       </div>
 
-      <nav className="bottomnav" aria-label={t.nav.sections}>
-        <button
-          className={matchesNavActive ? 'bottomnav__item bottomnav__item--active' : 'bottomnav__item'}
-          aria-current={matchesNavActive ? 'page' : undefined}
-          onClick={() => navigate({ view: 'matches' })}
-        >
-          <ActivityIcon size={20} />
-          <span>{t.nav.matches}</span>
-        </button>
-        <button
-          className={leaguesNavActive ? 'bottomnav__item bottomnav__item--active' : 'bottomnav__item'}
-          aria-current={leaguesNavActive ? 'page' : undefined}
-          onClick={() => navigate({ view: 'leagues' })}
-        >
-          <LayoutGridIcon size={20} />
-          <span>{t.nav.leagues}</span>
-        </button>
-        <button
-          className={f1NavActive ? 'bottomnav__item bottomnav__item--active' : 'bottomnav__item'}
-          aria-current={f1NavActive ? 'page' : undefined}
-          onClick={() => navigate({ view: 'f1' })}
-        >
-          <FlagIcon size={20} />
-          <span>{t.nav.f1}</span>
-        </button>
-        <button
-          className={favNavActive ? 'bottomnav__item bottomnav__item--active' : 'bottomnav__item'}
-          aria-current={favNavActive ? 'page' : undefined}
-          onClick={() => navigate({ view: 'favorites' })}
-        >
-          <span className="bottomnav__icon-wrap">
-            <StarIcon filled={favNavActive} size={20} />
-            {favoriteCount > 0 && <span className="bottomnav__badge">{favoriteCount}</span>}
-          </span>
-          <span>{t.nav.favourites}</span>
-        </button>
-      </nav>
-      <AccountProblem />
+      {menu('bottomnav')}
+      {sheet && besideList && !hasPanel && (
+        <QuickSheet
+          selected={sheet}
+          match={sheetMatch ?? undefined}
+          isListed={findMatch(leagues, sheet) !== undefined}
+          leagueName={leagueOf(sheet.leagueCode)?.name ?? quick.leagueName}
+          isPicked
+          watchMatch={watchMatch}
+          onNavigate={navigate}
+          onClose={closeSheet}
+        />
+      )}
+      {isSearchOpen && <SearchSheet onNavigate={navigate} onClose={() => setIsSearchOpen(false)} />}
+      <div className="toasts">
+        <Notice />
+        <AccountProblem />
+      </div>
     </div>
     </AlertsContext.Provider>
   )
 }
 
+/** When any of these scores last came from the data source; null without scores. */
+const latestUpdate = (leagues: LeagueMatches[]): string | null =>
+  leagues.reduce<string | null>((latest, { lastUpdatedUtc }) => (latest !== null && Date.parse(latest) >= Date.parse(lastUpdatedUtc) ? latest : lastUpdatedUtc), null)
+
 interface MatchListProps {
   dayOffset: number
   onDayChange: (offset: number) => void
-  filter: Filter
-  onFilterChange: (filter: Filter) => void
-  leagues: ReturnType<typeof useLiveScores>['leagues']
+  filter: MatchFilter
+  onFilterChange: (filter: MatchFilter) => void
+  leagues: LeagueMatches[]
   loaded: boolean
   completeness: DayCompleteness
   missingLeagues: string[]
@@ -335,96 +399,81 @@ interface MatchListProps {
   error: string | null
   onRetry: () => void
   recentGoals: ReadonlySet<string>
+  selectedId: string | null
+  collapsed: ReadonlySet<string>
+  onToggleLeague: (code: string) => void
+  onSelect: (match: Match) => void
   onNavigate: (route: Route) => void
 }
 
 /** The matches of one day, grouped by league. Leagues without a match that day aren't listed here. */
 function MatchList({
-  dayOffset, onDayChange, filter, onFilterChange, leagues, loaded, completeness, missingLeagues, offline, error, onRetry, recentGoals, onNavigate,
+  dayOffset, onDayChange, filter, onFilterChange, leagues, loaded, completeness, missingLeagues, offline, error, onRetry, recentGoals,
+  selectedId, collapsed, onToggleLeague, onSelect, onNavigate,
 }: MatchListProps) {
   const { t } = useI18n()
   // A server that has just started may answer before it has any matches itself: that isn't a day without matches yet.
   const isWaiting = leagues.length === 0 && (!loaded || completeness === 'Loading')
   // It is taking long: most likely the server is waking up.
   const { slowStart, restart: waitAgain } = useSlowStart(isWaiting)
-  // The Live tab only means something today; other days always show everything.
   const isToday = dayOffset === 0
-  const effectiveFilter: Filter = isToday ? filter : 'all'
 
-  const liveLeagues = useMemo(
-    () => leagues
-      .map(l => ({ ...l, matches: l.matches.filter(m => isInPlay(m.status)) }))
-      .filter(l => l.matches.length > 0),
-    [leagues],
-  )
-  const liveCount = useMemo(() => liveLeagues.reduce((n, l) => n + l.matches.length, 0), [liveLeagues])
   // Favourite teams' matches on top, favourite leagues first.
   const { favorites } = useFavorites()
-  const { showOdds, toggle: toggleOdds } = useShowOdds()
-  const pinned = useMemo(
-    () => pinFavorites(effectiveFilter === 'live' ? liveLeagues : leagues, favorites),
-    [effectiveFilter, liveLeagues, leagues, favorites],
-  )
-  const shown = pinned.leagues
+  const { showOdds } = useShowOdds()
+  const pinned = useMemo(() => pinFavorites(filterLeagues(leagues, filter), favorites), [leagues, filter, favorites])
+  const updated = latestUpdate(leagues)
 
-  const emptyTitle = effectiveFilter === 'live'
-    ? t.matchList.noneLive
-    : isToday ? t.matchList.noneToday : t.matchList.noneThatDay
-
-  const filterOptions = useMemo(() => [
-    { id: 'all' as const, label: t.matchList.all },
-    { id: 'live' as const, label: <>{t.matchList.live} <span className="tab__count">{liveCount}</span></> },
-  ], [t.matchList.all, t.matchList.live, liveCount])
+  const emptyTitle = {
+    all: isToday ? t.matchList.noneToday : t.matchList.noneThatDay,
+    live: t.matchList.noneLive,
+    upcoming: t.matchList.noneUpcoming,
+    finished: t.matchList.noneFinished,
+  }[filter]
 
   return (
     <>
-      {isToday && liveCount > 0 && (
-        <LiveSpotlight leagues={liveLeagues} recentGoals={recentGoals} onNavigate={onNavigate} />
-      )}
-
-      <DateNav offset={dayOffset} onChange={onDayChange} />
-
-      <div className="listbar">
-        {isToday && (
-          <TabBar
-            ariaLabel={t.matchList.filter}
-            options={filterOptions}
-            active={filter}
-            onChange={onFilterChange}
-          />
-        )}
-        <button className="odds-toggle" role="switch" aria-checked={showOdds} title={t.odds.toggleTitle} onClick={toggleOdds}>
-          {t.odds.toggle}
-          <span className="odds-toggle__track" aria-hidden><span className="odds-toggle__knob" /></span>
-        </button>
+      <div className="toolbar">
+        <MatchFilters active={filter} liveCount={countLive(leagues)} onChange={onFilterChange} />
+        <DateNav offset={dayOffset} onChange={onDayChange} />
       </div>
+
+      {/* Goals are said aloud; the minutes that tick on are not. */}
+      <p className="visually-hidden" role="status">
+        {leagues.flatMap(league => league.matches).filter(match => recentGoals.has(match.id) && match.score).map(match => (
+          <span key={match.id}>{t.matchList.goalNews(match.homeTeam.name, t.matchList.score(match.score!.home, match.score!.away), match.awayTeam.name)} </span>
+        ))}
+      </p>
 
       {/* While another day loads, the previous one stays visible but dimmed. */}
       <main id="main-content" className={loaded ? undefined : 'is-loading'} aria-busy={!loaded}>
-        {slowStart === 'waking' && <p className="notice notice--waking" role="status">{t.matchList.waking}</p>}
+        {slowStart === 'waking' && <p className="notice" role="status">{t.matchList.waking}</p>}
         {slowStart === 'timedOut' && (
           <p className="notice notice--error" role="alert">
-            {t.matchList.noAnswer}{' '}
+            <AlertTriangleIcon size={16} />{t.matchList.noAnswer}{' '}
             <button className="notice__retry" onClick={() => { waitAgain(); onRetry() }}>{t.common.tryAgain}</button>
           </p>
         )}
-        {slowStart === 'no' && error && (offline || !loaded) && <p className="notice notice--error" role="alert">{t.matchList.cantReach(error)}</p>}
+        {slowStart === 'no' && error && (offline || !loaded) && (
+          <p className="notice notice--error" role="alert"><AlertTriangleIcon size={16} />{t.matchList.cantReach(error)}</p>
+        )}
         {isWaiting ? (
           <MatchListSkeleton />
-        ) : shown.length === 0 ? (completeness === 'Complete' || leagues.length > 0) && (
+        ) : pinned.leagues.length === 0 ? (completeness === 'Complete' || leagues.length > 0) && (
           <div className="panel">
             <EmptyState
               icon={<CalendarIcon size={28} />}
               title={emptyTitle}
-              hint={effectiveFilter === 'live' ? t.matchList.hintLive : t.matchList.hintOther}
+              hint={filter === 'live' ? t.matchList.hintLive : filter === 'all' ? t.matchList.hintOther : undefined}
             />
+            {filter !== 'all' && <button className="button button--center" onClick={() => onFilterChange('all')}>{t.matchList.showAll}</button>}
           </div>
         ) : (
           <>
             {pinned.teamMatches.length > 0 && (
-              <section className="league league--pinned" aria-label={t.matchList.yourTeams}>
+              <section className="league" aria-label={t.matchList.yourTeams}>
                 <header className="league__header">
-                  <h2><StarIcon filled size={14} className="league__star" /> {t.matchList.yourTeams}</h2>
+                  <h2><StarIcon filled size={16} className="league__star" /> {t.matchList.yourTeams}</h2>
                 </header>
                 <ul className="league__matches">
                   {pinned.teamMatches.map(match => (
@@ -433,21 +482,53 @@ function MatchList({
                       match={match}
                       justScored={recentGoals.has(match.id)}
                       showOdds={showOdds}
-                      onNavigate={onNavigate}
+                      selected={selectedId === match.id}
+                      onSelect={onSelect}
                     />
                   ))}
                 </ul>
               </section>
             )}
-            {shown.map(league => (
-              <LeagueSection key={league.code} league={league} recentGoals={recentGoals} showOdds={showOdds} onNavigate={onNavigate} />
+            {pinned.leagues.map(league => (
+              <LeagueSection
+                key={league.code}
+                league={league}
+                recentGoals={recentGoals}
+                showOdds={showOdds}
+                selectedId={selectedId}
+                collapsed={collapsed.has(league.code)}
+                onToggle={onToggleLeague}
+                onSelect={onSelect}
+                onNavigate={onNavigate}
+              />
             ))}
           </>
         )}
         {loaded && !isWaiting && completeness === 'Loading' && <p className="notice notice--more" role="status">{t.matchList.moreComing}</p>}
         {loaded && completeness === 'Partial' && <MissingLeagues codes={missingLeagues} />}
+        {updated && <p className="league__updated">{t.matchList.updated(formatTime(updated))}</p>}
       </main>
     </>
+  )
+}
+
+function MatchFilters({ active, liveCount, onChange }: { active: MatchFilter; liveCount: number; onChange: (filter: MatchFilter) => void }) {
+  const { t } = useI18n()
+
+  return (
+    <div className="filters" role="group" aria-label={t.matchList.filter}>
+      {matchFilters.map(filter => (
+        <button
+          key={filter}
+          className={filter === 'live' && liveCount > 0 ? 'filters__item filters__item--live' : 'filters__item'}
+          aria-pressed={filter === active}
+          onClick={() => onChange(filter)}
+        >
+          {filter === 'live' && liveCount > 0 && <span className="filters__dot" aria-hidden />}
+          {t.matchList.filters[filter]}{filter === 'live' && ` ${liveCount}`}
+        </button>
+      ))}
+    </div>
   )
 }
 
@@ -466,7 +547,7 @@ function MatchListSkeleton() {
     <div aria-label={t.matchList.loading}>
       {[5, 3].map(rows => (
         <section key={rows} className="league league--skeleton">
-          <Skeleton rows={rows} height={22} />
+          <Skeleton rows={rows} height={62} />
         </section>
       ))}
     </div>

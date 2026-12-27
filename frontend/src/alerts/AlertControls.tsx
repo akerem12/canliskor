@@ -1,8 +1,10 @@
 import { useState, useSyncExternalStore } from 'react'
 import type { Match } from '../api/types'
+import { BellIcon } from '../components/Icons'
 import type { Dictionary } from '../i18n/en'
 import { useI18n } from '../i18n/useI18n'
 import { isNativeApp } from '../native/app'
+import { say } from '../notice'
 import { getPushState, onPushState, retryPush } from './push'
 import type { AlertPermission } from './useAlerts'
 import { useAlerts } from './useAlerts'
@@ -30,7 +32,7 @@ export function PushProblemNotice() {
     <div className="alerts" role="status">
       <div className="alerts__row">
         <span className="alerts__text">{state === 'refused' ? t.alerts.refused : t.alerts.notRegistered}</span>
-        <button className="cta cta--small" disabled={isBusy} onClick={() => void retry()}>{t.common.tryAgain}</button>
+        <button className="button button--primary" disabled={isBusy} onClick={() => void retry()}>{t.common.tryAgain}</button>
       </div>
     </div>
   )
@@ -52,7 +54,7 @@ export function TeamAlertsNotice({ teamCount }: { teamCount: number }) {
     <div className="alerts" role="status">
       <div className="alerts__row">
         <span className="alerts__text">{blocked ?? t.alerts.enableHint}</span>
-        {!blocked && <button className="cta cta--small" onClick={() => void askPermission()}>{t.alerts.enable}</button>}
+        {!blocked && <button className="button button--primary" onClick={() => void askPermission()}>{t.alerts.enable}</button>}
       </div>
     </div>
   )
@@ -60,9 +62,9 @@ export function TeamAlertsNotice({ teamCount }: { teamCount: number }) {
 
 /**
  * A bell for one match: filled while it notifies, an outline while not. A favourite team's match notifies by itself,
- * so there the bell starts filled and mutes this one match (the team stays a favourite); on another match it
- * switches alerts on for that match only. Shown on the match's page until it is over; what it does is in its
- * tooltip and label.
+ * so there the bell starts filled and mutes this one match (the team stays a favourite), which crosses it out; on another
+ * match it switches alerts on for that match only. Not there once the match is over. Where notifications aren't
+ * allowed a press says why, as nothing else on a phone would.
  */
 export function MatchAlertButton({ match }: { match: Match }) {
   const { t } = useI18n()
@@ -71,29 +73,24 @@ export function MatchAlertButton({ match }: { match: Match }) {
 
   const blocked = blockedReason(permission, t)
   const watched = isAlertOn(match)
-  const label = blocked
-    ?? (watched ? (isFavoriteMatch(match) ? t.alerts.mute : t.alerts.stop)
-      : isMuted(match) ? t.alerts.unmute
-      : t.alerts.start)
+  const muted = isMuted(match)
+  const action = watched ? (isFavoriteMatch(match) ? t.alerts.mute : t.alerts.stop)
+    : muted ? t.alerts.unmute
+    : t.alerts.start
 
   return (
     <button
-      className={watched ? 'bell bell--on' : 'bell'}
+      className={watched ? 'iconbutton bell bell--on' : 'iconbutton bell'}
       aria-pressed={watched}
-      aria-label={label}
-      disabled={blocked !== null}
-      title={label}
-      onClick={() => void toggleMatch(match)}
+      aria-label={`${t.match.versus(match.homeTeam.shortName, match.awayTeam.shortName)}: ${blocked ?? action}`}
+      title={blocked ?? action}
+      onClick={async () => {
+        // It may have been refused just now.
+        const reason = blocked ?? blockedReason(await toggleMatch(match), t)
+        if (reason) say(reason)
+      }}
     >
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden>
-        <path
-          d="M12 3a6 6 0 0 0-6 6v3.6L4.3 15.4A1 1 0 0 0 5.2 17h13.6a1 1 0 0 0 .9-1.6L18 12.6V9a6 6 0 0 0-6-6Zm-2.2 16a2.3 2.3 0 0 0 4.4 0Z"
-          fill={watched ? 'currentColor' : 'none'}
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinejoin="round"
-        />
-      </svg>
+      <BellIcon size={19} filled={watched} off={muted} />
     </button>
   )
 }

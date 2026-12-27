@@ -79,7 +79,7 @@ The frontend keeps the selected day in the URL (`/?date=2026-10-10`), so links c
 
 ### Match details
 
-Clicking a match opens its page: line-ups, events (goals with assists, penalties and own goals, cards,
+A match has a page of its own: line-ups, events (goals with assists, penalties and own goals, cards,
 substitutions), team statistics and both squads, as tabs.
 They come from ESPN's match summary, loaded on request by `MatchDetailService` and cached in the store. How long
 a cached detail is used depends on the match:
@@ -425,16 +425,30 @@ that after deploying too: some sites answer a home connection but not a hosting 
 
 ### Languages and themes
 
-The header has two switches. **Language:** English or Turkish; a browser set to Turkish starts in Turkish. Every
-word the site itself says lives in `frontend/src/i18n` (`en.ts`, and `tr.ts` typed to have exactly the same keys),
-dates follow the language, and so do the match alerts. Names that come from ESPN (teams, leagues, players,
-countries, "2nd in Turkish Super Lig") are shown as they arrive. **Theme:** dark navy (the default) or light; the
-colours are tokens at the top of `index.css`, switched by `data-theme` on `<html>`, which a small script in
-`index.html` sets before the first paint. Both choices are remembered in localStorage.
+The settings menu in the header has the language, the theme and whether odds are shown; the theme also has a button of
+its own. **Language:** English or Turkish; a browser set to Turkish starts in Turkish. Every word the site itself says
+lives in `frontend/src/i18n` (`en.ts`, and `tr.ts` typed to have exactly the same keys), dates follow the language, and
+so do the match alerts. Names come from ESPN in English; `names.ts` has the Turkish ones for leagues, countries and
+Turkish clubs, and what it doesn't know is shown as it arrives. **Theme:** matte anthracite (the default) or light, with
+red kept for what is live, open or selected; the colours are tokens at the top of `index.css`, switched by `data-theme`
+on `<html>`, which a small script in `index.html` sets before the first paint. The choices are remembered in
+localStorage, or in the account of somebody who is signed in.
 
-### Team search
+### The list and the match beside it
 
-"Leagues & teams" has a search box that finds any team of the followed leagues by name, ignoring case and accents
+- **Filters** over the list (`matchFilter.ts`): all, live, upcoming, finished. A postponed or cancelled match is only
+  under "all".
+- **Choosing a match** shows it without leaving the list (`src/quick`): from 956px in the panel on the right, below that
+  in a sheet from the bottom, which Escape, the phone's Back, a tap outside and the cross close. From there a link leads
+  to the match's own page. Coming back restores the day, the filter, the choice and the place in the list.
+- **Requests:** one match is followed at a time (`SubscribeToMatch`), and only once it has been chosen. Until then the
+  panel suggests a live match, a favourite's first, and asks once for its detail; on a phone nothing is asked for.
+- **Widths:** three columns, two from 1120px down, one from 955px, and the navigation at the bottom from 740px.
+
+### Search
+
+The search in the header (or `/` on a keyboard; a window of its own on phones) finds leagues by name or country, and any
+team of the followed leagues by name, ignoring case and accents
 ("besik" finds Beşiktaş, "sao" finds São Paulo). `GET /api/teams/search?q=` answers from each league's team list
 (ESPN's `/{league}/teams`, one call per league on the first search, then cached for a day); a league whose list
 can't be loaded is left out. A club that plays in several followed competitions is listed once, under its domestic
@@ -614,7 +628,7 @@ The Docker job only runs once both test jobs pass. The image is built but not pu
 - A page left open during an update asks for files that are gone; it then loads itself anew, once (`newVersion.ts`).
 - Crests, flags and competition logos come from ESPN in the size they are shown in (`pictureSize.ts`), at about a tenth
   of the original's size.
-- The typefaces (Inter and Plus Jakarta Sans, both under the Open Font License) come from the site itself (`fonts.css`).
+- The typeface (Inter, under the Open Font License) comes from the site itself (`fonts.css`).
 - What was loaded is kept for five minutes and never more than a hundred answers (`useFetch.ts`, `expiringCache.ts`).
 
 ## API
