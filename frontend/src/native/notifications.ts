@@ -69,6 +69,46 @@ export function showNative(notification: NativeNotification) {
 
 const RegistrationTimeoutMs = 15_000
 
+/** How long the server's silent message may take to get here. Usually it is a second or two. */
+const ClaimTimeoutMs = 20_000
+
+/** What the server sends the phone, to be sure the phone really has the token it was told (backend FcmPushSender). */
+export interface PushClaim {
+  id: string
+  secret: string
+}
+
+let claimWaiter: ((claim: PushClaim) => void) | null = null
+
+/** @returns The claim in a message's data; null if it is any other message. */
+export function readPushClaim(data: unknown): PushClaim | null {
+  if (typeof data !== 'object' || data === null) return null
+  const { subscriptionId, subscriptionSecret } = data as Record<string, unknown>
+  return typeof subscriptionId === 'string' && typeof subscriptionSecret === 'string'
+    ? { id: subscriptionId, secret: subscriptionSecret }
+    : null
+}
+
+/**
+ * Waits for the server's silent message. Call it before asking for the message, so it can't be missed, and cancel()
+ * when done either way.
+ * @returns `received` gives the claim, or null if none came in time.
+ */
+export function awaitPushClaim(): { received: Promise<PushClaim | null>; cancel: () => void } {
+  let settle: (claim: PushClaim | null) => void = () => {}
+  const received = new Promise<PushClaim | null>(resolve => {
+    settle = resolve
+  })
+  const finish = (claim: PushClaim | null) => {
+    clearTimeout(timer)
+    if (claimWaiter === finish) claimWaiter = null
+    settle(claim)
+  }
+  const timer = setTimeout(() => finish(null), ClaimTimeoutMs)
+  claimWaiter = finish
+  return { received, cancel: () => finish(null) }
+}
+
 let waiting: { resolve: (token: string) => void; reject: (error: Error) => void }[] = []
 let listening: Promise<unknown> | null = null
 let channelName = 'Matches'
@@ -95,6 +135,13 @@ function listen() {
       PushNotifications.addListener('pushNotificationActionPerformed', action => openAppUrl(action.notification.data?.url)),
       LocalNotifications.addListener('localNotificationActionPerformed', action => openAppUrl(action.notification.extra?.url)),
       PushNotifications.addListener('pushNotificationReceived', notification => {
+        // Between the server and the app: nothing to show, whether anyone still waits for it or not.
+        const claim = readPushClaim(notification.data)
+        if (claim) {
+          claimWaiter?.(claim)
+          return
+        }
+
         const { title, body, tag, url } = notification.data ?? {}
         if (typeof title === 'string' && typeof tag === 'string') {
           showNative({ title, body: typeof body === 'string' ? body : '', tag, url: typeof url === 'string' ? url : '/' })
@@ -145,4 +192,9 @@ export async function nativePushToken(): Promise<string> {
     waiting.push(waiter)
     PushNotifications.register().catch(err => waiter.reject(err instanceof Error ? err : new Error(String(err))))
   })
+}
+
+/** Gives the phone's Firebase token back: nothing sent to it arrives any more. nativePushToken() gets a new one. */
+export async function dropNativePushToken(): Promise<void> {
+  await PushNotifications.unregister()
 }

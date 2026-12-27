@@ -1,5 +1,54 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearFetchCache, prefetch } from './useFetch'
+import { clearFetchCache, join, leave, prefetch } from './useFetch'
+
+const soon = () => new Promise(resolve => setTimeout(resolve, 0))
+
+describe('a request several parts of the page share', () => {
+  beforeEach(clearFetchCache)
+
+  function slow() {
+    const signals: AbortSignal[] = []
+    const load = (signal: AbortSignal) => {
+      signals.push(signal)
+      return new Promise<string>((_, reject) => signal.addEventListener('abort', () => reject(new DOMException('', 'AbortError'))))
+    }
+    return { signals, load }
+  }
+
+  it('goes on as long as anybody waits for it, and is given up after that', async () => {
+    const { signals, load } = slow()
+    const [first, second] = [join('standings/tur.1', load), join('standings/tur.1', load)]
+    first.promise.catch(() => {})
+    expect(signals).toHaveLength(1)
+
+    leave('standings/tur.1', first)
+    await soon()
+    expect(signals[0].aborted).toBe(false)
+    leave('standings/tur.1', second)
+    await soon()
+    expect(signals[0].aborted).toBe(true)
+
+    // Whoever comes later gets a request of their own.
+    join('standings/tur.1', load).promise.catch(() => {})
+    expect(signals).toHaveLength(2)
+  })
+
+  it('survives the change from one page to another that wants the same', async () => {
+    const { signals, load } = slow()
+    leave('team/1', join('team/1', load))
+    join('team/1', load)
+    await soon()
+    expect([signals.length, signals[0].aborted]).toEqual([1, false])
+  })
+
+  it('is not given up if it was asked for in advance', async () => {
+    const { signals, load } = slow()
+    prefetch('squad/1', load)
+    leave('squad/1', join('squad/1', load))
+    await soon()
+    expect(signals[0].aborted).toBe(false)
+  })
+})
 
 describe('useFetch prefetch cache', () => {
   beforeEach(() => {

@@ -16,7 +16,7 @@ services:
       # subscribed to notifications stay subscribed across deploys.
       - key: Push__Secret
         generateValue: true
-      # The Postgres database that keeps the notification subscribers (postgresql://user:password@host/database).
+      # The Postgres database that keeps the accounts and the notification subscribers (postgresql://user:password@host/database).
       # A secret: its value is typed into Render's dashboard and never written here.
       - key: DATABASE_URL
         sync: false
@@ -24,3 +24,7 @@ services:
       # notifications with. A secret, typed into the dashboard like the one above.
       - key: Firebase__ServiceAccount
         sync: false
+      # To be added in the dashboard for accounts and encrypted notification addresses (README, "Setting accounts up on
+      # Render"): Encryption__Key, Email__Provider, Email__ApiKey, Email__From, Accounts__ContactEmail.
+      # Not listed because they are optional: Database__MigrateOnStart, Site__Hosts__0, Proxy__KnownNetworks__0,
+      # Security__CspReportOnly (see "Environment variables" in the README).

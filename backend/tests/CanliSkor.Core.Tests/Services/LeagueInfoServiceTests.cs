@@ -26,6 +26,7 @@ public class LeagueInfoServiceTests
         _provider,
         _store,
         new OnDemandFetchGate(),
+        new ProviderMisses(_time),
         TestOptions.Leagues("tur.1", "eng.1"),
         _time,
         NullLogger<LeagueInfoService>.Instance);
@@ -97,7 +98,47 @@ public class LeagueInfoServiceTests
         await service.GetTeamAsync("tur.1", "1895");
 
         Assert.Same(Profile, team?.Value);
-        Assert.Equal(["standings:tur.1", "team:tur.1:1895"], _provider.InfoRequests);
+        Assert.Equal(["standings:tur.1", "team:tur.1:1895", "extras:tur.1:1895"], _provider.InfoRequests.Distinct());
+    }
+
+    [Fact]
+    public async Task An_id_nobody_knows_is_not_asked_for_again_with_every_visit()
+    {
+        var service = CreateService();
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Null(await service.GetPlayerAsync("tur.1", "404"));
+        }
+
+        Assert.Single(_provider.InfoRequests);
+
+        // But it may be known later.
+        _provider.Returns(Striker with { Id = "404" });
+        _time.Advance(ProviderMisses.UnknownFor);
+        Assert.NotNull(await service.GetPlayerAsync("tur.1", "404"));
+    }
+
+    [Fact]
+    public async Task While_the_provider_is_down_one_visitor_finds_out_for_all()
+    {
+        _provider.Returns(Table);
+        var service = CreateService();
+        await service.GetStandingsAsync("tur.1");
+        _time.Advance(LeagueInfoService.StandingsRefreshAfter);
+        _provider.InfoRequests.Clear();
+        _provider.FailInfo = true;
+
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.NotNull(await service.GetStandingsAsync("tur.1"));
+            await Assert.ThrowsAsync<FootballDataProviderException>(() => service.GetStandingsAsync("eng.1"));
+        }
+
+        Assert.Equal(["standings:tur.1", "standings:eng.1"], _provider.InfoRequests);
+
+        _provider.FailInfo = false;
+        _time.Advance(ProviderMisses.RetryFailedAfter);
+        Assert.Equal(_time.GetUtcNow(), (await service.GetStandingsAsync("tur.1"))?.FetchedAtUtc);
     }
 
     [Fact]

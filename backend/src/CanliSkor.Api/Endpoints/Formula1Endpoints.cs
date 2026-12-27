@@ -1,4 +1,5 @@
 using CanliSkor.Api.Contracts;
+using CanliSkor.Api.Security;
 using CanliSkor.Core.Abstractions;
 using CanliSkor.Core.Services;
 
@@ -9,7 +10,7 @@ public static class Formula1Endpoints
     public static IEndpointRouteBuilder MapFormula1Endpoints(this IEndpointRouteBuilder app)
     {
         // Any of these may ask the source, hence the limit on all of them.
-        var f1 = app.MapGroup("/api/f1").RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy).WithTags("Formula 1");
+        var f1 = app.MapGroup("/api/f1").RequireRateLimiting(RateLimits.OnDemand).WithTags("Formula 1");
 
         // Every season since 1950, newest first.
         f1.MapGet("/seasons", (Formula1Service formula1, CancellationToken ct) =>

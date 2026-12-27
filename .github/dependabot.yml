@@ -1,0 +1,44 @@
+# Proposes updates as pull requests; nothing is merged or deployed without somebody doing it.
+# Small steps only: a new major version is a decision of its own (Capacitor, React, .NET and so on).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
+    groups:
+      npm: { patterns: ["*"] }
+    ignore:
+      - { dependency-name: "*", update-types: ["version-update:semver-major"] }
+
+  - package-ecosystem: nuget
+    directory: /backend
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
+    groups:
+      nuget: { patterns: ["*"] }
+    ignore:
+      - { dependency-name: "*", update-types: ["version-update:semver-major"] }
+
+  - package-ecosystem: gradle
+    directory: /frontend/android
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
+    groups:
+      gradle: { patterns: ["*"] }
+    ignore:
+      - { dependency-name: "*", update-types: ["version-update:semver-major"] }
+
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
+    ignore:
+      - { dependency-name: "*", update-types: ["version-update:semver-major"] }
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
+    groups:
+      actions: { patterns: ["*"] }

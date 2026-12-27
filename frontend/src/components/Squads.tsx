@@ -4,7 +4,7 @@ import type { Match, PlayerPosition, SquadPlayer, Team } from '../api/types'
 import { useFetch } from '../api/useFetch'
 import { useI18n } from '../i18n/useI18n'
 import { PlayerName } from '../players/PlayerName'
-import { EmptyState, PlayerAvatar, Skeleton } from './common'
+import { EmptyState, Picture, PlayerAvatar, Skeleton } from './common'
 import { UsersIcon } from './Icons'
 
 /** The order the groups are listed in; null collects players without a known position. */
@@ -33,7 +33,7 @@ export function TeamSquad({ leagueCode, team, showName = true, showSeason = fals
   showSeason?: boolean
 }) {
   const { t } = useI18n()
-  const squad = useFetch(`squad/${leagueCode}/${team.id}`, () => getSquad(leagueCode, team.id))
+  const squad = useFetch(`squad/${leagueCode}/${team.id}`, signal => getSquad(leagueCode, team.id, signal))
   const allPlayers = squad.data?.players
   // Without numbers for anyone the columns would be three rows of dashes.
   const withSeason = showSeason && allPlayers?.some(p => p.season !== null) === true
@@ -102,5 +102,5 @@ function SquadRow({ player, leagueCode, showSeason }: { player: SquadPlayer; lea
 /** A country's flag; nothing at all if the image doesn't load. */
 function Flag({ url }: { url: string }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
-  return failedUrl === url ? null : <img className="squad__flag" src={url} alt="" loading="lazy" onError={() => setFailedUrl(url)} />
+  return failedUrl === url ? null : <Picture className="squad__flag" url={url} size={14} onBroken={() => setFailedUrl(url)} />
 }

@@ -18,7 +18,7 @@ public class OnDemandScoreboardLoaderTests
     private readonly FakeTimeProvider _time = new(Now);
 
     private OnDemandScoreboardLoader CreateLoader() =>
-        new(_provider, _store, new OnDemandFetchGate(), _time, NullLogger<OnDemandScoreboardLoader>.Instance);
+        new(_provider, _store, new OnDemandFetchGate(), new ProviderMisses(_time), _time, NullLogger<OnDemandScoreboardLoader>.Instance);
 
     [Fact]
     public async Task Loads_an_uncached_day_from_the_provider_and_caches_it()

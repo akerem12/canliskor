@@ -3,6 +3,7 @@ using System.Text.Json;
 using CanliSkor.Api.Workers;
 using CanliSkor.Core.Abstractions;
 using CanliSkor.Core.Domain;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -67,6 +68,79 @@ public class MatchEndpointsTests : IClassFixture<MatchEndpointsTests.Factory>
         Assert.Equal("Scheduled", scheduled.GetProperty("status").GetString());
         Assert.Equal(JsonValueKind.Null, scheduled.GetProperty("score").ValueKind);
     }
+
+    [Fact]
+    public async Task Todays_list_says_that_it_is_not_complete_yet()
+    {
+        // Only tur.1 is in the store, and nobody has asked for the others: the server has just started.
+        using var json = await GetJson("/api/matches");
+        var root = json.RootElement;
+
+        Assert.Equal("Loading", root.GetProperty("completeness").GetString());
+        var missing = root.GetProperty("missingLeagues").EnumerateArray().Select(code => code.GetString()).ToList();
+        Assert.Contains("eng.1", missing);
+        Assert.DoesNotContain("tur.1", missing);
+    }
+
+    [Fact]
+    public async Task A_list_the_browser_has_already_is_not_sent_again()
+    {
+        using var first = await _client.GetAsync("/api/matches");
+        Assert.Equal("private, no-cache", $"{first.Headers.CacheControl?.ToString().Replace("no-cache, private", "private, no-cache")}");
+        var etag = Assert.IsType<System.Net.Http.Headers.EntityTagHeaderValue>(first.Headers.ETag);
+
+        using var same = new HttpRequestMessage(HttpMethod.Get, "/api/matches");
+        same.Headers.IfNoneMatch.Add(etag);
+        using var second = await _client.SendAsync(same);
+        Assert.Equal(HttpStatusCode.NotModified, second.StatusCode);
+        Assert.Empty(await second.Content.ReadAsByteArrayAsync());
+
+        using var older = new HttpRequestMessage(HttpMethod.Get, "/api/matches");
+        older.Headers.TryAddWithoutValidation("If-None-Match", "W/\"something-older\"");
+        using var third = await _client.SendAsync(older);
+        Assert.Equal(HttpStatusCode.OK, third.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_matches_of_several_favourites_come_in_one_answer()
+    {
+        using var response = await PostFeed("""{"teams":[{"leagueCode":"tur.1","teamId":"432"},{"leagueCode":"tur.1","teamId":"999"}],"leagues":["tur.1","xyz.9"]}""");
+        response.EnsureSuccessStatusCode();
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = json.RootElement;
+
+        Assert.Equal(["70", "80", "71", "81"], root.GetProperty("matches").EnumerateArray().Select(match => match.GetProperty("id").GetString()));
+        Assert.Contains(root.GetProperty("competitions").EnumerateArray(), league =>
+            league.GetProperty("code").GetString() == "uefa.champions" && league.GetProperty("name").GetString() == "UEFA Champions League");
+        Assert.Equal("999", Assert.Single(root.GetProperty("missingTeams").EnumerateArray()).GetString());
+        Assert.Equal("xyz.9", Assert.Single(root.GetProperty("missingLeagues").EnumerateArray()).GetString());
+    }
+
+    [Theory]
+    [InlineData("""{"teams":[{"leagueCode":"tur.1","teamId":"../squad"}]}""")]
+    [InlineData("""{"teams":[{"teamId":"432"}]}""")]
+    [InlineData("""{"teams":[null]}""")]
+    [InlineData("""{"leagues":[""]}""")]
+    [InlineData("""{"leagues":[null]}""")]
+    public async Task A_malformed_list_of_favourites_is_refused(string body)
+    {
+        using var response = await PostFeed(body);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task There_is_a_most_of_favourites_in_one_request()
+    {
+        var teams = string.Join(',', Enumerable.Range(1, 201).Select(id => $$"""{"leagueCode":"tur.1","teamId":"{{id}}"}"""));
+        using var response = await PostFeed($$"""{"teams":[{{teams}}]}""");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        using var nothing = await PostFeed("{}");
+        Assert.Equal(HttpStatusCode.OK, nothing.StatusCode);
+    }
+
+    private Task<HttpResponseMessage> PostFeed(string body) =>
+        _client.PostAsync("/api/matches/feed", new StringContent(body, System.Text.Encoding.UTF8, "application/json"));
 
     [Fact]
     public async Task Get_live_returns_only_in_play_matches()
@@ -442,6 +516,8 @@ public class MatchEndpointsTests : IClassFixture<MatchEndpointsTests.Factory>
                 services.AddSingleton<IFormula1DataProvider, StubFormula1DataProvider>();
                 services.AddSingleton<IFormula1CareerProvider, StubFormula1Extras>();
                 services.AddSingleton<IFormula1PictureProvider, StubFormula1Extras>();
+                // The in-memory server has no connections, so a test says where its request comes from.
+                services.AddSingleton<IStartupFilter, TestPeer>();
             });
     }
 }
@@ -459,6 +535,9 @@ internal sealed class StubMatchDetailEnricher : IMatchDetailEnricher
 /// </summary>
 internal sealed class StubFootballDataProvider : IFootballDataProvider
 {
+    /// <summary>Told the league of every scoreboard asked for.</summary>
+    public Action<string>? Asked { get; init; }
+
     public Task<MatchDetail?> GetMatchDetailAsync(string leagueCode, string matchId, CancellationToken cancellationToken = default) =>
         Task.FromResult(leagueCode != "tur.1" || matchId != "77" ? null : new MatchDetail(
             new Match("77", leagueCode, new DateTimeOffset(2026, 10, 9, 17, 0, 0, TimeSpan.Zero), MatchStatus.Live, "20'",
@@ -527,6 +606,9 @@ internal sealed class StubFootballDataProvider : IFootballDataProvider
             ],
             [new League("tur.1", "Turkish Super Lig"), new League("uefa.champions", "UEFA Champions League")]));
 
+    public Task<TeamExtras?> GetTeamExtrasAsync(TeamProfile team, CancellationToken cancellationToken = default) =>
+        Task.FromResult<TeamExtras?>(null);
+
     public Task<PlayerProfile?> GetPlayerProfileAsync(string leagueCode, string playerId, CancellationToken cancellationToken = default) =>
         Task.FromResult(playerId != "9" ? null : new PlayerProfile(
             "9", "Icardi", "9", PlayerPosition.Forward, "Argentina", "https://flag.test/arg.png", 33, 181, Galatasaray,
@@ -540,8 +622,10 @@ internal sealed class StubFootballDataProvider : IFootballDataProvider
             new SquadPlayer("50", "Youngster", null, null, null, null),
         ]));
 
-    public Task<LeagueScoreboard> GetScoreboardAsync(string leagueCode, DateOnly date, CancellationToken cancellationToken = default) =>
-        Task.FromResult(new LeagueScoreboard(new League(leagueCode, leagueCode), date, leagueCode != "tur.1" ? [] :
+    public Task<LeagueScoreboard> GetScoreboardAsync(string leagueCode, DateOnly date, CancellationToken cancellationToken = default)
+    {
+        Asked?.Invoke(leagueCode);
+        return Task.FromResult(new LeagueScoreboard(new League(leagueCode, leagueCode), date, leagueCode != "tur.1" ? [] :
         [
             new Match($"stub-{date:yyyyMMdd}", leagueCode, new DateTimeOffset(date, new TimeOnly(17, 0), TimeSpan.Zero),
                 MatchStatus.Finished, "FT",
@@ -549,4 +633,5 @@ internal sealed class StubFootballDataProvider : IFootballDataProvider
                 new Team("436", "Fenerbahce", "Fenerbahce", null),
                 new Score(2, 1)),
         ]));
+    }
 }

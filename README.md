@@ -12,16 +12,17 @@ Portfolio project focused on backend design: background polling, caching, real-t
 ```
 backend/
   src/
-    CanliSkor.Core/            Domain models, abstractions, polling + query logic (no infrastructure dependencies)
-    CanliSkor.Infrastructure/  ESPN client (the only code that knows ESPN's JSON) + in-memory store
+    CanliSkor.Core/            Domain models, abstractions, polling + query logic, accounts (no infrastructure dependencies)
+    CanliSkor.Infrastructure/  ESPN client (the only code that knows ESPN's JSON), other sources, push delivery, database
     CanliSkor.Api/             ASP.NET Core host (REST, SignalR, background polling)
   tests/
     CanliSkor.Core.Tests/             polling interval, poller and query logic
-    CanliSkor.Infrastructure.Tests/   mapping tests against real, saved ESPN responses
+    CanliSkor.Infrastructure.Tests/   mapping tests against real, saved ESPN responses; migrations on a real PostgreSQL
     CanliSkor.Api.Tests/              in-memory integration tests of the HTTP contract
 frontend/                      React + TypeScript (Vite): today's matches, live tab, goal highlights, match details
   src/api/                     REST client + types mirroring the API contracts
   src/live/                    SignalR hook, match detail hook + pure state reducer (unit-tested with Vitest)
+  src/account/                 sign-in, registration, account and privacy pages, the account's data and transfers into it
 ```
 
 Dependencies point inward: `Api → Infrastructure → Core`. ESPN's API is unofficial and undocumented, so it sits behind
@@ -48,6 +49,18 @@ changed are pushed, and only to clients subscribed to that league.
 | Next kickoff is soon | 5 minutes before kickoff (`KickoffLeadTime`), then at `LiveInterval` |
 | Nothing happening | `IdleInterval` (15 min) |
 | A fetch failed | at most `ErrorRetryInterval` (1 min); last good data keeps being served |
+
+A few leagues are fetched side by side (`PollSchedule.MaxParallelFetches`), and one that is slow is not waited for: its
+answer is taken in when it comes, while the next rounds go on without it. One league is never fetched twice at once.
+ESPN counts days in New York, so a day in Istanbul is put together from two of ESPN's. `EspnDayCache` keeps those for
+seconds while something is on and for minutes otherwise, so that yesterday isn't fetched again and again to follow a match of today.
+
+**Is the list complete?** After a start the leagues come in one by one. `GET /api/matches` therefore says how much of the
+day is there: `"completeness"` is `Loading` (not everything has been asked for yet), `Partial` (some leagues didn't
+answer, `missingLeagues` names them) or `Complete`. The page shows a skeleton or a note instead of "no matches", and asks
+again. When a league's list of a day changes (its first answer, a match added, moved or called off) the hub says
+`MatchListChanged`, and pages showing that day load it again. What was already over or under way when the server first saw
+it causes no notifications.
 
 "Today" is the current date in Europe/Istanbul. Yesterday's scoreboard keeps being polled while it still has live
 matches, so a game running past midnight updates until full time.
@@ -131,13 +144,14 @@ on its way pages show skeleton placeholders; a failed load shows what went wrong
 ### Favourites
 
 A star next to every team (in tables and on team pages) and every league (in the league list, on league pages and
-above each league's matches) adds it to the favourites, or takes it out again. Favourites live in the browser's
-`localStorage` (`canliskor.favorites.v1`), so they survive a reload and need no account; a click shows at once
-everywhere on the page, and other open tabs follow.
+above each league's matches) adds it to the favourites, or takes it out again. Without an account favourites live in the
+browser's `localStorage` (`canliskor.favorites.v1`), so they survive a reload; while somebody is signed in they are the
+[account's](#accounts). Either way a click shows at once everywhere on the page, and other open tabs follow.
 
 The Favourites page collects the upcoming matches of all favourite teams (every competition they play in) and
 favourite leagues (this month and next) into one list, soonest first, each match once: competition, date and time,
-both teams with crests, the stadium, and links to the match and to both teams. A bar of chips at the top, one per
+both teams with crests, the stadium, and links to the match and to both teams. All of it is one request
+(`POST /api/matches/feed`), whatever the number of favourites; the server puts it together from what it has in memory. A bar of chips at the top, one per
 favourite, narrows the list to that team or league. Without favourites the page explains how to pick some; if one
 favourite fails to load, the others are still shown and the page says which one is missing, with a retry.
 
@@ -181,19 +195,24 @@ How it works:
 
 - **Browser:** `frontend/public/sw.js` is a service worker that only shows pushed notifications and opens the
   match on a tap; it caches nothing. `frontend/src/alerts/push.ts` subscribes the browser (`PushManager`) and
-  tells the server what it follows with `PUT /api/push/subscription` (subscription, favourite team ids, watched
-  match ids, the two checkboxes, the language). It repeats this on every visit, every change, and every 10
-  minutes while a tab is open.
+  tells the server what it follows (subscription, favourite team ids, watched match ids, the two checkboxes, the
+  language): the first time with `POST /api/push/subscriptions`, which answers with an id and a secret, from then on
+  with `PUT /api/push/subscriptions/{id}`. It repeats this on every visit, every change, and every 10 minutes while a
+  tab is open.
+- **Ownership:** only the id together with the secret (header `X-Push-Secret`) changes or ends a subscription; knowing
+  somebody's push address is worth nothing. The server keeps the secret's hash only. A browser that lost its secret, or
+  subscribed before there were secrets, gets a new one with `POST`: its push address and the address's two keys,
+  which never leave the browser otherwise, prove that it is the same browser.
 - **Server:** `MatchNotificationWorker` runs `MatchNotifier` every 15 seconds and wakes immediately whenever a scoreboard poll detects a change (`NotificationSignal`). It reads the scoreboards the poller already holds, delivers reminders, line-ups, and live match events (kick-off, goals, disallowed goals, penalties, red cards, half-time, second half, full-time) with bounded parallel push delivery, and remembers what was sent in `NotificationLog`. `WebPushSender` (`Lib.Net.Http.WebPush`) encrypts and delivers to browser vendor push services only.
 - **Keys:** the server's key pair (VAPID) is derived from the setting `Push:Secret` (`Push__Secret` on Render,
   generated by `render.yaml`). Without a secret a random pair is made at startup, which is fine locally.
-- **Storage:** subscribers are kept in a Postgres database (one table, `push_subscribers`, created by the server
-  on first use), so a restart or a deploy loses nobody. The server reads it once at startup
-  (`PushSubscriberLoadWorker`) and writes only when a subscriber really changes (`PushSubscriberRegistry`), so
-  the database sleeps most of the time; if it can't be reached, notifications carry on from memory. The address
-  is the setting `DATABASE_URL` (`postgresql://user:password@host/database`): on Render an environment variable,
-  locally the git-ignored `.env` file as a place to keep it. Without it (a plain `dotnet run`, the tests)
-  subscribers live in memory and come back when each browser next opens the site.
+- **Storage:** subscribers are kept in a Postgres database (see [Database](#database-and-migrations)), their addresses
+  encrypted once there is an `Encryption__Key`, so a restart or a deploy loses nobody. The server reads it once at startup
+  (`PushSubscriberStorageWorker`) and writes only when a subscriber really changes (`PushSubscriberRegistry`), so
+  the database sleeps most of the time. If it can't be reached, notifications carry on from memory and the server keeps
+  trying to write; it never claims something is stored that isn't: such an answer is `202` with `"storage": "pending"`.
+  Without a database (a plain `dotnet run`, the tests) the answer says `"memory"`, and subscribers come back when each
+  browser next opens the site.
 
 Limits to know about:
 
@@ -207,9 +226,11 @@ The Android app (the site in a Capacitor shell, `frontend/android`) has neither 
 nor a service worker, so the same notifications take another road there:
 
 - **From the server:** the reminder and the line-ups go through Firebase Cloud Messaging. The app asks Android
-  for permission, gets a registration token from Firebase and sends it with `PUT /api/push/subscription`
-  (`token` in place of the browser's subscription); the server stores it like any subscriber, marked as channel
-  `Fcm`. `ChannelPushSender` then sends each notification the way its subscriber is reached: `WebPushSender` for
+  for permission, gets a registration token from Firebase and sends it with `POST /api/push/subscriptions`
+  (`token` in place of the browser's subscription). A token proves nothing by itself, so the server answers `verify`
+  and sends the id and the secret to that phone as a silent message; the app then confirms with `PUT`, and only then is
+  it stored like any subscriber, marked as channel `Fcm`. An app from before this change can no longer register: it has
+  to be built anew (phones already registered keep getting their notifications). `ChannelPushSender` then sends each notification the way its subscriber is reached: `WebPushSender` for
   browsers, `FcmPushSender` for the app. Android shows the notification by itself while the app is closed.
 - **From the open app:** goals, kick-off, half time and full time are shown with the phone's own notifications
   (`frontend/src/native/notifications.ts`). The app's live connection rests in the background, so these only
@@ -223,6 +244,89 @@ Two files tie the app to the Firebase project, and neither is in the repository:
 - The project's service-account key (Project settings, Service accounts, Generate new private key): the
   server's side, as the setting `Firebase:ServiceAccount` holding the whole file's text (`Firebase__ServiceAccount`
   on Render). Without it the server sends nothing to the app; browsers are not affected.
+
+### Accounts
+
+An account is optional and free: scores, favourites and notifications work without one, exactly as before. It takes an
+e-mail address and a password, nothing else. While somebody is signed in, favourites, the bells on matches, language,
+theme and the odds setting are the account's, on every device; what a guest had on the device stays there, apart.
+
+| Step | What happens |
+|---|---|
+| Register | The answer is the same whether or not the address has an account; whoever has one gets a mail saying so |
+| Confirm | The mailed link (24 hours, works once) opens a page that asks for the password again, so somebody else's typo can't open an account in your name. Without it nobody can sign in |
+| Sign in | A new session each time. Without "keep me signed in" it ends after 24 hours without a visit and 7 days at most, otherwise after 30 days |
+| Forgotten password | The link lasts 15 minutes and works once. A new password signs out everywhere |
+| Change password | Asks for the old one; every other device is signed out, this one gets a new session |
+| Sign out | Ends the session on the server too, and this device's notifications for the account; the page goes back to being a guest's. What the account holds stays |
+| Delete | Asks for the password, then deletes the account and everything that belongs to it at once |
+
+How it works:
+
+- **Sessions** are random values; the database keeps their SHA-256 only. The website has it in the cookie
+  `__Host-canliskor-session` (`HttpOnly`, `Secure`, `SameSite=Lax`), which scripts can't read. The Android app can't use
+  such a cookie, so it gets the value in the answer, keeps it in the Android key store
+  (`@aparajita/capacitor-secure-storage`) and sends it as `Authorization: Bearer`. Which of the two it is depends on the
+  request's `Origin`; the website never gets to see the value. The app's data isn't part of phone backups.
+- **Passwords** are hashed with Argon2id (19 MiB, 2 passes), one at a time and with at most 10 waiting, so many sign-ins
+  at once can't use up the free server's memory: the next one is told to try again. A stored hash with weaker settings
+  is renewed at the next sign-in.
+- **Mails** go out over the https API of Brevo or Resend, as Render's free plan blocks SMTP. Without a provider nobody can
+  register or reset a password, and the page says so; signing in works. While developing, a mail is written to the
+  console instead, links included. In production a link is never logged.
+- **Without a database or an `Encryption__Key`** there are no accounts and the button is gone; the log says which is missing.
+  The key is needed because only the encrypted table can record whose device a notification address is on. **While the
+  database is down** the scores go on, and account pages say that they can't be reached; nobody is taken for signed out
+  because of it.
+
+The code: `CanliSkor.Core/Accounts` (rules), `CanliSkor.Infrastructure/Accounts` and `/Email` (database, hashing, mails),
+`CanliSkor.Api/Security` and `/Endpoints` (sessions, limits, answers), `frontend/src/account` (pages).
+Google sign-in and the like would be a further way into `AccountService`, next to `SignInAsync`; sessions don't depend on
+the password.
+
+#### Where a signed-in visitor's data is
+
+- **The database is the lasting copy**, the page holds it in memory (`accountStore.ts`). A click shows at once and is sent
+  one after another; one that fails is undone and the page says why. Nothing of it is written to `localStorage`, except
+  `canliskor.account.v1`: the account's language and theme, so that a reload starts in the right look. It holds no address
+  or id and is gone with signing out. Until the server has said who is there, neither a guest's nor an account's
+  favourites are shown on a device that has this note.
+- **Several devices:** favourites and bells are set one by one ("this team: on"), so two devices don't undo each other.
+  Preferences carry a version; a change based on an old one is refused (`409`), and the page chooses again on top of the
+  new ones. A page tells the server which live connection it has (`POST /api/me/live`). When the account changes, the
+  others get `AccountChanged`, which says nothing but that, and load again. The hub itself stays anonymous, and nobody
+  polls; coming back to a page after a minute also loads again.
+- **Notifications** belong to the account while somebody is signed in: `PUT /api/me/push/{id}` takes the session **and** the
+  subscription's secret, so neither an address nor a session alone can claim a device. From then on the account's tables say
+  what the device hears about. Signing out, removing a device, a new password and deleting the account end them on the
+  server at once; the subscription never passes to a guest or to another account. A session that merely runs out
+  leaves them on until somebody opens the site there again.
+
+#### Carrying over what is on a device
+
+After signing in, a card asks whether the teams, leagues and matches a guest saved on this device shall go into the account;
+nothing is carried over by itself, as a device may be shared. "Later" asks at the next visit, "no" only when there is
+something new; the account page keeps offering it.
+
+- What the account has stays, only what is missing is added; a muted match wins over a picked one; preferences fill gaps
+  only (the "dark" and "off" that older versions stored by themselves don't count as chosen).
+- Damaged entries cost none of the others. What the account can't take (no room, a league the site no longer has) is
+  named and stays on the device.
+- The transfer gets an id and is written down (`canliskor.import.v1`) before it is sent. If the answer is lost, the very same
+  is sent again, also from another tab or after a reload; the server does it once, in one transaction, and gives the same
+  answer. The same id with other content is refused.
+- Only then are the entries that arrived taken off the device, and only if they weren't changed meanwhile.
+- Push addresses, tokens and the device's id are no part of it.
+
+#### Setting accounts up on Render
+
+1. **A mail service.** Open a free account at [Brevo](https://www.brevo.com) (a confirmed sender address is enough) or
+   [Resend](https://resend.com) (needs a domain of one's own) and make an API key. Free plans have a daily limit and can
+   change; `Accounts__MailsPerDay` (80) stays below it.
+2. **Back up the database** ([how](#backup-and-recovery)).
+3. **Settings** in Render under Environment: `Encryption__Key` (keep a copy somewhere safe!), `Email__Provider`,
+   `Email__ApiKey`, `Email__From`, `Accounts__ContactEmail`, and `Database__MigrateOnStart=true` for the new tables.
+4. Deploy, then register with an address of your own and see whether the mail arrives, also in the spam folder.
 
 ### Match odds
 
@@ -383,12 +487,36 @@ In a second terminal:
 ```bash
 cd frontend
 npm install
-npm test                                      # reducer unit tests
+npm test                                      # unit tests
 npm run dev                                   # http://localhost:5173
 ```
 
 The Vite dev server proxies `/api` and `/hubs` (including WebSockets) to the backend, so the browser only talks to one
 origin and no CORS setup is needed.
+
+### Tests
+
+```bash
+dotnet test backend                           # everything that needs nothing from outside
+npm --prefix frontend run lint
+npm --prefix frontend test
+```
+
+The tests never call a provider: they use saved answers and fake HTTP handlers. Two kinds are skipped unless asked for:
+
+- **Database tests** (migrations up and down, old rows, an outage, and everything about accounts from registering to
+  deleting, transfers and notifications included, with a mail service that only pretends) run on a PostgreSQL of your
+  own, named in `TEST_DATABASE_URL`, e.g. `postgresql://postgres:postgres@localhost:5432/postgres`. Each test creates
+  a database of its own; what a run leaves behind, the next one drops. Only an address on this computer is accepted, so they can't reach the live one. CI
+  runs them on a throwaway server.
+- **Formula 1 against the real sources:** `F1_LIVE_TESTS=1`.
+
+Known security holes in packages, as CI checks them:
+
+```bash
+npm --prefix frontend audit
+dotnet list backend/CanliSkor.sln package --vulnerable --include-transitive
+```
 
 ## Deploy (Docker)
 
@@ -403,7 +531,11 @@ docker build -t canliskor . && docker run -p 8080:8080 canliskor
 
 UI, REST API and SignalR hub share one origin, so production needs no CORS either. Vite's content-hashed files under
 `/assets` are cached for a year (`immutable`); `index.html` is served with `no-cache`, so a new deploy is picked up
-on the next page load. `GET /health` is available for container orchestrators and load balancers.
+on the next page load. `dotnet publish` puts a Brotli and a gzip copy beside each of them, and `StaticFrontend` sends
+those: about half of what compressing on the way out came to, at no cost for the processor.
+`GET /health` says whether the process is alive and nothing more (Render restarts the service if it isn't).
+`GET /health/ready` says whether there is anything to show yet: `503` with `"status": "starting"` until every league has been
+asked for, then `200`. Neither touches the database.
 Settings can be overridden with environment variables, e.g. `Polling__LiveInterval=00:00:20`.
 
 ### Hosting on Render (free plan)
@@ -413,9 +545,28 @@ Settings can be overridden with environment variables, e.g. `Polling__LiveInterv
 after about 15 minutes without visitors and needs up to a minute to start again on the next visit. To prevent that,
 the app requests its own public address (`/health`) every 5 minutes while it runs on Render (`KeepAliveWorker`), so
 it stays up around the clock. That uses about 744 of the 750 free hours Render gives a workspace per month, which
-leaves no room for a second free service: before adding one, set the environment variable `KeepAlive__Enabled=false`
+leaves no room for a second free service. [Render's rules](https://render.com/acceptable-use) don't mention such requests,
+neither allowing nor forbidding them, but do forbid getting around usage limits, and Render may stop a service without
+notice: whoever runs the site decides whether to keep this on (read on 2026-12-27). To switch it off, or before adding a second service, set the environment variable `KeepAlive__Enabled=false`
 on this service in Render (or set `KeepAlive:Enabled` to `false` in `appsettings.json`). The service then sleeps
 again when idle; while stopped it doesn't poll, so the first page after a wake-up fills in as the first poll completes.
+
+What the free plan means, and no code can change ([Render](https://render.com/docs/free)):
+
+| What happens | What it means here |
+|---|---|
+| Asleep after 15 minutes without a visitor, if keep-alive is off | About a minute until the first page; no notifications while asleep |
+| Restarted at any time, and at each deploy | Open pages reconnect by themselves. What was scored in between is on the page but isn't announced |
+| 750 hours a month, a tenth of a processor and 512 MB of memory | One service; caches are bounded (`ExpiringMap`) |
+| Suspended when the month's traffic is used up, or for unusually much traffic to other services | Only what is due is fetched, and nothing twice (`EspnDayCache`, `OnDemandFetchGate`) |
+| Neon puts the database to sleep when nobody uses it | The first sign-in or change of notifications afterwards waits for it; scores don't |
+
+So **notifications can be late or missing**, and nothing here promises otherwise.
+
+**One server only.** Everything that is live is in this process's memory. Should there ever be two, these need another
+home first: the scores (`IMatchStore`) and who polls them (`ScoreboardPollingWorker`), what has been sent
+(`NotificationLog`) and who sends it (`MatchNotificationWorker`), the subscribers in memory (`PushSubscriberRegistry`), the
+SignalR groups (a backplane, and `MatchViewerRegistry`), the rate limits, and Formula 1's hourly request budget.
 
 Without Docker: `npm run build` in `frontend/`, copy `frontend/dist/*` into `backend/src/CanliSkor.Api/wwwroot/`,
 then `dotnet publish backend/src/CanliSkor.Api -c Release`. Start from an empty `dist`/`wwwroot`, because stale
@@ -424,33 +575,59 @@ assets from earlier builds would be published too. If you delete `wwwroot` after
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push to `main` and on pull requests:
+`.github/workflows/ci.yml` runs on every push to `main`, on pull requests and once a week:
 
 | Job | What it checks |
 |---|---|
-| Backend | Release build with warnings as errors, all .NET tests |
+| Backend | Release build with warnings as errors, all .NET tests, the database ones on a throwaway PostgreSQL |
 | Frontend | `oxlint`, Vitest, production build |
-| Docker | Builds the image (layer cache via GitHub Actions), starts it and checks `/health`, `/` and `/api/leagues` |
+| Dependency audit | `npm audit` and NuGet's audit: known security holes in direct and indirect packages |
+| Docker | Builds the image (layer cache via GitHub Actions), starts it and checks `/health`, `/` (with its security headers) and `/api/leagues` |
 
-The Docker job only runs once both test jobs pass. The image is built but not pushed anywhere.
+The Docker job only runs once both test jobs pass. The image is built but not pushed anywhere. Dependabot
+(`.github/dependabot.yml`) proposes small package updates once a month; nothing is merged by itself.
 
 ### How the frontend stays in sync
 
-On every (re)connect it subscribes to all leagues **first** and only then loads `GET /api/matches` +
-`GET /api/matches/live`. Updates arriving while that load is in flight are buffered and replayed on top of it, so
-nothing is missed or overwritten by an older response. After a reconnect (groups are per connection) it resubscribes
-and reloads; at Istanbul midnight it reloads for the new day. Yesterday's games still running past midnight are
-merged in from `/live`.
+`frontend/src/live/liveSession.ts` has all of it, without React, so it can be tested with a clock of its own.
+
+- **The scores first.** `GET /api/matches` is asked for before anything is drawn; nobody waits for the live connection
+  to see the matches. Trouble with that connection never empties the page.
+- **Then the live connection.** Once it is there and the server knows which leagues to send, the day is loaded again, so
+  nothing that happened in between is missed. The same after every reconnect (groups are per connection). Updates that
+  arrive while a load is on its way are put on top of its answer.
+- **Reconnecting** takes 1 second, then 2, 4 and so on up to 30, each a little shorter by chance, so that pages which
+  lost the server together don't all come back in the same moment.
+- **Without a live connection** the day is asked for every 15 seconds while a match is in play and every minute
+  otherwise. The badge on top says so.
+- **Nobody looking.** A page in the background doesn't ask, and gives its connection up after five minutes; the Android
+  app does at once. Coming back it loads and connects again. Only a browser without push stays connected, as its alerts
+  come from the page itself.
+- At Istanbul midnight the page loads the new day. Until six in the morning yesterday's games that are still running are
+  merged in from `/live`.
+
+### What the page downloads
+
+- The first download has what the day's scores need. Every other page is a file of its own (`pages.ts`, `lazyPage.tsx`),
+  fetched when it is opened; those of football also once the scores are there and the network is free. React is in a
+  file of its own too, which stays in the visitor's cache when the site is updated.
+- A page left open during an update asks for files that are gone; it then loads itself anew, once (`newVersion.ts`).
+- Crests, flags and competition logos come from ESPN in the size they are shown in (`pictureSize.ts`), at about a tenth
+  of the original's size.
+- The typefaces (Inter and Plus Jakarta Sans, both under the Open Font License) come from the site itself (`fonts.css`).
+- What was loaded is kept for five minutes and never more than a hundred answers (`useFetch.ts`, `expiringCache.ts`).
 
 ## API
 
 | Endpoint | Description |
 |---|---|
 | `GET /health` | Liveness check (`Healthy`) |
+| `GET /health/ready` | `{ status, scores, missingLeagues, notifications }`: is there anything to show yet (`200`) or not (`503`) |
 | `GET /api/leagues` | Followed league codes, in display order |
-| `GET /api/matches` | Today's matches (Istanbul date), grouped by league |
+| `GET /api/matches` | Today's matches (Istanbul date), grouped by league: `{ date, leagues, completeness, missingLeagues, version }`. The `ETag` changes with the content, so asking again for the same costs next to nothing (`304`) |
 | `GET /api/matches?date=2026-10-10` | Another day, up to 7 days back or ahead (else `400`) |
 | `GET /api/matches/live` | Matches currently in play |
+| `POST /api/matches/feed` | The season's matches of several teams and leagues in one list. Asks and changes nothing; a `POST` only because the question can be long: `{ teams: [{ leagueCode, teamId }], leagues: ["tur.1"] }`. The answer: `{ matches, competitions, missingTeams, missingLeagues }`, the last two for what couldn't be had |
 | `GET /api/leagues/{code}/matches/{id}` | One match with its events, statistics and line-ups (`404` if unknown, `503` if ESPN is down and nothing is cached) |
 | `GET /api/leagues/{code}/matches/{id}/expected-lineups` | Possible line-ups for a match without announced ones: `{ home, away }`, each `{ lineup, basedOn }` (the eleven as in the match detail's line-up, and the earlier match it is from) or `null` if nothing is known; both `null` once the real line-ups are out |
 | `GET /api/competitions` | Followed leagues with their names: `[{ code, name }]` |
@@ -470,9 +647,33 @@ merged in from `/live`.
 | `GET /api/f1/seasons/{year}/pictures/drivers`, `.../pictures/constructors` | `{ pictures }`: by driver or constructor id a list of `{ url, darkUrl, pageUrl }`, best first; `darkUrl` is another version for a dark page, `pageUrl` names the author and licence |
 | `GET /api/f1/drivers/{id}` | `{ driver, born, died, countryCode, pictures, career, careerMissing }`; `career` is `{ totals, titleYears, seasons }`, or `null` without statistics (`careerMissing: true` if they couldn't be loaded); `pictures` as above (`404` for an unknown id) |
 | `GET /api/f1/constructors/{id}` | `{ id, team, countryCode, pictures, career, careerMissing }`, in the same way |
+| `GET /api/auth/session` | Who is signed in: `{ accounts, registration, contactEmail, user, csrfToken }`; `user` is `null` for a guest |
+| `GET /api/auth/csrf` | `{ csrfToken }`, a fresh copy for the header `X-CSRF-Token` |
+| `POST /api/auth/register`, `.../resend-verification`, `.../forgot-password` | `202` whatever the address; the rest is in the mail |
+| `POST /api/auth/verify-email`, `.../login` | `{ user, csrfToken, token }`; `token` is for the Android app only, a browser gets the cookie |
+| `POST /api/auth/reset-password`, `.../change-password`, `.../logout`, `.../logout-all` | See [Accounts](#accounts) |
+| `GET /api/me`, `GET /api/me/bootstrap` | The account; and everything a page needs after signing in, in one answer |
+| `PATCH /api/me/preferences` | Language, theme, odds; only what is sent changes. With an old `version`: `409`, code `changed_elsewhere` |
+| `GET /api/me/favorites`, `PUT`/`DELETE .../teams/{teamId}`, `.../leagues/{code}` | The account's favourites. Repeating one changes nothing |
+| `PUT`/`DELETE /api/me/matches/{matchId}/preference` | A match picked or muted, until a day after its kickoff |
+| `GET /api/me/sessions`, `GET /api/me/devices`, `DELETE .../{id}` | Where the account is signed in or notified, and ending that |
+| `PUT /api/me/push/{id}` | Makes a subscription the account's; needs `X-Push-Secret` too. `404` if the two don't belong together or it is another account's |
+| `POST /api/me/live` | `{ connectionId }`: this page's live connection hears `AccountChanged` from now on |
+| `POST /api/me/import` | Takes favourites and settings over from a device: `{ added, rejected }`. The same `importId` counts once and gets the same answer |
+| `GET /api/me/export`, `DELETE /api/me` | All of the account's data as a file; deleting it (needs the password) |
 | `GET /api/push/key` | Server's VAPID public key (`{ publicKey }`) for Web Push subscriptions |
-| `PUT /api/push/subscription` | Registers or updates a browser Web Push or Android FCM subscriber and its followed teams/matches/muted matches (rate-limited, body capped at 32 KB) |
-| `DELETE /api/push/subscription?endpoint=` | Removes a subscriber by its push endpoint or FCM token (rate-limited) |
+| `POST /api/push/subscriptions` | Registers a browser: `{ status: "active", id, secret, storage }`. For the app's Firebase `token`: `202 { status: "verify" }`, id and secret come as a silent message. `409` if the address belongs to another subscription |
+| `PUT /api/push/subscriptions/{id}` | Changes it: address, teams, matches, muted matches, language. Needs the header `X-Push-Secret`; answers `{ storage }`, or `404` if id and secret don't belong together |
+| `DELETE /api/push/subscriptions/{id}` | Ends it (`204`); needs the header `X-Push-Secret` |
+
+`storage` is `stored` (in the database), `pending` (in effect, the database couldn't be reached; status `202`) or
+`memory` (the server has no database). The three are rate-limited, their body is capped at 32 KB (`413`), and nothing
+secret is ever part of an address.
+
+Everything under `/api/me` needs a session (`401`, code `signed_out`) and only ever sees that session's own account: somebody
+else's session or device is `404`. Refusals have a `code` to go by, e.g. `invalid_credentials`, `email_unverified`, `csrf`,
+`too_many_attempts`, `mail_unavailable`, `no_accounts`, `unavailable`. These answers are never cached (`no-store`), and
+their requests are capped at 8 KB (import: 64 KB).
 
 Kickoff times are returned in Istanbul time (`2026-10-09T20:00:00+03:00`), statuses as strings
 (`Scheduled`, `Live`, `HalfTime`, `Finished`, `Postponed`, `Cancelled`), `score` is `null` before kickoff, and
@@ -497,15 +698,18 @@ saves, goalsConceded }`, where `goalsConceded` counts goals conceded while the p
 
 | Direction | Name | Payload |
 |---|---|---|
-| client → server | `SubscribeToLeague(leagueCode)` | e.g. `"tur.1"`; unknown leagues are rejected |
+| client → server | `SubscribeToLeagues(leagueCodes)` | All of a page's leagues at once, e.g. `["tur.1", "eng.1"]`; unknown leagues are rejected |
+| client → server | `SubscribeToLeague(leagueCode)` | One league. For apps installed before `SubscribeToLeagues` existed |
 | client → server | `UnsubscribeFromLeague(leagueCode)` | |
 | server → client | `MatchUpdated` | `{ match, scoreChanged, statusChanged }` |
+| server → client | `MatchListChanged` | `{ leagueCode, date }`: that day's list of matches is another one, load it again |
 | client → server | `SubscribeToMatch(leagueCode, matchId)` | The client has this match's page open (at most 4 per connection) |
 | client → server | `UnsubscribeFromMatch(leagueCode, matchId)` | |
+| server → client | `AccountChanged` | Nothing. Only to connections of the account that was changed, see [Accounts](#accounts) |
 | server → client | `MatchDetailUpdated` | The full match detail, same shape as `GET /api/leagues/{code}/matches/{id}`; sent after each poll while the match is in play |
 
 `match` has the same shape as in the REST API. Both flags `false` means only the clock moved.
-Recommended client flow: connect, subscribe, then load `GET /api/matches` and apply updates on top.
+Recommended client flow: load `GET /api/matches`; connect, subscribe, load it again and apply updates on top.
 
 ## Configuration
 
@@ -535,3 +739,149 @@ Jolpica asks each app to send a name and version of its own. To use another, cha
 variable `Jolpica__UserAgent` (on Render under Environment), in the form `Name/1.0`.
 
 Options are validated at startup; invalid values stop the app with a clear error.
+
+### Environment variables
+
+Every setting above can also be set as an environment variable (`:` becomes `__`). These are the ones that matter for
+running the site; [`.env.example`](.env.example) lists them with made-up values. Nothing reads a `.env` file by itself:
+it is only a git-ignored place to keep them. None of them may ever get a name starting with `VITE_`: those are built into the
+page, where everybody can read them.
+
+| Name | Needed? | What for |
+|---|---|---|
+| `DATABASE_URL` | for accounts (with `Encryption__Key`), and notifications that survive a restart | `postgresql://user:password@host/database`. A secret |
+| `Push__Secret` | in production | The Web Push keys are derived from it; a new value makes every browser subscribe anew. A secret, made up by Render |
+| `Firebase__ServiceAccount` | for the Android app | The service-account key, the whole JSON text. A secret |
+| `MIGRATION_DATABASE_URL` | no | The database owner's address, only for migrations, if the server's own role [may not change tables](#a-role-with-fewer-rights). Neon's direct address, without `-pooler`. A secret |
+| `Encryption__Key` | in production, and for accounts | 32 characters or more of random text; encrypts the notification addresses in the database. **Lost means unreadable:** keep a copy. Without it they are stored as before, unencrypted. A secret |
+| `Encryption__PreviousKeys__0`, ... | only while changing the key | The key from before; what is still encrypted with it is read and written anew. A secret |
+| `Email__Provider`, `Email__ApiKey`, `Email__From` | for registering and forgotten passwords | `brevo` or `resend`, its API key (a secret), and a sender address confirmed there |
+| `Email__FromName` | no (`CanlıSkor`) | The name mails come from |
+| `Accounts__ContactEmail` | in production | Whom visitors can write to about their data. Public: the privacy notice shows it |
+| `Accounts__SiteUrl` | only with a domain of one's own | Where the links in mails lead. On Render its own address is known (`RENDER_EXTERNAL_URL`) |
+| `Accounts__...` | no | Every other time and limit in `AccountOptions.cs`, e.g. `Accounts__SessionIdle`, `Accounts__MailsPerDay`, `Accounts__KeepUnverified` |
+| `Database__MigrateOnStart` | no (`false`) | `true` applies missing migrations when the server starts |
+| `Site__Hosts__0`, `__1`, ... | only with a domain of one's own | Further names the site answers to. Render's own name is known (`RENDER_EXTERNAL_HOSTNAME`) |
+| `Proxy__KnownNetworks__0`, ... | only if the log asks for it | Networks the host's proxies call from, e.g. `10.0.0.0/8` |
+| `Security__CspReportOnly` | no (`false`) | `true`: the browser only reports what the content security policy would block |
+| `Portraits__SportsDbApiKey` | no (`123`) | TheSportsDB's key. The default is their public key for everybody, not a secret |
+| `KeepAlive__Enabled` | no | `false` lets the free service go to sleep |
+| `TEST_DATABASE_URL` | tests only | A PostgreSQL on this computer for the database tests |
+
+## Database and migrations
+
+The notification subscribers and the accounts are kept in the database; scores never are. Its schema is a list of numbered SQL files in
+`backend/src/CanliSkor.Infrastructure/Storage/Migrations`, built into the server; the table `schema_migrations`
+remembers which ones a database has had.
+
+| Migration | What it does |
+|---|---|
+| `0001_push_subscribers` | The table as servers before migrations made it themselves. Changes nothing where it exists; there is no way back, as that would delete the subscribers |
+| `0002_push_ownership` | Adds `id` (filled in for everybody) and `secret_hash`. Nothing existing is changed or removed |
+| `0003_accounts` | New tables: `users`, `user_preferences`, `devices`, `user_sessions`, `auth_tokens`, `user_favorite_teams`, `user_favorite_leagues`, `user_match_preferences`, `data_imports` |
+| `0004_push_subscriptions` | New table for subscribers with encrypted addresses. `push_subscribers` stays: with an `Encryption__Key` the server copies its rows over at each start, and the old ones are left alone |
+
+```bash
+export DATABASE_URL=postgresql://user:password@host/database
+cd backend/src/CanliSkor.Api
+dotnet run -- migrate status                         # which ones are missing
+dotnet run -- migrate up                             # apply them
+dotnet run -- migrate down 0004_push_subscriptions   # take the latest one back
+```
+
+- `up` can be repeated safely. Each migration runs in one transaction, so it applies as a whole or not at all, and two
+  servers starting together wait for each other.
+- **The server doesn't change the schema by itself.** Where a migration is missing it still reads all subscribers and
+  notifies them, but it can't store changes; the log then says so, and those answers are `pending`. `Database__MigrateOnStart=true` makes
+  it apply them at startup. Render's free plan has no shell and no step before a deploy, so either that, or the command run from your
+  own computer.
+- **Going back to an older version** needs no migration: it doesn't look at the new tables, and accounts stay where they
+  are until the newer version is back. It uses `push_subscribers`, so it doesn't know who subscribed or changed something
+  while the encrypted table was in use; those browsers register again when they next open the site.
+- `down` refuses to take `0003` or `0004` back while there are accounts or subscriptions in them, as that would delete them.
+- The server's certificate and name are always checked (`verify-full`), whatever `sslmode` the address asks for; an
+  address asking for an unencrypted connection stops the server. The one exception is a database on this computer while developing.
+
+The server uses at most 5 connections and closes idle ones after 30 seconds, so the free database can go to sleep. While
+nobody is signed in, only its own daily clean-up and changes to notifications wake it. Scores and health checks never do.
+At a start the server logs how long opening the first connection took and, apart from that, how long reading did.
+
+### A role with fewer rights
+
+By default the server uses the database owner's address. To let it only read and write rows, run
+[`backend/database/app-role.sql`](backend/database/app-role.sql) once in Neon's SQL editor (after `migrate up`, with a
+password of your own), then set `DATABASE_URL` to the new role and `MIGRATION_DATABASE_URL` to the owner. The owner's
+address is then still known to the server if it migrates at the start; without that, leave it out and migrate from your own computer.
+
+Each query on an account's data names the account, and tests check that two accounts can't reach each other's. Row-level
+security in the database is not used: the server would have to tell the database who is asking on each connection.
+
+### Backup and recovery
+
+Before every deploy with a new migration, and now and then:
+
+```bash
+pg_dump --format=custom --no-owner --file=canliskor.dump "$OWNER_URL"      # PostgreSQL's own tool, as new as the server
+pg_restore --no-owner --exit-on-error --dbname="$EMPTY_DATABASE_URL" canliskor.dump
+```
+
+The file holds people's e-mail addresses: keep it encrypted, not in this folder, and delete it when it is no longer
+needed. A deleted account is still in older backups, so delete it again after restoring one. Notification addresses in it are of
+no use without the `Encryption__Key`, which has to be kept separately. Neon can also go back to an earlier moment; how far
+depends on its plan, see its console.
+
+### What is kept, and for how long
+
+| What | Until |
+|---|---|
+| Account, its settings and favourites | Its owner deletes it |
+| Account never confirmed | 7 days |
+| Sessions and mailed links that are over | 7 days after |
+| A picked or muted match | 24 hours after kickoff |
+| Notification address | Switched off, signed out (if it was the account's), refused by the push service, or not seen for a year |
+| Visitors' IP addresses | In memory only, for the limits; never in the database or the server's own log |
+
+`CleanUpWorker` deletes these two minutes after each start and then daily, in small portions. A start makes up for days
+the free server slept through, so no paid cron job is needed. All of these are settings (`Accounts__Keep...`).
+
+## Personal data
+
+Who handles what, for the privacy notice (`frontend/src/account/privacyText.ts`):
+
+| Who | What | Why |
+|---|---|---|
+| Render (region Frankfurt) | Every request, with IP address | Runs the server |
+| Neon (region: see its console) | Accounts, sessions, favourites, notification addresses (encrypted) | The database |
+| Brevo or Resend | E-mail address and the mail's text, link included | Sends the mails |
+| Google Firebase, and Apple's, Google's or Mozilla's push service | Address of the phone or browser; a browser's notifications are encrypted, the app's are not | Brings the notifications |
+| ESPN, Wikipedia, Formula 1 and other picture sources | The visitor's IP address, as the browser loads pictures from them | Pictures |
+
+The notice is a **draft, not legal advice**. Whoever runs the site has to decide, best with a lawyer: who is named as
+responsible, on what grounds data goes to companies outside Turkey (KVKK art. 9), how long to keep it, and from what age one may
+register. That the site earns nothing is no exemption by itself.
+
+## Security
+
+| What | How | Where |
+|---|---|---|
+| Who may change a subscription | Id and secret, see [above](#notifications-with-the-site-closed-kick-off-reminder-and-line-ups) | `PushSubscriberRegistry`, `OpaqueToken` |
+| Which visitor a request is from | Render's `CF-Connecting-IP`, believed only on Render and only from a proxy; `X-Forwarded-Proto` likewise. A header a visitor made up counts for nothing | `Security/VisitorAddress.cs` |
+| Rate limits | Per visitor (IPv6: per /64 network) and minute: reading 300, pages that may ask a provider 120, notifications 30, new subscriptions 10. 100 live connections at once, and a limit on what each may ask | `Security/RateLimits.cs`, `HubCallLimit` |
+| Names | The site answers to its own names only (`400`); `/health` to any | `Security/SiteAccess.cs` |
+| Other sites | May not read the API (CORS: the Android app only), change anything or open a live connection (`Origin` is checked, `403`) | `Security/SiteAccess.cs` |
+| Cross-site request forgery | `SameSite=Lax`, the `Origin` check above, and a token per session in `X-CSRF-Token` for every change made with the cookie | `Security/CsrfProtection.cs` |
+| Whose a device's notifications are | Session and the subscription's secret together; ends with the session, never passed on | `PushEndpoints.LinkAsync`, `PushSubscriberRegistry` |
+| Live messages about an account | Carry no data, and go only to connections that showed a session of it | `Hubs/AccountConnections.cs` |
+| Sessions and mailed links | 256 random bits, only their hash stored; mailed ones work once, travel behind the `#` (so in no server's log) and leave the address bar at once | `OpaqueToken`, `SessionAccess`, `linkToken.ts` |
+| Guessing passwords | Per visitor 10 a minute, and 10 per account in 15 minutes; from everywhere together 50 per account in 15 minutes | `Security/PasswordAttempts.cs` |
+| Finding out who has an account | Same answer and same work whether or not there is one | `AccountService` |
+| Filling mailboxes | Per visitor 6 requests in 15 minutes; per account one a minute and 5 a day; 80 a day in all | `RateLimits`, `AccountOptions` |
+| Notification addresses in the database | AES-256-GCM, found again by a hash | `Storage/DataEncryption.cs` |
+| Browser rules | Content security policy (own scripts only, named picture hosts), HSTS, no framing, no camera and so on. A new picture host must be added to `ImageHosts` | `Security/SecurityHeaders.cs` |
+| Size of a request | 64 KB, 8 KB for accounts, checked before anything is read | `ApiHardening.cs` |
+| Where the server itself calls | Every client has a list of hosts, https only; redirects are checked against it; answers have a size limit | `Http/AllowedHosts*.cs` |
+| How often it calls | A budget per provider and minute, with a share of its own for the live scores | `Http/RequestBudget.cs` |
+| Logs | No e-mail address, password, session, push address, token, secret, connection address or provider answer; a repeated problem is logged a few times only | `WebPushSender`, `FcmPushSender`, `RepeatedLogSampler` |
+
+To change the content security policy, start with `Security__CspReportOnly=true`, open every kind of page and look at
+the browser's console.

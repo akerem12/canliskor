@@ -3,6 +3,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using CanliSkor.Core.Abstractions;
 using CanliSkor.Core.Notifications;
 using CanliSkor.Infrastructure.Push;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -19,6 +20,7 @@ public sealed class FcmPushSenderTests : IDisposable
 
     private readonly RSA _key = RSA.Create(2048);
     private readonly FakeGoogle _google = new();
+    private readonly RecordingLogger<FcmPushSender> _log = new();
 
     public void Dispose() => _key.Dispose();
 
@@ -116,6 +118,49 @@ public sealed class FcmPushSenderTests : IDisposable
         Assert.Equal(PushOutcome.Unconfirmed, outcome);
     }
 
+    [Fact]
+    public async Task A_claim_goes_to_the_phone_silently()
+    {
+        var claim = new PushClaim(Guid.NewGuid(), "the-secret");
+
+        Assert.Equal(PushOutcome.Sent, await Sender().SendClaimAsync(DeviceToken, claim));
+
+        var message = Assert.Single(_google.Sends).Body.GetProperty("message");
+        Assert.Equal(DeviceToken, message.GetProperty("token").GetString());
+        Assert.Equal(claim.Id.ToString(), message.GetProperty("data").GetProperty("subscriptionId").GetString());
+        Assert.Equal("the-secret", message.GetProperty("data").GetProperty("subscriptionSecret").GetString());
+        // With either of these Android would show something.
+        Assert.False(message.TryGetProperty("notification", out _));
+        Assert.False(message.GetProperty("android").TryGetProperty("notification", out _));
+    }
+
+    [Fact]
+    public async Task Firebases_answer_is_logged_by_its_code_and_never_word_for_word()
+    {
+        _google.SendAnswer = (HttpStatusCode.TooManyRequests, $$$"""
+            {"error":{"status":"RESOURCE_EXHAUSTED","message":"token {{{DeviceToken}}} over quota","details":[{"errorCode":"QUOTA_EXCEEDED"}]}}
+            """);
+        await Sender().SendAsync(Phone(), Reminder, CancellationToken.None);
+        await Sender().SendClaimAsync(DeviceToken, new PushClaim(Guid.NewGuid(), "the-secret"));
+        _google.ThrowOnSend = new HttpRequestException($"could not reach {DeviceToken}");
+        await Sender().SendAsync(Phone(), Reminder, CancellationToken.None);
+
+        Assert.Equal(3, _log.Lines.Count);
+        Assert.Contains("429 (QUOTA_EXCEEDED)", _log.Lines[0]);
+        Assert.DoesNotContain(DeviceToken, _log.All);
+        Assert.DoesNotContain("over quota", _log.All);
+        Assert.DoesNotContain("the-secret", _log.All);
+        Assert.DoesNotContain("access-1", _log.All);
+    }
+
+    [Theory]
+    [InlineData("""{"error":{"status":"UNAVAILABLE"}}""", "UNAVAILABLE")]
+    [InlineData("{\"error\":{\"status\":\"Not a code\\nbut a line of its own\"}}", "no code")]
+    [InlineData("""{"error":"oops"}""", "no code")]
+    [InlineData("<html>Bad gateway</html>", "no code")]
+    [InlineData("", "no code")]
+    public void Only_a_real_code_is_taken_from_the_answer(string answer, string code) => Assert.Equal(code, FcmPushSender.ErrorCode(answer));
+
     private FcmPushSender Sender(string? serviceAccount = null, bool configured = true)
     {
         serviceAccount ??= configured
@@ -132,7 +177,7 @@ public sealed class FcmPushSenderTests : IDisposable
             Options.Create(new FirebaseOptions { ServiceAccount = serviceAccount }),
             TimeProvider.System,
             NullLogger<FirebaseAccessTokens>.Instance);
-        return new FcmPushSender(new HttpClient(_google, disposeHandler: false), tokens, NullLogger<FcmPushSender>.Instance);
+        return new FcmPushSender(new HttpClient(_google, disposeHandler: false), tokens, _log);
     }
 
     private static PushSubscriber Phone() =>

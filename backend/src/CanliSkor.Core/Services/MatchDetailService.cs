@@ -20,6 +20,7 @@ public sealed partial class MatchDetailService(
     IFootballDataProvider provider,
     IMatchStore store,
     OnDemandFetchGate gate,
+    ProviderMisses misses,
     IOptionsMonitor<FootballOptions> footballOptions,
     IOptionsMonitor<PollingOptions> pollingOptions,
     TimeProvider timeProvider,
@@ -66,13 +67,28 @@ public sealed partial class MatchDetailService(
             return cached;
         }
 
-        using (await gate.AcquireKeyAsync($"detail:{leagueCode}:{matchId}", cancellationToken))
+        var key = $"detail:{leagueCode}:{matchId}";
+        using (await gate.AcquireKeyAsync(key, cancellationToken))
         {
             // Another request for this match may have loaded it while we waited (typical for a live match with many viewers).
             cached = await store.GetDetailAsync(leagueCode, matchId, cancellationToken);
             if (cached is not null && await IsFreshAsync(cached, refresh, cancellationToken))
             {
                 return cached;
+            }
+
+            // Live scores and notifications try every time: a goal mustn't wait because the last look failed.
+            if (!LiveWork.IsCurrent)
+            {
+                if (misses.IsUnknown(key))
+                {
+                    return null;
+                }
+
+                if (misses.FailedLately(key))
+                {
+                    return cached ?? throw new FootballDataProviderException($"Loading {key} failed a moment ago.");
+                }
             }
 
             using (await gate.AcquireAsync(cancellationToken))
@@ -82,6 +98,7 @@ public sealed partial class MatchDetailService(
                     var detail = await provider.GetMatchDetailAsync(leagueCode, matchId, cancellationToken);
                     if (detail is null)
                     {
+                        misses.Unknown(key);
                         return null;
                     }
 
@@ -89,8 +106,14 @@ public sealed partial class MatchDetailService(
                     await store.SetDetailAsync(snapshot, cancellationToken);
                     return snapshot;
                 }
-                catch (FootballDataProviderException ex) when (cached is not null)
+                catch (FootballDataProviderException ex)
                 {
+                    misses.Failed(key);
+                    if (cached is null)
+                    {
+                        throw;
+                    }
+
                     LogLoadFailed(ex, leagueCode, matchId);
                     return cached;
                 }

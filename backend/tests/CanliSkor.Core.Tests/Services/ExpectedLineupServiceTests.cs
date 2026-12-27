@@ -22,8 +22,8 @@ public class ExpectedLineupServiceTests
         var gate = new OnDemandFetchGate();
         var followed = TestOptions.Leagues("tur.1", "uefa.champions");
         return new ExpectedLineupService(
-            new MatchDetailService(_provider, _store, gate, followed, new StaticOptionsMonitor<PollingOptions>(TestOptions.Polling()), _time, NullLogger<MatchDetailService>.Instance),
-            new LeagueInfoService(_provider, _store, gate, followed, _time, NullLogger<LeagueInfoService>.Instance),
+            new MatchDetailService(_provider, _store, gate, new ProviderMisses(_time), followed, new StaticOptionsMonitor<PollingOptions>(TestOptions.Polling()), _time, NullLogger<MatchDetailService>.Instance),
+            new LeagueInfoService(_provider, _store, gate, new ProviderMisses(_time), followed, _time, NullLogger<LeagueInfoService>.Instance),
             new FakeMatchDetailEnricher(),
             NullLogger<ExpectedLineupService>.Instance);
     }

@@ -44,6 +44,12 @@ public class LiveScoresHubTests(MatchEndpointsTests.Factory factory) : IClassFix
             _receivedSignal.Release();
         });
 
+        _connection.On<JsonElement>(nameof(ILiveScoresClient.MatchListChanged), message =>
+        {
+            lock (_received) _received.Add(message);
+            _receivedSignal.Release();
+        });
+
         await _connection.StartAsync();
     }
 
@@ -68,6 +74,38 @@ public class LiveScoresHubTests(MatchEndpointsTests.Factory factory) : IClassFix
     }
 
     [Fact]
+    public async Task All_leagues_of_the_page_take_one_call()
+    {
+        await _connection.InvokeAsync(nameof(LiveScoresHub.SubscribeToLeagues), new[] { "tur.1", "eng.1" });
+
+        await PublishAsync(Change("eng.1", "2", MatchChangeKind.Score));
+
+        Assert.Equal("eng.1", (await NextMessageAsync()).GetProperty("match").GetProperty("leagueCode").GetString());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("tur.1", "xyz.9")]
+    [InlineData("tur.1", null)]
+    public async Task Leagues_nobody_follows_are_refused_in_one_call_too(params string?[]? leagues)
+    {
+        await Assert.ThrowsAsync<HubException>(() => _connection.InvokeAsync(nameof(LiveScoresHub.SubscribeToLeagues), leagues));
+        await Assert.ThrowsAsync<HubException>(() =>
+            _connection.InvokeAsync(nameof(LiveScoresHub.SubscribeToLeagues), Enumerable.Repeat("tur.1", 1_000).ToArray()));
+    }
+
+    [Fact]
+    public async Task A_new_list_of_matches_is_announced_to_the_leagues_pages()
+    {
+        await _connection.InvokeAsync(nameof(LiveScoresHub.SubscribeToLeagues), new[] { "tur.1" });
+
+        await factory.Services.GetRequiredService<IMatchUpdatePublisher>().PublishListChangedAsync("tur.1", new DateOnly(2026, 10, 9));
+
+        var message = await NextMessageAsync();
+        Assert.Equal(("tur.1", "2026-10-09"), (message.GetProperty("leagueCode").GetString(), message.GetProperty("date").GetString()));
+    }
+
+    [Fact]
     public async Task Updates_for_other_leagues_are_not_received()
     {
         await _connection.InvokeAsync(nameof(LiveScoresHub.SubscribeToLeague), "eng.1");
@@ -79,6 +117,29 @@ public class LiveScoresHubTests(MatchEndpointsTests.Factory factory) : IClassFix
 
         var message = await NextMessageAsync();
         Assert.Equal("eng.1", message.GetProperty("match").GetProperty("leagueCode").GetString());
+    }
+
+    [Fact]
+    public async Task A_connection_that_calls_without_end_is_slowed_down()
+    {
+        // What the site does on connecting, several times over, goes through.
+        for (var i = 0; i < HubCallLimit.Burst; i++)
+        {
+            await _connection.InvokeAsync(nameof(LiveScoresHub.SubscribeToLeague), "tur.1");
+        }
+
+        var ex = await Assert.ThrowsAsync<HubException>(async () =>
+        {
+            for (var i = 0; i < HubCallLimit.Burst; i++)
+            {
+                await _connection.InvokeAsync(nameof(LiveScoresHub.SubscribeToLeague), "tur.1");
+            }
+        });
+
+        Assert.Contains("Too many calls", ex.Message);
+        // It is still connected and gets its updates.
+        await PublishAsync(Change("tur.1", "42", MatchChangeKind.Score));
+        Assert.Equal("tur.1", (await NextMessageAsync()).GetProperty("match").GetProperty("leagueCode").GetString());
     }
 
     [Fact]

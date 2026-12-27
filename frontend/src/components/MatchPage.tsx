@@ -194,7 +194,7 @@ export function MatchPage({ leagueCode, matchId, leagueName, pushed, watchMatch,
 /** The competition's table, the two teams' rows marked; in a group stage, only their groups. */
 function MatchStandings({ match, onNavigate }: { match: Match; onNavigate: (route: Route) => void }) {
   const { t } = useI18n()
-  const standings = useFetch(`standings/${match.leagueCode}`, () => getStandings(match.leagueCode))
+  const standings = useFetch(`standings/${match.leagueCode}`, signal => getStandings(match.leagueCode, signal))
 
   return (
     <section aria-label={t.match.standings}>

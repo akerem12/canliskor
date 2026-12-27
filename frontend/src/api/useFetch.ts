@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ExpiringCache } from '../expiringCache'
 import { localizeNames } from '../i18n/names'
 import { useI18n } from '../i18n/useI18n'
 import { describeError, isAbortError } from './http'
@@ -9,56 +10,56 @@ interface FetchState<T> {
   error: string | null
 }
 
-interface CacheEntry {
-  data: unknown
-  expiresAt: number
+/** Football and Formula 1 only, the same for every visitor: nothing in here belongs to an account. */
+const responseCache = new ExpiringCache<unknown>(100, 5 * 60_000)
+
+/** A request on its way, for everybody who asked for the same thing meanwhile. */
+interface SharedLoad<T = unknown> {
+  promise: Promise<T>
+  controller: AbortController
+  waiting: number
 }
 
-const CacheTtlMs = 5 * 60_000
-const MaxCacheEntries = 100
+const inFlight = new Map<string, SharedLoad>()
 
-const responseCache = new Map<string, CacheEntry>()
-const inFlight = new Map<string, Promise<unknown>>()
+const readCache = <T>(key: string) => (responseCache.get(key) ?? null) as T | null
 
-function readCache<T>(key: string): T | null {
-  const entry = responseCache.get(key)
-  if (!entry) return null
-  if (Date.now() >= entry.expiresAt) {
-    responseCache.delete(key)
-    return null
-  }
-  return entry.data as T
-}
-
-function writeCache(key: string, data: unknown): void {
-  if (responseCache.has(key)) responseCache.delete(key)
-  else if (responseCache.size >= MaxCacheEntries) {
-    const oldest = responseCache.keys().next().value
-    if (oldest !== undefined) responseCache.delete(oldest)
-  }
-  responseCache.set(key, { data, expiresAt: Date.now() + CacheTtlMs })
-}
-
-function startSharedLoad<T>(key: string, load: () => Promise<T>): Promise<T> {
+/** Joins the request that is on its way for this key, or makes it. Whoever leaves calls {@link leave}. */
+export function join<T>(key: string, load: (signal: AbortSignal) => Promise<T>): SharedLoad<T> {
   const existing = inFlight.get(key)
-  if (existing) return existing as Promise<T>
+  if (existing) {
+    existing.waiting++
+    return existing as SharedLoad<T>
+  }
 
-  const promise = load().then(
+  const controller = new AbortController()
+  const promise = load(controller.signal).then(
     data => {
-      writeCache(key, data)
+      responseCache.set(key, data)
       return data
     },
   ).finally(() => {
-    inFlight.delete(key)
+    if (inFlight.get(key) === shared) inFlight.delete(key)
   })
-  inFlight.set(key, promise)
-  return promise
+  const shared = { promise, controller, waiting: 1 }
+  inFlight.set(key, shared)
+  return shared
+}
+
+/** Nobody left who waits for it: the request is given up. Not at once, as the next page may want the same thing. */
+export function leave(key: string, shared: SharedLoad) {
+  shared.waiting--
+  setTimeout(() => {
+    if (shared.waiting > 0 || inFlight.get(key) !== shared) return
+    inFlight.delete(key)
+    shared.controller.abort()
+  }, 0)
 }
 
 /** Starts loading a key in the background so opening its tab renders immediately without a duplicate request. */
-export function prefetch<T>(key: string, load: () => Promise<T>): void {
-  if (readCache(key) !== null || inFlight.has(key)) return
-  startSharedLoad(key, load).catch(() => {})
+export function prefetch<T>(key: string, load: (signal: AbortSignal) => Promise<T>): void {
+  if (readCache<T>(key) !== null || inFlight.has(key)) return
+  join(key, load).promise.catch(() => {})
 }
 
 /** Clears the client fetch cache and in-flight map (for unit tests). */
@@ -94,7 +95,8 @@ export function useFetch<T>(key: string, load: (signal?: AbortSignal) => Promise
     if (readCache<T>(key) !== null) return
 
     let cancelled = false
-    startSharedLoad(key, () => loadRef.current()).then(
+    const shared = join(key, signal => loadRef.current(signal))
+    shared.promise.then(
       data => {
         if (!cancelled) setState({ key, data, error: null })
       },
@@ -106,6 +108,7 @@ export function useFetch<T>(key: string, load: (signal?: AbortSignal) => Promise
     )
     return () => {
       cancelled = true
+      leave(key, shared)
     }
   }, [key, attempt])
 

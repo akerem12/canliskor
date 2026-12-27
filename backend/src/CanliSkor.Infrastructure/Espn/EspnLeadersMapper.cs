@@ -249,8 +249,7 @@ internal static partial class EspnLeadersMapper
             return null;
         }
 
-        var href = ReadNonEmptyString(obj, "$ref");
-        return href?.Replace("http://", "https://", StringComparison.OrdinalIgnoreCase);
+        return EspnRef.Follow(ReadNonEmptyString(obj, "$ref"));
     }
 
     private static string? ReadNonEmptyString(JsonElement parent, string propertyName)

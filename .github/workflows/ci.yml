@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Security holes are published while the code stands still, so once a week everything is checked again.
+  schedule:
+    - cron: "17 5 * * 1"
 
 # A newer push to the same branch/PR makes the running build pointless.
 concurrency:
@@ -20,6 +23,19 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    # An empty database for the migration and storage tests, gone when the job ends.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
     steps:
       - uses: actions/checkout@v7
 
@@ -30,6 +46,8 @@ jobs:
       - run: dotnet restore
       - run: dotnet build --no-restore -c Release -warnaserror
       - run: dotnet test --no-build -c Release
+        env:
+          TEST_DATABASE_URL: postgresql://postgres@localhost:5432/postgres
 
   frontend:
     name: Frontend (lint + tests + build)
@@ -50,6 +68,40 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  # Known security holes in the packages we use, direct and indirect ones alike. A job of its own, so a newly
+  # published advisory is told apart from a broken build and doesn't hold back the other checks.
+  audit:
+    name: Dependency audit (npm + NuGet)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: backend/global.json
+
+      # What ends up in the app: nothing known at all, from "moderate" up.
+      - name: npm, runtime packages
+        if: always()
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=moderate
+
+      # Build tools never reach a visitor, so only the serious ones stop the check.
+      - name: npm, build tools
+        if: always()
+        working-directory: frontend
+        run: npm audit --audit-level=high
+
+      # .NET 10 looks at indirect packages too; the four codes are its severities from low to critical.
+      - name: NuGet
+        if: always()
+        working-directory: backend
+        run: dotnet restore "-warnaserror:NU1901;NU1902;NU1903;NU1904"
 
   docker:
     name: Docker image (build + smoke test)
@@ -79,6 +131,7 @@ jobs:
           done
           curl -fsS http://localhost:8080/health | grep -qx Healthy
           curl -fsS http://localhost:8080/ | grep -q '<div id="root">'
+          curl -fsSI http://localhost:8080/ | grep -qi "^content-security-policy: .*script-src 'self' 'sha256-"
           curl -fsS http://localhost:8080/api/leagues | grep -q 'tur.1'
 
       - name: Container logs

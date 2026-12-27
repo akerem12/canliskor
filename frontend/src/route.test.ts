@@ -73,4 +73,13 @@ describe('sameRoute', () => {
     expect(sameRoute({ view: 'league', leagueCode: 'tur.1' }, { view: 'league', leagueCode: 'tur.1' })).toBe(true)
     expect(sameRoute({ view: 'league', leagueCode: 'tur.1' }, { view: 'league', leagueCode: 'eng.1' })).toBe(false)
   })
+
+  it('opens the pages about an account, and only those there are', () => {
+    expect(routeFromSearch('?view=account')).toEqual({ view: 'account' })
+    expect(routeFromSearch('?view=account&page=verify')).toEqual({ view: 'account', page: 'verify' })
+    expect(routeFromSearch('?view=account&page=anything')).toEqual({ view: 'account' })
+    expect(routeFromSearch('?view=privacy')).toEqual({ view: 'privacy' })
+    expect(routeToSearch({ view: 'account', page: 'reset' }, '')).toBe('?view=account&page=reset')
+    expect(routeToSearch({ view: 'privacy' }, '')).toBe('?view=privacy')
+  })
 })

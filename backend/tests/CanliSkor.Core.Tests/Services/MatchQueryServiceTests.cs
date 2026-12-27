@@ -1,4 +1,5 @@
 using CanliSkor.Core.Domain;
+using CanliSkor.Core.Polling;
 using CanliSkor.Core.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -13,12 +14,13 @@ public class MatchQueryServiceTests
 
     private readonly FakeMatchStore _store = new();
     private readonly FakeFootballDataProvider _provider = new();
+    private readonly PollSchedule _schedule = new();
 
     private MatchQueryService CreateService()
     {
         var time = new FakeTimeProvider(Now);
-        var loader = new OnDemandScoreboardLoader(_provider, _store, new OnDemandFetchGate(), time, NullLogger<OnDemandScoreboardLoader>.Instance);
-        return new(_store, loader, TestOptions.Leagues("tur.1", "eng.1", "esp.1"), time);
+        var loader = new OnDemandScoreboardLoader(_provider, _store, new OnDemandFetchGate(), new ProviderMisses(time), time, NullLogger<OnDemandScoreboardLoader>.Instance);
+        return new(_store, loader, _schedule, TestOptions.Leagues("tur.1", "eng.1", "esp.1"), time);
     }
 
     private Task Store(LeagueScoreboard scoreboard) => _store.SetAsync(new ScoreboardSnapshot(scoreboard, Now));
@@ -32,7 +34,60 @@ public class MatchQueryServiceTests
 
         var result = await CreateService().GetDayAsync();
 
-        Assert.Equal(["tur.1", "esp.1"], result.Select(s => s.Scoreboard.League.Code));
+        Assert.Equal(["tur.1", "esp.1"], result.Scoreboards.Select(s => s.Scoreboard.League.Code));
+        Assert.Equal(DayCompleteness.Complete, result.Completeness);
+        Assert.Empty(result.MissingLeagues);
+    }
+
+    [Fact]
+    public async Task A_day_without_matches_is_told_apart_from_one_that_is_still_loading()
+    {
+        var before = await CreateService().GetDayAsync();
+        Assert.Empty(before.Scoreboards);
+        Assert.Equal(DayCompleteness.Loading, before.Completeness);
+        Assert.Equal(["tur.1", "eng.1", "esp.1"], before.MissingLeagues);
+
+        await Store(Scoreboard("tur.1", Today));
+        await Store(Scoreboard("eng.1", Today));
+        var halfway = await CreateService().GetDayAsync();
+        Assert.Equal(DayCompleteness.Loading, halfway.Completeness);
+        Assert.Equal(["esp.1"], halfway.MissingLeagues);
+
+        await Store(Scoreboard("esp.1", Today));
+        var empty = await CreateService().GetDayAsync();
+        Assert.Empty(empty.Scoreboards);
+        Assert.Equal(DayCompleteness.Complete, empty.Completeness);
+    }
+
+    [Fact]
+    public async Task A_league_that_was_asked_for_in_vain_does_not_keep_the_day_loading_for_good()
+    {
+        await Store(Scoreboard("tur.1", Today, Match(MatchStatus.Live, Now.AddMinutes(-20))));
+        await Store(Scoreboard("eng.1", Today));
+        _schedule.Set("esp.1", Today, Now.AddMinutes(1));
+
+        var result = await CreateService().GetDayAsync();
+
+        Assert.Equal(DayCompleteness.Partial, result.Completeness);
+        Assert.Equal(["esp.1"], result.MissingLeagues);
+        Assert.Single(result.Scoreboards);
+    }
+
+    [Fact]
+    public async Task The_version_says_whether_anything_is_different()
+    {
+        await Store(Scoreboard("tur.1", Today, Match(MatchStatus.Live, Now.AddMinutes(-20))));
+        var service = CreateService();
+        var first = (await service.GetDayAsync()).Version;
+        Assert.Equal(first, (await service.GetDayAsync()).Version);
+
+        // Even a league without matches counts: it makes the day complete.
+        await Store(Scoreboard("eng.1", Today));
+        var second = (await service.GetDayAsync()).Version;
+        Assert.NotEqual(first, second);
+
+        await _store.SetAsync(new ScoreboardSnapshot(Scoreboard("eng.1", Today), Now.AddSeconds(5)));
+        Assert.NotEqual(second, (await service.GetDayAsync()).Version);
     }
 
     [Fact]
@@ -69,7 +124,7 @@ public class MatchQueryServiceTests
     [Fact]
     public async Task Returns_empty_before_first_poll()
     {
-        Assert.Empty(await CreateService().GetDayAsync());
+        Assert.Empty((await CreateService().GetDayAsync()).Scoreboards);
         Assert.Empty(_provider.Requests); // today belongs to the poller, never loaded on demand
     }
 
@@ -83,7 +138,9 @@ public class MatchQueryServiceTests
 
         var result = await CreateService().GetDayAsync(lastSunday);
 
-        Assert.Equal(["tur.1"], result.Select(s => s.Scoreboard.League.Code));
+        Assert.Equal(["tur.1"], result.Scoreboards.Select(s => s.Scoreboard.League.Code));
+        Assert.Equal(DayCompleteness.Partial, result.Completeness);
+        Assert.Equal(["esp.1"], result.MissingLeagues);
     }
 
     [Theory]

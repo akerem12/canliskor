@@ -13,12 +13,14 @@ import { ChevronRightIcon, StarIcon } from './Icons'
 
 interface Props {
   leagues: LeagueMatches[]
+  /** False until the day's matches are there: before that "no matches" would be wrong. */
+  isReady: boolean
   route: Route
   onNavigate: (route: Route) => void
 }
 
 /** Contextual right companion column: live/upcoming quick tracker, mini standings, and favourites snapshot. */
-export function RightRail({ leagues, route, onNavigate }: Props) {
+export function RightRail({ leagues, isReady, route, onNavigate }: Props) {
   const { t } = useI18n()
   const { favorites } = useFavorites()
 
@@ -34,7 +36,7 @@ export function RightRail({ leagues, route, onNavigate }: Props) {
   const standingsLeagueCode =
     route.view === 'league' || route.view === 'match' || route.view === 'team'
       ? route.leagueCode
-      : domesticLeague(leagues.map(l => l.code)) ?? 'tur.1'
+      : domesticLeague(leagues.map(l => l.code)) ?? (isReady ? 'tur.1' : null)
 
   return (
     <div className="rail">
@@ -46,7 +48,9 @@ export function RightRail({ leagues, route, onNavigate }: Props) {
             {featuredTitle}
           </h3>
         </header>
-        {featuredMatches.length === 0 ? (
+        {featuredMatches.length === 0 && !isReady ? (
+          <Skeleton rows={3} height={34} />
+        ) : featuredMatches.length === 0 ? (
           <p className="rail-card__empty">{t.rightRail.noMatchesToday}</p>
         ) : (
           <ul className="mini-matches">
@@ -58,7 +62,8 @@ export function RightRail({ leagues, route, onNavigate }: Props) {
       </section>
 
       {/* Contextual mini standings */}
-      <MiniStandingsCard leagueCode={standingsLeagueCode} onNavigate={onNavigate} />
+      {/* Which league it is depends on who plays today; asked for before that is known, it would be asked for twice. */}
+      {standingsLeagueCode && <MiniStandingsCard leagueCode={standingsLeagueCode} onNavigate={onNavigate} />}
 
       {/* Compact favourites snapshot */}
       {(favorites.teams.length > 0 || favorites.leagues.length > 0) && (

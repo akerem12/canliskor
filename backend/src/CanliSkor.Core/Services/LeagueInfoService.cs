@@ -9,13 +9,14 @@ namespace CanliSkor.Core.Services;
 
 /// <summary>
 /// League tables, team profiles and player profiles, loaded on request and cached in the store. Same rules as the other
-/// request-driven loads: followed leagues only, one provider call at a time across the app
+/// request-driven loads: followed leagues only, a few provider calls at a time across the app
 /// (<see cref="OnDemandFetchGate"/>), and the last good copy is served if the provider fails.
 /// </summary>
 public sealed partial class LeagueInfoService(
     IFootballDataProvider provider,
     IMatchStore store,
     OnDemandFetchGate gate,
+    ProviderMisses misses,
     IOptionsMonitor<FootballOptions> footballOptions,
     TimeProvider timeProvider,
     ILogger<LeagueInfoService> logger)
@@ -68,25 +69,56 @@ public sealed partial class LeagueInfoService(
             return [];
         }
 
-        var leagues = new List<(League, IReadOnlyList<Team>)>();
-        foreach (var league in await GetLeaguesAsync(cancellationToken))
+        // Side by side: whoever searches first waits for the slowest list, not for all of them one after another.
+        var leagues = await Task.WhenAll((await GetLeaguesAsync(cancellationToken)).Select(async league =>
+            (league, Teams: await GetTeamsOrNullAsync(league.Code, cancellationToken))));
+        return TeamSearch.Find(query, [.. leagues.Where(l => l.Teams is not null).Select(l => (l.league, l.Teams!))]);
+    }
+
+    private async Task<IReadOnlyList<Team>?> GetTeamsOrNullAsync(string leagueCode, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var teams = await GetAsync(
+                $"teams:{leagueCode}", leagueCode, TeamsRefreshAfter, ct => provider.GetLeagueTeamsAsync(leagueCode, ct), cancellationToken);
+            return teams?.Value.Teams;
+        }
+        catch (FootballDataProviderException ex)
+        {
+            LogLoadFailed(ex, $"teams:{leagueCode}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Names and crests of teams known by their ids, from the same lists the search uses. Whatever can't be found
+    /// within <paramref name="patience"/> is left out: a name is never worth waiting long for.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, Team>> FindTeamsAsync(
+        IReadOnlyCollection<(string LeagueCode, string TeamId)> wanted, TimeSpan patience, CancellationToken cancellationToken = default)
+    {
+        var found = new Dictionary<string, Team>(StringComparer.Ordinal);
+        using var time = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        time.CancelAfter(patience);
+        foreach (var league in wanted.GroupBy(team => team.LeagueCode))
         {
             try
             {
-                var teams = await GetAsync(
-                    $"teams:{league.Code}", league.Code, TeamsRefreshAfter, ct => provider.GetLeagueTeamsAsync(league.Code, ct), cancellationToken);
-                if (teams is not null)
+                foreach (var team in await GetTeamsOrNullAsync(league.Key, time.Token) ?? [])
                 {
-                    leagues.Add((league, teams.Value.Teams));
+                    if (league.Any(w => w.TeamId == team.Id))
+                    {
+                        found[team.Id] = team;
+                    }
                 }
             }
-            catch (FootballDataProviderException ex)
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                LogLoadFailed(ex, $"teams:{league.Code}");
+                break;
             }
         }
 
-        return TeamSearch.Find(query, leagues);
+        return found;
     }
 
     /// <returns>Null if the league isn't followed or the provider doesn't know it.</returns>
@@ -161,9 +193,28 @@ public sealed partial class LeagueInfoService(
             : entry with { Value = entry.Value with { Matches = [.. entry.Value.Matches.Select(m => live.GetValueOrDefault(m.Id) ?? m)] } };
     }
 
+    /// <summary>A team's page: its schedule, and what the other sources know of it.</summary>
     /// <returns>Null if the league isn't followed or the provider doesn't know the team in it.</returns>
     /// <exception cref="FootballDataProviderException">Loading failed and nothing is cached.</exception>
-    public Task<Timestamped<TeamProfile>?> GetTeamAsync(string leagueCode, string teamId, CancellationToken cancellationToken = default) =>
+    public async Task<Timestamped<TeamProfile>?> GetTeamAsync(string leagueCode, string teamId, CancellationToken cancellationToken = default)
+    {
+        var team = await GetTeamScheduleAsync(leagueCode, teamId, cancellationToken);
+        if (team is null)
+        {
+            return null;
+        }
+
+        var extras = await GetAsync(
+            $"team-extras:{leagueCode}:{teamId}", leagueCode, TeamRefreshAfter, ct => provider.GetTeamExtrasAsync(team.Value, ct), cancellationToken);
+        return extras is null
+            ? team
+            : team with { Value = team.Value with { Coach = extras.Value.Coach, MarketValue = extras.Value.MarketValue } };
+    }
+
+    /// <summary>A team with its matches but without the extras of <see cref="GetTeamAsync"/>, for where only the matches are shown.</summary>
+    /// <returns>Null if the league isn't followed or the provider doesn't know the team in it.</returns>
+    /// <exception cref="FootballDataProviderException">Loading failed and nothing is cached.</exception>
+    public Task<Timestamped<TeamProfile>?> GetTeamScheduleAsync(string leagueCode, string teamId, CancellationToken cancellationToken = default) =>
         GetAsync($"team:{leagueCode}:{teamId}", leagueCode, TeamRefreshAfter, ct => provider.GetTeamProfileAsync(leagueCode, teamId, ct), cancellationToken);
 
     /// <param name="leagueCode">The league the player was found in. A player is the same in every league; it only has to be a followed one.</param>
@@ -199,6 +250,16 @@ public sealed partial class LeagueInfoService(
                 return cached;
             }
 
+            if (misses.IsUnknown(key))
+            {
+                return null;
+            }
+
+            if (misses.FailedLately(key))
+            {
+                return cached ?? throw new FootballDataProviderException($"Loading {key} failed a moment ago.");
+            }
+
             using (await gate.AcquireAsync(cancellationToken))
             {
                 try
@@ -206,6 +267,7 @@ public sealed partial class LeagueInfoService(
                     var value = await load(cancellationToken);
                     if (value is null)
                     {
+                        misses.Unknown(key);
                         return null;
                     }
 
@@ -213,8 +275,14 @@ public sealed partial class LeagueInfoService(
                     await store.SetCachedAsync(key, entry, cancellationToken);
                     return entry;
                 }
-                catch (FootballDataProviderException ex) when (cached is not null)
+                catch (FootballDataProviderException ex)
                 {
+                    misses.Failed(key);
+                    if (cached is null)
+                    {
+                        throw;
+                    }
+
                     LogLoadFailed(ex, key);
                     return cached;
                 }

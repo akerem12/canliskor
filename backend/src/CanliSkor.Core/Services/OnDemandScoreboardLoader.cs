@@ -15,6 +15,7 @@ public sealed partial class OnDemandScoreboardLoader(
     IFootballDataProvider provider,
     IMatchStore store,
     OnDemandFetchGate gate,
+    ProviderMisses misses,
     TimeProvider timeProvider,
     ILogger<OnDemandScoreboardLoader> logger)
 {
@@ -30,11 +31,17 @@ public sealed partial class OnDemandScoreboardLoader(
             return cached;
         }
 
-        using (await gate.AcquireKeyAsync($"scoreboard:{leagueCode}:{date:yyyyMMdd}", cancellationToken))
+        var key = $"scoreboard:{leagueCode}:{date:yyyyMMdd}";
+        using (await gate.AcquireKeyAsync(key, cancellationToken))
         {
             // Another request for this scoreboard may have loaded it while we waited.
             cached = await store.GetAsync(leagueCode, date, cancellationToken);
             if (cached is not null && IsFresh(cached, today))
+            {
+                return cached;
+            }
+
+            if (misses.FailedLately(key))
             {
                 return cached;
             }
@@ -50,6 +57,7 @@ public sealed partial class OnDemandScoreboardLoader(
                 }
                 catch (FootballDataProviderException ex)
                 {
+                    misses.Failed(key);
                     LogLoadFailed(ex, leagueCode, date);
                     return cached;
                 }

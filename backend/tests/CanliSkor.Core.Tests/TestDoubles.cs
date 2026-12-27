@@ -31,7 +31,10 @@ internal static class TestData
 /// <summary>Subscribers "in the database": a dictionary, which can be told to fail like a database that is down.</summary>
 internal sealed class FakePushSubscriberStore : IPushSubscriberStore
 {
+    /// <summary>By address, like the table.</summary>
     public Dictionary<string, PushSubscriber> Stored { get; } = [];
+
+    public bool IsPersistent { get; init; } = true;
 
     public int Saves { get; private set; }
 
@@ -48,14 +51,27 @@ internal sealed class FakePushSubscriberStore : IPushSubscriberStore
         }
 
         Saves++;
+        RemoveById(subscriber.Id);
         Stored[subscriber.Endpoint] = subscriber;
         return Task.FromResult(true);
     }
 
-    public Task RemoveAsync(string endpoint, CancellationToken cancellationToken = default)
+    public Task<bool> RemoveAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        Stored.Remove(endpoint);
-        return Task.CompletedTask;
+        if (!Down)
+        {
+            RemoveById(id);
+        }
+
+        return Task.FromResult(!Down);
+    }
+
+    private void RemoveById(Guid id)
+    {
+        foreach (var endpoint in Stored.Where(row => row.Value.Id == id).Select(row => row.Key).ToList())
+        {
+            Stored.Remove(endpoint);
+        }
     }
 }
 
@@ -203,6 +219,14 @@ internal sealed class FakeFootballDataProvider : IFootballDataProvider
             : Task.FromResult(_teams.GetValueOrDefault((leagueCode, teamId)));
     }
 
+    public TeamExtras? Extras { get; set; }
+
+    public Task<TeamExtras?> GetTeamExtrasAsync(TeamProfile team, CancellationToken cancellationToken = default)
+    {
+        InfoRequests.Add($"extras:{team.LeagueCode}:{team.Team.Id}");
+        return Task.FromResult(Extras);
+    }
+
     private readonly Dictionary<string, PlayerProfile> _players = new();
 
     public void Returns(PlayerProfile player) => _players[player.Id] = player;
@@ -231,11 +255,22 @@ internal sealed class FakeFootballDataProvider : IFootballDataProvider
             : Task.FromResult(_details.GetValueOrDefault((leagueCode, matchId)));
     }
 
-    public Task<LeagueScoreboard> GetScoreboardAsync(string leagueCode, DateOnly date, CancellationToken cancellationToken = default)
+    private readonly Dictionary<(string, DateOnly), TaskCompletionSource> _heldBack = new();
+
+    /// <summary>The answer for this league's day comes when the result is completed.</summary>
+    public TaskCompletionSource HoldBack(string leagueCode, DateOnly date) =>
+        _heldBack[(leagueCode, date)] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public async Task<LeagueScoreboard> GetScoreboardAsync(string leagueCode, DateOnly date, CancellationToken cancellationToken = default)
     {
         Requests.Add((leagueCode, date));
+        if (_heldBack.TryGetValue((leagueCode, date), out var answer))
+        {
+            await answer.Task.WaitAsync(cancellationToken);
+        }
+
         return _scoreboards.TryGetValue((leagueCode, date), out var scoreboard)
-            ? Task.FromResult(scoreboard)
+            ? scoreboard
             : throw new FootballDataProviderException($"No data for {leagueCode} {date}");
     }
 }
@@ -295,6 +330,14 @@ internal sealed class FakeMatchUpdatePublisher : IMatchUpdatePublisher
         }
 
         Published.AddRange(changes);
+        return Task.CompletedTask;
+    }
+
+    public List<(string LeagueCode, DateOnly Date)> ListsChanged { get; } = [];
+
+    public Task PublishListChangedAsync(string leagueCode, DateOnly date, CancellationToken cancellationToken = default)
+    {
+        ListsChanged.Add((leagueCode, date));
         return Task.CompletedTask;
     }
 

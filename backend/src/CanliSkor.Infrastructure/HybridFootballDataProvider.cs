@@ -62,16 +62,14 @@ internal sealed class HybridFootballDataProvider(
     public Task<LeagueFixtures?> GetLeagueSeasonAsync(string leagueCode, DateOnly today, CancellationToken cancellationToken = default) =>
         espn.GetLeagueSeasonAsync(leagueCode, today, cancellationToken);
 
-    public async Task<TeamProfile?> GetTeamProfileAsync(string leagueCode, string teamId, CancellationToken cancellationToken = default)
-    {
-        var profile = await espn.GetTeamProfileAsync(leagueCode, teamId, cancellationToken);
-        if (profile is null)
-        {
-            return null;
-        }
+    /// <summary>ESPN alone: a list of favourites asks for many teams at once and shows only their matches.</summary>
+    public Task<TeamProfile?> GetTeamProfileAsync(string leagueCode, string teamId, CancellationToken cancellationToken = default) =>
+        espn.GetTeamProfileAsync(leagueCode, teamId, cancellationToken);
 
-        var enriched = await transfermarkt.EnrichTeamAsync(profile, cancellationToken);
-        return await portraits.EnrichTeamCoachAsync(enriched, cancellationToken);
+    public async Task<TeamExtras?> GetTeamExtrasAsync(TeamProfile team, CancellationToken cancellationToken = default)
+    {
+        var enriched = await portraits.EnrichTeamCoachAsync(await transfermarkt.EnrichTeamAsync(team, cancellationToken), cancellationToken);
+        return new TeamExtras(enriched.Coach, enriched.MarketValue);
     }
 
     public async Task<PlayerProfile?> GetPlayerProfileAsync(string leagueCode, string playerId, CancellationToken cancellationToken = default)

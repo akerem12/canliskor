@@ -21,7 +21,7 @@ public class JolpicaLiveTests
         await using var services = new ServiceCollection()
             .AddLogging()
             .AddCore(configuration)
-            .AddInfrastructure(configuration)
+            .AddInfrastructure(configuration, isProduction: false)
             .BuildServiceProvider();
         var f1 = services.GetRequiredService<IFormula1DataProvider>();
 
@@ -58,7 +58,7 @@ public class JolpicaLiveTests
         await using var services = new ServiceCollection()
             .AddLogging()
             .AddCore(configuration)
-            .AddInfrastructure(configuration)
+            .AddInfrastructure(configuration, isProduction: false)
             .BuildServiceProvider();
         var f1 = services.GetRequiredService<IFormula1DataProvider>();
         var careers = services.GetRequiredService<IFormula1CareerProvider>();

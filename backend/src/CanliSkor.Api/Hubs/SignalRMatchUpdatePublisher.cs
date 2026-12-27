@@ -16,6 +16,9 @@ internal sealed class SignalRMatchUpdatePublisher(IHubContext<LiveScoresHub, ILi
         }
     }
 
+    public Task PublishListChangedAsync(string leagueCode, DateOnly date, CancellationToken cancellationToken = default) =>
+        hub.Clients.Group(LiveScoresHub.GroupName(leagueCode)).MatchListChanged(new MatchListChangedMessage(leagueCode, date));
+
     public Task PublishDetailAsync(MatchDetailSnapshot snapshot, CancellationToken cancellationToken = default)
     {
         var match = snapshot.Detail.Match;

@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using CanliSkor.Core.Notifications;
 using CanliSkor.Infrastructure.Push;
 using Lib.Net.Http.WebPush.Authentication;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CanliSkor.Infrastructure.Tests.Push;
@@ -81,11 +82,56 @@ public sealed class WebPushSenderTests
         Assert.Equal(PushOutcome.Gone, outcome);
     }
 
-    private static WebPushSender Sender(Func<HttpRequestMessage, Task<HttpResponseMessage>> pushService)
+    [Theory]
+    [InlineData("https://169.254.169.254/latest/meta-data")]
+    [InlineData("http://web.push.apple.com/QExample")]
+    [InlineData("https://attacker.test/web.push.apple.com")]
+    public async Task An_address_that_is_no_push_service_is_never_called(string endpoint)
+    {
+        var called = false;
+        var sender = Sender(_ =>
+        {
+            called = true;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Created));
+        });
+
+        Assert.Equal(PushOutcome.Gone, await sender.SendAsync(Phone() with { Endpoint = endpoint }, Goal));
+        Assert.False(called);
+    }
+
+    [Fact]
+    public async Task Problems_are_logged_without_the_address_the_keys_or_the_push_services_words()
+    {
+        var log = new RecordingLogger<WebPushSender>();
+        var phone = Phone();
+        var answers = new Queue<Func<HttpResponseMessage>>(
+        [
+            () => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent($"no luck with {phone.Endpoint}") },
+            () => throw new HttpRequestException($"could not reach {phone.Endpoint}"),
+            () => throw new TaskCanceledException(phone.Endpoint),
+        ]);
+        var sender = Sender(_ => Task.FromResult(answers.Dequeue()()), log);
+
+        for (var i = 0; i < 3; i++)
+        {
+            await sender.SendAsync(phone, Goal);
+        }
+
+        await sender.SendAsync(phone with { P256dh = "not-a-valid-key" }, Goal);
+
+        Assert.Equal(4, log.Lines.Count);
+        Assert.Contains("web.push.apple.com failed: status 503", log.Lines[0]);
+        Assert.DoesNotContain("QExample", log.All);
+        Assert.DoesNotContain(phone.Auth, log.All);
+        Assert.DoesNotContain("not-a-valid-key", log.All);
+        Assert.DoesNotContain("   at ", log.All);
+    }
+
+    private static WebPushSender Sender(Func<HttpRequestMessage, Task<HttpResponseMessage>> pushService, ILogger<WebPushSender>? log = null)
     {
         var keys = VapidKeys.FromSecret("test-secret");
         var authentication = new VapidAuthentication(keys.PublicKey, keys.PrivateKey) { Subject = "https://canliskor.onrender.com" };
-        return new WebPushSender(new HttpClient(new FakePushService(pushService)), keys, authentication, NullLogger<WebPushSender>.Instance);
+        return new WebPushSender(new HttpClient(new FakePushService(pushService)), keys, authentication, log ?? NullLogger<WebPushSender>.Instance);
     }
 
     /// <summary>A browser's subscription, with real keys so the message can be encrypted for it.</summary>

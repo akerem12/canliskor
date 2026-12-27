@@ -9,7 +9,8 @@ WORKDIR /src/frontend
 
 # Manifests first, so the npm layer is cached until dependencies change.
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci
+# No package needs an install script to build the UI, so none gets to run one.
+RUN npm ci --ignore-scripts
 
 COPY frontend/ ./
 RUN npm run build

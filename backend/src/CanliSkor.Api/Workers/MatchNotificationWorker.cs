@@ -1,4 +1,5 @@
 using CanliSkor.Core.Notifications;
+using CanliSkor.Core.Polling;
 
 namespace CanliSkor.Api.Workers;
 
@@ -24,6 +25,7 @@ internal sealed partial class MatchNotificationWorker(
             {
                 // New scope per round, like the poller: the notifier's HTTP clients are short-lived by design.
                 await using var scope = scopeFactory.CreateAsyncScope();
+                using var live = LiveWork.Begin();
                 await scope.ServiceProvider.GetRequiredService<MatchNotifier>().RunAsync(stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)

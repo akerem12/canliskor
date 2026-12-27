@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CanliSkor.Core.Abstractions;
 using CanliSkor.Core.Options;
 using CanliSkor.Core.Polling;
@@ -8,6 +9,10 @@ namespace CanliSkor.Api.Workers;
 /// <summary>
 /// Thin hosting loop: run a poll, wait as long as the poller says, repeat.
 /// All decisions live in <see cref="ScoreboardPoller"/>, which is unit-tested on its own.
+/// <para>
+/// The preparations for photos and club pages wait until the first round is over. On a free server that has just woken
+/// up they would otherwise compete with the one thing its visitor is waiting for.
+/// </para>
 /// </summary>
 internal sealed partial class ScoreboardPollingWorker(
     IServiceScopeFactory scopeFactory,
@@ -18,11 +23,8 @@ internal sealed partial class ScoreboardPollingWorker(
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (warmup is not null)
-        {
-            _ = WarmUpSafelyAsync(warmup, stoppingToken);
-        }
-
+        var warmingUp = Task.CompletedTask;
+        var isFirst = true;
         while (!stoppingToken.IsCancellationRequested)
         {
             TimeSpan delay;
@@ -30,6 +32,7 @@ internal sealed partial class ScoreboardPollingWorker(
             {
                 // New scope per round: gives the poller a fresh typed HttpClient each time (see AddCore).
                 await using var scope = scopeFactory.CreateAsyncScope();
+                using var live = LiveWork.Begin();
                 delay = await scope.ServiceProvider.GetRequiredService<ScoreboardPoller>().PollAsync(stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
@@ -40,8 +43,17 @@ internal sealed partial class ScoreboardPollingWorker(
                 delay = pollingOptions.CurrentValue.ErrorRetryInterval;
             }
 
+            if (isFirst)
+            {
+                isFirst = false;
+                LogFirstRound((DateTime.Now - Process.GetCurrentProcess().StartTime).TotalSeconds);
+                warmingUp = warmup is null ? warmingUp : WarmUpSafelyAsync(warmup, stoppingToken);
+            }
+
             await Task.Delay(delay, timeProvider, stoppingToken);
         }
+
+        await warmingUp;
     }
 
     private async Task WarmUpSafelyAsync(IEnrichmentWarmup target, CancellationToken cancellationToken)
@@ -55,6 +67,9 @@ internal sealed partial class ScoreboardPollingWorker(
             LogWarmupFailed(ex);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "First round of scores finished {Seconds:F1} s after the process started")]
+    private partial void LogFirstRound(double seconds);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Unexpected error during scoreboard poll")]
     private partial void LogPollCrashed(Exception exception);

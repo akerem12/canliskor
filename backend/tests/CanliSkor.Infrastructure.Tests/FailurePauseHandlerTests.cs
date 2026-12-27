@@ -91,8 +91,11 @@ public class FailurePauseHandlerTests
         };
         for (var i = 0; i < 5; i++)
         {
-            using var left = new CancellationTokenSource(TimeSpan.FromMilliseconds(5));
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _client.GetAsync("https://site.test/", left.Token));
+            // Leaves while the site is still thinking. (By a timer this raced with the handler's own limit.)
+            using var left = new CancellationTokenSource();
+            var visit = _client.GetAsync("https://site.test/", left.Token);
+            await left.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => visit);
         }
 
         _site.Answer = _ => Task.FromResult(Response(HttpStatusCode.OK, "application/json"));

@@ -1,37 +1,38 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AccountButton } from './account/AccountButton'
+import { AccountProblem } from './account/AccountProblem'
+import { getCompetitions } from './api/http'
+import type { DayCompleteness } from './api/types'
 import { isInPlay } from './api/types'
+import { useFetch } from './api/useFetch'
 import { EmptyState, LogoMark, Skeleton } from './components/common'
 import { ConnectionBadge } from './components/ConnectionBadge'
 import { DateNav, MaxDaysAway } from './components/DateNav'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { HeaderTools } from './components/HeaderTools'
 import { ActivityIcon, CalendarIcon, FlagIcon, LayoutGridIcon, StarIcon } from './components/Icons'
-import { LeaguePage, LeaguesPage } from './components/LeaguePages'
 import { LeagueSection } from './components/LeagueSection'
 import { LeftSidebar } from './components/LeftSidebar'
 import { LiveSpotlight } from './components/LiveSpotlight'
-import { MatchPage } from './components/MatchPage'
 import { MatchRow } from './components/MatchRow'
 import { RightRail } from './components/RightRail'
 import { TabBar } from './components/TabBar'
-import { TeamPage } from './components/TeamPage'
 import { TeamSearchBox } from './components/TeamSearchBox'
 import { AlertsContext, useAlertsController } from './alerts/useAlerts'
-import { F1Page } from './f1/F1Page'
-import { F1DriverPage, F1TeamPage } from './f1/F1ProfilePage'
-import { F1RacePage } from './f1/F1RacePage'
-import { FavoritesPage } from './favorites/FavoritesPage'
 import { pinFavorites } from './favorites/pinned'
 import { useFavorites } from './favorites/useFavorites'
 import { useI18n } from './i18n/useI18n'
 import { useLiveScores } from './live/useLiveScores'
 import { useShowOdds } from './oddsPreference'
+import { AccountPage, F1DriverPage, F1Page, F1RacePage, F1TeamPage, FavoritesPage, LeaguePage, LeaguesPage, MatchPage, preloadFootball, PrivacyPage, TeamPage } from './pages'
 import type { Route } from './route'
 import { routeFromSearch, routeToSearch, sameRoute } from './route'
 import { useSlowStart } from './live/slowStart'
 import { addDays, formatLongDate, istanbulToday } from './time'
 
 type Filter = 'all' | 'live'
+
+const PreloadAfterMs = 1_500
 
 /** ?date=2026-10-10 → days from today, so a shared link or a reload opens the same day. Invalid or too far: today. */
 function offsetFromUrl(): number {
@@ -112,7 +113,15 @@ export default function App() {
 
   // Alerts listen to every live update; a click on one opens the match.
   const alerts = useAlertsController(favoriteTeamIds, match => navigate({ view: 'match', leagueCode: match.leagueCode, matchId: match.id }), t, language)
-  const { leagues, loaded, status, date, recentGoals, error, watchMatch, retry } = useLiveScores(dayOffset, alerts.handleUpdate)
+  const { leagues, loaded, completeness, missingLeagues, status, date, recentGoals, error, watchMatch, retry } =
+    useLiveScores(dayOffset, alerts.handleUpdate, alerts.needsOpenPage)
+
+  // The scores are what everybody came for. Only once they are there may other pages take up the network.
+  useEffect(() => {
+    if (!loaded) return
+    const timer = setTimeout(preloadFootball, PreloadAfterMs)
+    return () => clearTimeout(timer)
+  }, [loaded])
 
   const leagueOf = (code: string) => leagues.find(l => l.code === code)
   const routeKey = JSON.stringify(route)
@@ -186,6 +195,7 @@ export default function App() {
             <span className="topbar__date">{formatLongDate(date, t)}</span>
             <ConnectionBadge status={status} />
             <HeaderTools />
+            <AccountButton active={route.view === 'account'} onNavigate={navigate} />
           </div>
         </div>
       </header>
@@ -236,6 +246,8 @@ export default function App() {
           {route.view === 'f1-driver' && <F1DriverPage id={route.id} onBack={back} />}
           {route.view === 'f1-team' && <F1TeamPage id={route.id} onBack={back} />}
           {route.view === 'favorites' && <FavoritesPage onNavigate={navigate} />}
+          {route.view === 'account' && <AccountPage page={route.page} onNavigate={navigate} onBack={back} />}
+          {route.view === 'privacy' && <PrivacyPage onBack={back} />}
           {route.view === 'matches' && (
             <MatchList
               dayOffset={dayOffset}
@@ -244,6 +256,8 @@ export default function App() {
               onFilterChange={setFilter}
               leagues={leagues}
               loaded={loaded}
+              completeness={completeness}
+              missingLeagues={missingLeagues}
               offline={status === 'offline'}
               error={error}
               onRetry={retry}
@@ -256,11 +270,12 @@ export default function App() {
           <footer className="footer">
             {t.footer.line}
             <span className="footer__note">{t.footer.note}</span>
+            <button className="footer__link" onClick={() => navigate({ view: 'privacy' })}>{t.footer.privacy}</button>
           </footer>
         </div>
 
         <aside className="aside-col" aria-label={t.rightRail.liveAndNext}>
-          <RightRail leagues={leagues} route={route} onNavigate={navigate} />
+          <RightRail leagues={leagues} isReady={loaded && completeness !== 'Loading'} route={route} onNavigate={navigate} />
         </aside>
       </div>
 
@@ -301,6 +316,7 @@ export default function App() {
           <span>{t.nav.favourites}</span>
         </button>
       </nav>
+      <AccountProblem />
     </div>
     </AlertsContext.Provider>
   )
@@ -313,6 +329,8 @@ interface MatchListProps {
   onFilterChange: (filter: Filter) => void
   leagues: ReturnType<typeof useLiveScores>['leagues']
   loaded: boolean
+  completeness: DayCompleteness
+  missingLeagues: string[]
   offline: boolean
   error: string | null
   onRetry: () => void
@@ -321,10 +339,14 @@ interface MatchListProps {
 }
 
 /** The matches of one day, grouped by league. Leagues without a match that day aren't listed here. */
-function MatchList({ dayOffset, onDayChange, filter, onFilterChange, leagues, loaded, offline, error, onRetry, recentGoals, onNavigate }: MatchListProps) {
+function MatchList({
+  dayOffset, onDayChange, filter, onFilterChange, leagues, loaded, completeness, missingLeagues, offline, error, onRetry, recentGoals, onNavigate,
+}: MatchListProps) {
   const { t } = useI18n()
-  // Nothing to show yet and it is taking long: most likely the server is waking up.
-  const { slowStart, restart: waitAgain } = useSlowStart(!loaded && leagues.length === 0)
+  // A server that has just started may answer before it has any matches itself: that isn't a day without matches yet.
+  const isWaiting = leagues.length === 0 && (!loaded || completeness === 'Loading')
+  // It is taking long: most likely the server is waking up.
+  const { slowStart, restart: waitAgain } = useSlowStart(isWaiting)
   // The Live tab only means something today; other days always show everything.
   const isToday = dayOffset === 0
   const effectiveFilter: Filter = isToday ? filter : 'all'
@@ -386,10 +408,10 @@ function MatchList({ dayOffset, onDayChange, filter, onFilterChange, leagues, lo
             <button className="notice__retry" onClick={() => { waitAgain(); onRetry() }}>{t.common.tryAgain}</button>
           </p>
         )}
-        {slowStart === 'no' && error && offline && <p className="notice notice--error" role="alert">{t.matchList.cantReach(error)}</p>}
-        {!loaded && leagues.length === 0 ? (
+        {slowStart === 'no' && error && (offline || !loaded) && <p className="notice notice--error" role="alert">{t.matchList.cantReach(error)}</p>}
+        {isWaiting ? (
           <MatchListSkeleton />
-        ) : shown.length === 0 ? (
+        ) : shown.length === 0 ? (completeness === 'Complete' || leagues.length > 0) && (
           <div className="panel">
             <EmptyState
               icon={<CalendarIcon size={28} />}
@@ -422,9 +444,19 @@ function MatchList({ dayOffset, onDayChange, filter, onFilterChange, leagues, lo
             ))}
           </>
         )}
+        {loaded && !isWaiting && completeness === 'Loading' && <p className="notice notice--more" role="status">{t.matchList.moreComing}</p>}
+        {loaded && completeness === 'Partial' && <MissingLeagues codes={missingLeagues} />}
       </main>
     </>
   )
+}
+
+/** Says whose matches aren't in the list, so nobody takes a gap for a day off. */
+function MissingLeagues({ codes }: { codes: string[] }) {
+  const { t } = useI18n()
+  const { data } = useFetch('competitions', getCompetitions)
+  const names = codes.map(code => data?.find(competition => competition.code === code)?.name ?? code)
+  return <p className="notice notice--more" role="status">{t.matchList.missing(names.join(', '))}</p>
 }
 
 function MatchListSkeleton() {

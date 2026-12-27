@@ -49,9 +49,18 @@ export interface LeagueMatches {
   matches: Match[]
 }
 
+/** Loading: the server has just started and hasn't got every league yet. Partial: some can't be had right now. */
+export type DayCompleteness = 'Loading' | 'Partial' | 'Complete'
+
 export interface MatchDay {
   date: string
   leagues: LeagueMatches[]
+  /** Only a complete day without matches is a day without matches. */
+  completeness: DayCompleteness
+  /** Codes of the leagues whose matches aren't in the list, though there may be some. */
+  missingLeagues: string[]
+  /** The same as long as nothing in the day has changed. */
+  version: string
 }
 
 /**
@@ -451,6 +460,26 @@ export interface MatchUpdatedMessage {
   match: Match
   scoreChanged: boolean
   statusChanged: boolean
+}
+
+/** The matches of a league and day are others than before: one was added, moved or called off. */
+export interface MatchListChangedMessage {
+  leagueCode: string
+  date: string
+}
+
+/** What the matches of several favourites are asked for with, and what comes back. */
+export interface MatchFeedRequest {
+  teams: { leagueCode: string; teamId: string }[]
+  leagues: string[]
+}
+
+export interface MatchFeed {
+  matches: Match[]
+  competitions: Competition[]
+  /** Ids of the teams and codes of the leagues whose matches couldn't be had. */
+  missingTeams: string[]
+  missingLeagues: string[]
 }
 
 export const isInPlay = (status: MatchStatus) => status === 'Live' || status === 'HalfTime'

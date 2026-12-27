@@ -40,6 +40,9 @@ export const formatTime = (iso: string) => {
 /** Today's date in Istanbul as YYYY-MM-DD — the backend's definition of "today". */
 export const istanbulToday = (now = new Date()) => dateFormat.format(now)
 
+/** The hour of the day in Istanbul, 0 to 23. */
+export const istanbulHour = (now = new Date()) => Number(timeFormat.format(now).slice(0, 2)) % 24
+
 /** "Friday 9 October", or "9 Ekim Cuma" in Turkish. */
 export const formatLongDate = (yyyyMmDd: string, t: Dictionary) => {
   const date = parseDate(`${yyyyMmDd}T12:00:00+03:00`)

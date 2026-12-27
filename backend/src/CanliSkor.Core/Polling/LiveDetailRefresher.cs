@@ -16,36 +16,51 @@ public sealed partial class LiveDetailRefresher(
     IMatchDetailEnricher enricher,
     IMatchStore store,
     IMatchUpdatePublisher publisher,
+    PollSchedule schedule,
     ILogger<LiveDetailRefresher> logger)
 {
+    /// <summary>Fewer than <see cref="OnDemandFetchGate"/> lets through, so visitors' pages always get a turn.</summary>
+    private const int MaxParallelRefreshes = 3;
+
     /// <param name="knownMatches">The matches of the scoreboards just polled.</param>
-    public async Task RefreshAsync(IReadOnlyCollection<Match> knownMatches, CancellationToken cancellationToken)
+    public Task RefreshAsync(IReadOnlyCollection<Match> knownMatches, CancellationToken cancellationToken)
     {
-        foreach (var (leagueCode, matchId) in viewers.Watched())
+        // Before kickoff and after full time nothing changes from poll to poll.
+        var inPlay = knownMatches.Where(m => m.Status.IsInPlay()).Select(m => (m.LeagueCode, m.Id)).ToHashSet();
+        return Parallel.ForEachAsync(
+            viewers.Watched().Where(inPlay.Contains),
+            new ParallelOptions { MaxDegreeOfParallelism = MaxParallelRefreshes, CancellationToken = cancellationToken },
+            async (match, ct) => await RefreshAsync(match.LeagueCode, match.MatchId, ct));
+    }
+
+    /// <summary>Best effort, like the score push: a failure for one match must not fail the poll or the other matches.</summary>
+    private async Task RefreshAsync(string leagueCode, string matchId, CancellationToken cancellationToken)
+    {
+        // Still on its way since an earlier round.
+        var work = $"detail:{leagueCode}:{matchId}";
+        if (!schedule.TryBegin(work))
         {
-            // Before kickoff and after full time nothing changes from poll to poll.
-            var match = knownMatches.FirstOrDefault(m => m.LeagueCode == leagueCode && m.Id == matchId);
-            if (match is null || !match.Status.IsInPlay())
-            {
-                continue;
-            }
+            return;
+        }
 
-            // Best effort, like the score push: a failure for one match must not fail the poll or the other matches.
-            try
-            {
-                var before = await store.GetDetailAsync(leagueCode, matchId, cancellationToken);
-                var snapshot = await details.RefreshAsync(leagueCode, matchId, cancellationToken);
+        try
+        {
+            var before = await store.GetDetailAsync(leagueCode, matchId, cancellationToken);
+            var snapshot = await details.RefreshAsync(leagueCode, matchId, cancellationToken);
 
-                // The same snapshot again means nothing new was loaded (just refreshed, or the provider failed).
-                if (snapshot is not null && !ReferenceEquals(snapshot, before))
-                {
-                    await publisher.PublishDetailAsync(snapshot with { Detail = enricher.AddKnown(snapshot.Detail) }, cancellationToken);
-                }
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            // The same snapshot again means nothing new was loaded (just refreshed, or the provider failed).
+            if (snapshot is not null && !ReferenceEquals(snapshot, before))
             {
-                LogRefreshFailed(ex, leagueCode, matchId);
+                await publisher.PublishDetailAsync(snapshot with { Detail = enricher.AddKnown(snapshot.Detail) }, cancellationToken);
             }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            LogRefreshFailed(ex, leagueCode, matchId);
+        }
+        finally
+        {
+            schedule.End(work);
         }
     }
 

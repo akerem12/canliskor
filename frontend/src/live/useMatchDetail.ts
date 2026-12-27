@@ -19,7 +19,8 @@ interface DetailState {
 /**
  * One match's line-ups, events and statistics. Loaded over REST, then kept current by the server: while the match
  * is in play and this page is open, every poll pushes a fresh detail (cards and substitutions included).
- * Also reloads at once when the pushed match changes score or status, which covers kickoff and full time.
+ * Also reloads at once when the pushed match changes score or status, which covers kickoff and full time, and
+ * regularly as long as there is no live connection.
  * @param pushed The match as kept current over SignalR, if it is on the day being shown.
  */
 export function useMatchDetail(leagueCode: string, matchId: string, pushed: Match | undefined, watchMatch: WatchMatch) {
@@ -76,12 +77,16 @@ export function useMatchDetail(leagueCode: string, matchId: string, pushed: Matc
   }, [leagueCode, matchId, matchKey, refreshTick, attempt])
 
   useEffect(
-    () => watchMatch(leagueCode, matchId, d => {
-      setState(current => ({
-        key: matchKey,
-        detail: newerDetail(current.key === matchKey ? current.detail : null, d),
-        error: null,
-      }))
+    () => watchMatch(leagueCode, matchId, {
+      onDetail: d => {
+        setState(current => ({
+          key: matchKey,
+          detail: newerDetail(current.key === matchKey ? current.detail : null, d),
+          error: null,
+        }))
+      },
+      // The live connection was gone, or still is: nothing was pushed meanwhile.
+      onMissed: () => setRefreshTick(n => n + 1),
     }),
     [leagueCode, matchId, matchKey, watchMatch],
   )

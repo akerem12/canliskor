@@ -3,6 +3,8 @@ import type { FavoriteLeague, FavoriteTeam, Favorites } from './favorites'
 
 export interface FavoritesContextValue {
   favorites: Favorites
+  /** Until it is "ready", no favourites means that they aren't known yet. A guest's always are. */
+  status: 'ready' | 'loading' | 'failed'
   toggleTeam: (team: FavoriteTeam) => void
   toggleLeague: (league: FavoriteLeague) => void
 }

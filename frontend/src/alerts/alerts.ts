@@ -125,6 +125,13 @@ export function pushWishes(settings: AlertSettings, favoriteTeamIds: ReadonlySet
   return { language, teamIds, matchIds, mutedMatchIds, kickoffReminder: true, lineupAlerts: true }
 }
 
+/**
+ * The same for somebody who is signed in. Which teams and matches it is about, the server takes from the account, so
+ * nothing of that is sent. There is always something to ask for: a team may be starred on another device any time.
+ */
+export const accountWishes = (language: string): PushWishes =>
+  ({ language, teamIds: [], matchIds: [], mutedMatchIds: [], kickoffReminder: true, lineupAlerts: true })
+
 const minuteOf = (clock: string | null) => {
   const minute = parseInt(clock ?? '', 10)
   return Number.isNaN(minute) ? null : minute

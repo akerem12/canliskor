@@ -15,6 +15,7 @@ public sealed partial class SquadService(
     IFootballDataProvider provider,
     IMatchStore store,
     OnDemandFetchGate gate,
+    ProviderMisses misses,
     IOptionsMonitor<FootballOptions> footballOptions,
     TimeProvider timeProvider,
     ILogger<SquadService> logger)
@@ -40,13 +41,24 @@ public sealed partial class SquadService(
             return cached;
         }
 
-        using (await gate.AcquireKeyAsync($"squad:{leagueCode}:{teamId}", cancellationToken))
+        var key = $"squad:{leagueCode}:{teamId}";
+        using (await gate.AcquireKeyAsync(key, cancellationToken))
         {
             // Another request for this squad may have loaded it while we waited.
             cached = await store.GetSquadAsync(leagueCode, teamId, cancellationToken);
             if (cached is not null && IsFresh(cached))
             {
                 return cached;
+            }
+
+            if (misses.IsUnknown(key))
+            {
+                return null;
+            }
+
+            if (misses.FailedLately(key))
+            {
+                return cached ?? throw new FootballDataProviderException($"Loading {key} failed a moment ago.");
             }
 
             using (await gate.AcquireAsync(cancellationToken))
@@ -56,6 +68,7 @@ public sealed partial class SquadService(
                     var squad = await provider.GetSquadAsync(leagueCode, teamId, cancellationToken);
                     if (squad is null)
                     {
+                        misses.Unknown(key);
                         return null;
                     }
 
@@ -63,8 +76,14 @@ public sealed partial class SquadService(
                     await store.SetSquadAsync(snapshot, cancellationToken);
                     return snapshot;
                 }
-                catch (FootballDataProviderException ex) when (cached is not null)
+                catch (FootballDataProviderException ex)
                 {
+                    misses.Failed(key);
+                    if (cached is null)
+                    {
+                        throw;
+                    }
+
                     LogLoadFailed(ex, leagueCode, teamId);
                     return cached;
                 }

@@ -1,6 +1,8 @@
+using System.Globalization;
 using CanliSkor.Core.Abstractions;
 using CanliSkor.Core.Domain;
 using CanliSkor.Core.Options;
+using CanliSkor.Core.Polling;
 using CanliSkor.Core.Time;
 using Microsoft.Extensions.Options;
 
@@ -13,6 +15,7 @@ namespace CanliSkor.Core.Services;
 public sealed class MatchQueryService(
     IMatchStore store,
     OnDemandScoreboardLoader loader,
+    PollSchedule schedule,
     IOptionsMonitor<FootballOptions> footballOptions,
     TimeProvider timeProvider)
 {
@@ -22,9 +25,9 @@ public sealed class MatchQueryService(
     public bool IsBrowsable(DateOnly date) =>
         Math.Abs(date.DayNumber - IstanbulTime.Today(timeProvider).DayNumber) <= MaxDaysAway;
 
-    /// <summary>One day's scoreboards in configured league order, leagues without matches left out.</summary>
+    /// <summary>One day's scoreboards, and whether that is all of them.</summary>
     /// <param name="date">An Istanbul date within <see cref="MaxDaysAway"/> of today; null means today.</param>
-    public async Task<IReadOnlyList<ScoreboardSnapshot>> GetDayAsync(DateOnly? date = null, CancellationToken cancellationToken = default)
+    public async Task<MatchDay> GetDayAsync(DateOnly? date = null, CancellationToken cancellationToken = default)
     {
         var today = IstanbulTime.Today(timeProvider);
         var day = date ?? today;
@@ -33,20 +36,32 @@ public sealed class MatchQueryService(
             throw new ArgumentOutOfRangeException(nameof(date), day, $"Only dates within {MaxDaysAway} days of today are available.");
         }
 
-        List<ScoreboardSnapshot> snapshots;
-        if (day == today)
+        // Other days all leagues at once; the gate keeps it to a few provider calls at a time.
+        var leagues = footballOptions.CurrentValue.Leagues;
+        var snapshots = await Task.WhenAll(leagues.Select(leagueCode => day == today
+            ? store.GetAsync(leagueCode, day, cancellationToken)
+            : loader.GetAsync(leagueCode, day, today, cancellationToken)));
+
+        var missing = leagues.Where((_, i) => snapshots[i] is null).ToList();
+        var completeness = missing.Count == 0 ? DayCompleteness.Complete
+            // Today's come from the poller, which hasn't got to these yet. Everything else was asked for, in vain.
+            : day == today && missing.Any(leagueCode => schedule.DueAt(leagueCode, day) is null) ? DayCompleteness.Loading
+            : DayCompleteness.Partial;
+
+        return new MatchDay(
+            day, [.. snapshots.OfType<ScoreboardSnapshot>().Where(s => s.Scoreboard.Matches.Count > 0)], completeness, missing, Version(snapshots, completeness));
+    }
+
+    /// <summary>A scoreboard only changes by being fetched again, so the times they were fetched at say it all.</summary>
+    private static string Version(IEnumerable<ScoreboardSnapshot?> snapshots, DayCompleteness completeness)
+    {
+        var version = (ulong)completeness;
+        foreach (var snapshot in snapshots)
         {
-            snapshots = await GetSnapshotsAsync(day, cancellationToken);
-        }
-        else
-        {
-            // All leagues at once (the gate keeps it to a few provider calls at a time), in the configured order.
-            var loaded = await Task.WhenAll(footballOptions.CurrentValue.Leagues
-                .Select(leagueCode => loader.GetAsync(leagueCode, day, today, cancellationToken)));
-            snapshots = [.. loaded.OfType<ScoreboardSnapshot>()];
+            version = unchecked((version * 1_000_003) ^ (ulong)(snapshot?.FetchedAtUtc.UtcTicks ?? 0));
         }
 
-        return snapshots.Where(s => s.Scoreboard.Matches.Count > 0).ToList();
+        return version.ToString("x", CultureInfo.InvariantCulture);
     }
 
     /// <summary>In-play matches only. Includes yesterday so games running past midnight still show.</summary>
@@ -75,20 +90,6 @@ public sealed class MatchQueryService(
 
             var latest = curr is not null && (prev is null || curr.FetchedAtUtc >= prev.FetchedAtUtc) ? curr : prev!;
             result.Add(latest with { Scoreboard = latest.Scoreboard with { Matches = matches } });
-        }
-
-        return result;
-    }
-
-    private async Task<List<ScoreboardSnapshot>> GetSnapshotsAsync(DateOnly date, CancellationToken cancellationToken)
-    {
-        var result = new List<ScoreboardSnapshot>();
-        foreach (var leagueCode in footballOptions.CurrentValue.Leagues)
-        {
-            if (await store.GetAsync(leagueCode, date, cancellationToken) is { } snapshot)
-            {
-                result.Add(snapshot);
-            }
         }
 
         return result;

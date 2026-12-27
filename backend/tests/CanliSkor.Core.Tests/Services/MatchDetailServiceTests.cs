@@ -1,6 +1,7 @@
 using CanliSkor.Core.Abstractions;
 using CanliSkor.Core.Domain;
 using CanliSkor.Core.Options;
+using CanliSkor.Core.Polling;
 using CanliSkor.Core.Services;
 using CanliSkor.Core.Time;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -21,6 +22,7 @@ public class MatchDetailServiceTests
         _provider,
         _store,
         new OnDemandFetchGate(),
+        new ProviderMisses(_time),
         TestOptions.Leagues("tur.1"),
         new StaticOptionsMonitor<PollingOptions>(TestOptions.Polling()),
         _time,
@@ -42,6 +44,23 @@ public class MatchDetailServiceTests
 
         Assert.Same(detail, snapshot?.Detail);
         Assert.Same(snapshot, await _store.GetDetailAsync("tur.1", detail.Match.Id));
+    }
+
+    [Fact]
+    public async Task Visitors_wait_after_a_failure_but_live_scores_try_again()
+    {
+        _provider.FailDetails = true;
+        var service = CreateService();
+        await Assert.ThrowsAsync<FootballDataProviderException>(() => service.GetAsync("tur.1", "1"));
+        await Assert.ThrowsAsync<FootballDataProviderException>(() => service.GetAsync("tur.1", "1"));
+        Assert.Single(_provider.DetailRequests);
+
+        using (LiveWork.Begin())
+        {
+            await Assert.ThrowsAsync<FootballDataProviderException>(() => service.GetAsync("tur.1", "1"));
+        }
+
+        Assert.Equal(2, _provider.DetailRequests.Count);
     }
 
     [Fact]

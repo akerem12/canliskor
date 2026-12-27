@@ -35,6 +35,7 @@ public class ScoreboardPollerTests
                 _provider,
                 _store,
                 new OnDemandFetchGate(),
+                new ProviderMisses(_time),
                 TestOptions.Leagues(leagues),
                 new StaticOptionsMonitor<PollingOptions>(TestOptions.Polling()),
                 _time,
@@ -42,6 +43,7 @@ public class ScoreboardPollerTests
             new FakeMatchDetailEnricher(),
             _store,
             _publisher,
+            _schedule,
             NullLogger<LiveDetailRefresher>.Instance),
         _schedule,
         _signal,
@@ -170,7 +172,7 @@ public class ScoreboardPollerTests
 
         await CreatePoller("uefa.champions").PollAsync(CancellationToken.None);
 
-        Assert.Equal([("uefa.champions", Yesterday), ("uefa.champions", Today)], _provider.Requests);
+        Assert.Equal([("uefa.champions", Today), ("uefa.champions", Yesterday)], _provider.Requests);
         var updated = await _store.GetAsync("uefa.champions", Yesterday);
         Assert.Equal(MatchStatus.Finished, Assert.Single(updated!.Scoreboard.Matches).Status);
     }
@@ -240,7 +242,7 @@ public class ScoreboardPollerTests
 
         var delay = await CreatePoller("uefa.champions").PollAsync(CancellationToken.None);
 
-        Assert.Equal([("uefa.champions", Yesterday), ("uefa.champions", Today)], _provider.Requests);
+        Assert.Equal([("uefa.champions", Today), ("uefa.champions", Yesterday)], _provider.Requests);
         Assert.Equal(TimeSpan.FromSeconds(30), delay);
     }
 
@@ -300,5 +302,135 @@ public class ScoreboardPollerTests
 
         Assert.Equal(TimeSpan.FromSeconds(30), delay);
         Assert.Empty(_publisher.PublishedDetails);
+    }
+
+    [Fact]
+    public async Task Todays_matches_of_every_league_come_before_yesterdays()
+    {
+        await CreatePoller("tur.1", "eng.1").PollAsync(CancellationToken.None);
+
+        Assert.Equal([("tur.1", Today), ("eng.1", Today), ("tur.1", Yesterday), ("eng.1", Yesterday)], _provider.Requests);
+    }
+
+    [Fact]
+    public async Task A_slow_league_holds_up_neither_the_round_nor_the_next_ones()
+    {
+        string[] leagues = ["slow.1", "tur.1"];
+        foreach (var league in leagues)
+        {
+            await _store.SetAsync(new ScoreboardSnapshot(Scoreboard(league, Yesterday), Now.AddHours(-1)));
+        }
+
+        var answer = _provider.HoldBack("slow.1", Today);
+        _provider.Returns(Scoreboard("slow.1", Today, Match(MatchStatus.Live, Now.AddMinutes(-20), "slow.1")));
+        _provider.Returns(Scoreboard("tur.1", Today, Match(MatchStatus.Live, Now.AddMinutes(-20))));
+
+        var round = CreatePoller(leagues).PollAsync(CancellationToken.None);
+        Assert.False(round.IsCompleted);
+        _time.Advance(ScoreboardPoller.Patience);
+        // The slow one has no answer yet, so the next look is soon.
+        Assert.Equal(ScoreboardPoller.DueSlack, await round.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.NotNull(await _store.GetAsync("tur.1", Today));
+
+        // Next rounds: the other league goes on in its rhythm, the slow one isn't asked a second time meanwhile.
+        _time.Advance(TimeSpan.FromSeconds(30));
+        await CreatePoller(leagues).PollAsync(CancellationToken.None);
+        Assert.Equal([("slow.1", Today), ("tur.1", Today), ("tur.1", Today)], _provider.Requests);
+
+        // Whenever its answer comes, it is taken in.
+        answer.SetResult();
+        await Eventually(async () => await _store.GetAsync("slow.1", Today) is not null);
+        _time.Advance(TimeSpan.FromSeconds(30));
+        await CreatePoller(leagues).PollAsync(CancellationToken.None);
+        Assert.Equal(2, _provider.Requests.Count(r => r.LeagueCode == "slow.1"));
+    }
+
+    [Fact]
+    public async Task Only_a_few_leagues_are_fetched_at_once()
+    {
+        string[] leagues = [.. Enumerable.Range(1, 7).Select(n => $"l{n}.1")];
+        var answers = leagues.Select(league => _provider.HoldBack(league, Today)).ToList();
+
+        var round = CreatePoller(leagues).PollAsync(CancellationToken.None);
+        Assert.Equal(PollSchedule.MaxParallelFetches, _provider.Requests.Count);
+
+        answers[0].SetResult();
+        await Eventually(() => Task.FromResult(_provider.Requests.Count == PollSchedule.MaxParallelFetches + 1));
+        answers.Skip(1).ToList().ForEach(answer => answer.SetResult());
+        await round.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task An_unexpected_error_in_one_league_is_its_own_and_it_is_tried_again()
+    {
+        await _store.SetAsync(new ScoreboardSnapshot(Scoreboard("tur.1", Yesterday), Now.AddHours(-1)));
+        await _store.SetAsync(new ScoreboardSnapshot(Scoreboard("eng.1", Yesterday), Now.AddHours(-1)));
+        _provider.HoldBack("tur.1", Today).SetException(new InvalidOperationException("a bug"));
+        _provider.Returns(Scoreboard("eng.1", Today));
+
+        Assert.Equal(TimeSpan.FromMinutes(1), await CreatePoller("tur.1", "eng.1").PollAsync(CancellationToken.None));
+        Assert.NotNull(await _store.GetAsync("eng.1", Today));
+    }
+
+    [Fact]
+    public async Task A_shutdown_ends_the_round_without_an_answer()
+    {
+        _provider.HoldBack("tur.1", Today);
+        using var stopping = new CancellationTokenSource();
+
+        var round = CreatePoller("tur.1").PollAsync(stopping.Token);
+        await stopping.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => round.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task The_first_scoreboard_of_a_day_is_announced_as_a_list_but_not_as_changes()
+    {
+        await _store.SetAsync(new ScoreboardSnapshot(Scoreboard("tur.1", Yesterday), Now.AddHours(-1)));
+        // Already two goals: they were scored before the server started and are nothing new.
+        var match = Match(MatchStatus.Live, Now.AddMinutes(-20), score: new Score(2, 0));
+        _provider.Returns(Scoreboard("tur.1", Today, match));
+
+        await CreatePoller("tur.1").PollAsync(CancellationToken.None);
+        Assert.Equal([("tur.1", Today)], _publisher.ListsChanged);
+        Assert.Empty(_publisher.Published);
+
+        // The same matches again: nobody has to load anything, whatever happens in them.
+        _provider.Returns(Scoreboard("tur.1", Today, match with { Clock = "50'", Score = new Score(2, 1) }));
+        _time.Advance(TimeSpan.FromSeconds(30));
+        await CreatePoller("tur.1").PollAsync(CancellationToken.None);
+        Assert.Single(_publisher.ListsChanged);
+        Assert.Single(_publisher.Published);
+    }
+
+    [Fact]
+    public async Task The_round_before_midnight_is_followed_by_one_right_after_it()
+    {
+        // 23:50 in Istanbul and nothing on: normally the next round would be in a quarter of an hour.
+        _time.SetUtcNow(new DateTimeOffset(2026, 10, 4, 20, 50, 0, TimeSpan.Zero));
+        await _store.SetAsync(new ScoreboardSnapshot(Scoreboard("tur.1", Yesterday), Now));
+        _provider.Returns(Scoreboard("tur.1", Today));
+
+        Assert.Equal(TimeSpan.FromMinutes(10), await CreatePoller("tur.1").PollAsync(CancellationToken.None));
+
+        _time.Advance(TimeSpan.FromMinutes(10));
+        await CreatePoller("tur.1").PollAsync(CancellationToken.None);
+        Assert.Contains(("tur.1", Today.AddDays(1)), _provider.Requests);
+    }
+
+    private static async Task Eventually(Func<Task<bool>> condition)
+    {
+        for (var i = 0; i < 200; i++)
+        {
+            if (await condition())
+            {
+                return;
+            }
+
+            await Task.Delay(10);
+        }
+
+        Assert.Fail("It didn't happen within two seconds.");
     }
 }

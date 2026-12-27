@@ -197,7 +197,7 @@ function CoachCard({ coach, team }: { coach: CoachInfo | null; team: Team }) {
 function PossibleLineups({ match }: { match: Match }) {
   const { t } = useI18n()
   const openPlayer = usePlayerProfile()
-  const expected = useFetch(`expected-lineups/${match.leagueCode}/${match.id}`, () => getExpectedLineups(match.leagueCode, match.id))
+  const expected = useFetch(`expected-lineups/${match.leagueCode}/${match.id}`, signal => getExpectedLineups(match.leagueCode, match.id, signal))
   const announcedLater = <p className="detail__empty">{t.lineups.announcedLater(formatTime(match.kickoff))}</p>
 
   if (expected.loading) return <Skeleton rows={8} height={26} />

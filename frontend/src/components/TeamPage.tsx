@@ -15,7 +15,7 @@ import { formGuide, isFriendly, resultFor } from '../teamForm'
 import { seasonTimeline, timelinePoints } from '../teamTimeline'
 import { formatMatchDate, formatNumericDate, formatTime } from '../time'
 import { tabFromUrl, writeTabToUrl } from '../urlTab'
-import { EmptyState, LeagueLogo, PlayerAvatar, Skeleton, TeamLogo } from './common'
+import { EmptyState, LeagueLogo, Picture, PlayerAvatar, Skeleton, TeamLogo } from './common'
 import { BarChartIcon, CalendarIcon, MapPinIcon, ShieldIcon, StadiumIcon } from './Icons'
 import { ClubLeadersSection } from './LeadersPanel'
 import { OddsStrip } from './Odds'
@@ -199,7 +199,7 @@ function Hero({ profile, league, competitions, onNavigate }: {
           <h2 className="hero__name">{profile.team.name}</h2>
           {country && (
             <span className="hero__country">
-              {homeFlag && !profile.isNationalTeam && <Flag url={homeFlag} className="hero__flag" />}
+              {homeFlag && !profile.isNationalTeam && <Flag url={homeFlag} />}
               {country}
             </span>
           )}
@@ -286,9 +286,9 @@ function Hero({ profile, league, competitions, onNavigate }: {
 }
 
 /** A country's flag as a small round icon; nothing at all if the image doesn't load. */
-function Flag({ url, className }: { url: string; className: string }) {
+function Flag({ url }: { url: string }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
-  return failedUrl === url ? null : <img className={className} src={url} alt="" loading="lazy" onError={() => setFailedUrl(url)} />
+  return failedUrl === url ? null : <Picture className="hero__flag" url={url} size={18} onBroken={() => setFailedUrl(url)} />
 }
 
 /**
@@ -369,7 +369,7 @@ function MatchCard({ label, match, competitions, onNavigate }: {
 
 /** A team's schedule has no price for the draw, so the odds come from the match itself. Nothing shows unless they arrive. */
 function NextMatchOdds({ match }: { match: Match }) {
-  const detail = useFetch(`match/${match.leagueCode}/${match.id}`, () => getMatchDetail(match.leagueCode, match.id))
+  const detail = useFetch(`match/${match.leagueCode}/${match.id}`, signal => getMatchDetail(match.leagueCode, match.id, signal))
   const odds = detail.data?.match.odds
   return odds ? <OddsStrip odds={odds} className="match-card__odds" /> : null
 }

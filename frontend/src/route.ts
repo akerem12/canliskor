@@ -12,11 +12,17 @@ export type Route =
   | { view: 'f1-race'; season: number; round: number }
   | { view: 'f1-driver'; id: string }
   | { view: 'f1-team'; id: string }
+  /** Without a page: one's own account, or for a guest signing in. */
+  | { view: 'account'; page?: AccountPageName }
+  | { view: 'privacy' }
+
+const accountPages = ['register', 'forgot', 'reset', 'verify'] as const
+export type AccountPageName = (typeof accountPages)[number]
 
 /**
  * "?league=tur.1&match=401888379" → that match; "?league=tur.1&team=1895" → that team; "?league=tur.1" → the
  * league's table; "?view=f1&season=2024&race=5" → that Formula 1 race, without a race the season; "?view=f1&driver=hamilton"
- * and "?view=f1&team=ferrari" → their profiles; "?view=leagues" → the list of leagues; "?view=favorites" → the favourites; anything else → the matches of the day.
+ * and "?view=f1&team=ferrari" → their profiles; "?view=account&page=register" → a page about one's account; "?view=leagues" → the list of leagues; "?view=favorites" → the favourites; anything else → the matches of the day.
  */
 export function routeFromSearch(search: string): Route {
   const params = new URLSearchParams(search)
@@ -29,6 +35,11 @@ export function routeFromSearch(search: string): Route {
   if (leagueCode) return { view: 'league', leagueCode }
   if (params.get('view') === 'leagues') return { view: 'leagues' }
   if (params.get('view') === 'favorites') return { view: 'favorites' }
+  if (params.get('view') === 'privacy') return { view: 'privacy' }
+  if (params.get('view') === 'account') {
+    const page = accountPages.find(name => name === params.get('page'))
+    return { view: 'account', ...(page && { page }) }
+  }
   if (params.get('view') === 'f1') {
     const season = numberParam(params, 'season', /^\d{4}$/)
     const round = numberParam(params, 'race', /^\d{1,2}$/)
@@ -81,6 +92,13 @@ export function routeToSearch(route: Route, currentSearch: string): string {
     case 'f1-team':
       params.set('view', 'f1')
       params.set('team', route.id)
+      break
+    case 'account':
+      params.set('view', 'account')
+      if (route.page) params.set('page', route.page)
+      break
+    case 'privacy':
+      params.set('view', 'privacy')
       break
     case 'league':
       params.set('league', route.leagueCode)

@@ -34,6 +34,15 @@ internal sealed partial class WebPushSender : IPushSender
 
     public async Task<PushOutcome> SendAsync(PushSubscriber subscriber, PushNotification notification, CancellationToken cancellationToken = default)
     {
+        // Checked when it came in, and once more here: a row in the database can be older than the check.
+        if (!PushSubscriber.IsPushServiceEndpoint(subscriber.Endpoint))
+        {
+            LogNoPushService(subscriber.Id);
+            return PushOutcome.Gone;
+        }
+
+        // The host is all that is ever logged of an address: the rest of it is what one sends to.
+        var host = new Uri(subscriber.Endpoint).Host;
         try
         {
             var subscription = new PushSubscription { Endpoint = subscriber.Endpoint };
@@ -59,19 +68,19 @@ internal sealed partial class WebPushSender : IPushSender
         catch (Exception ex) when (ex is FormatException or ArgumentException or CryptographicException)
         {
             // Corrupt subscription keys can never succeed on retry; drop the subscriber instead of retrying forever.
-            LogSendFailed(ex, new Uri(subscriber.Endpoint).Host);
+            LogBadKeys(subscriber.Id, ex.GetType().Name);
             return PushOutcome.Gone;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             if (MayHaveArrived(ex))
             {
-                LogUnconfirmed(ex, new Uri(subscriber.Endpoint).Host);
+                LogUnconfirmed(host, Describe(ex));
                 return PushOutcome.Unconfirmed;
             }
 
             // Bad keys from the client, a push service that answers with an error or can't be reached.
-            LogSendFailed(ex, new Uri(subscriber.Endpoint).Host);
+            LogSendFailed(host, Describe(ex));
             return PushOutcome.Failed;
         }
     }
@@ -91,9 +100,24 @@ internal sealed partial class WebPushSender : IPushSender
         _ => false,
     };
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Sending a notification through {PushHost} failed")]
-    private partial void LogSendFailed(Exception exception, string pushHost);
+    /// <summary>The kind of problem without anybody's words: a push service's answer can repeat the address.</summary>
+    internal static string Describe(Exception exception) => exception switch
+    {
+        PushServiceClientException refused => $"status {(int)refused.StatusCode}",
+        HttpRequestException { StatusCode: { } status } => $"status {(int)status}",
+        HttpRequestException request => request.HttpRequestError.ToString(),
+        _ => exception.GetType().Name,
+    };
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "No answer from {PushHost} for a notification; taken as delivered, not sent again")]
-    private partial void LogUnconfirmed(Exception exception, string pushHost);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Sending a notification through {PushHost} failed: {Problem}")]
+    private partial void LogSendFailed(string pushHost, string problem);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "No answer from {PushHost} for a notification ({Problem}); taken as delivered, not sent again")]
+    private partial void LogUnconfirmed(string pushHost, string problem);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Subscription {SubscriptionId} has unusable keys ({Problem}); removed")]
+    private partial void LogBadKeys(Guid subscriptionId, string problem);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Subscription {SubscriptionId} has an address that is no push service's; removed")]
+    private partial void LogNoPushService(Guid subscriptionId);
 }

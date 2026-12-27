@@ -218,6 +218,62 @@ public class EspnFootballDataProviderTests
     }
 
     [Fact]
+    public async Task Earlier_seasons_of_a_player_are_loaded_once_not_with_every_renewal()
+    {
+        var handler = new StubHandler(Player);
+        var histories = new EspnPlayerHistoryCache(TimeProvider.System);
+
+        var first = await CreateProvider(handler, histories: histories).GetPlayerProfileAsync("tur.1", "9");
+        Assert.Equal(["2024-25", "2023-24"], first!.SeasonHistory!.Select(season => season.Season));
+        Assert.Equal((30, 11), (first.SeasonHistory![0].Appearances, first.SeasonHistory[0].Goals));
+        Assert.Equal(5, handler.RequestUris.Count);
+
+        var again = await CreateProvider(handler, histories: histories).GetPlayerProfileAsync("tur.1", "9");
+        Assert.Equal(first.SeasonHistory, again!.SeasonHistory);
+        Assert.Equal(7, handler.RequestUris.Count);
+    }
+
+    [Theory]
+    [InlineData("statisticslog")]
+    [InlineData("seasons/2023")]
+    public async Task Without_an_answer_about_earlier_seasons_the_rest_of_the_profile_is_there(string down)
+    {
+        // What the request limit and the circuit breaker throw, too: neither is an HttpRequestException.
+        var isDown = true;
+        var handler = new StubHandler(request => isDown && request.RequestUri!.AbsoluteUri.Contains(down)
+            ? throw new Polly.CircuitBreaker.BrokenCircuitException("circuit open")
+            : Player(request));
+        var histories = new EspnPlayerHistoryCache(TimeProvider.System);
+
+        var player = await CreateProvider(handler, histories: histories).GetPlayerProfileAsync("tur.1", "9");
+        Assert.Equal("Icardi", player!.Name);
+        Assert.Null(player.SeasonHistory);
+
+        // A failure isn't taken for "there is nothing".
+        isDown = false;
+        Assert.Equal(2, (await CreateProvider(handler, histories: histories).GetPlayerProfileAsync("tur.1", "9"))!.SeasonHistory!.Count);
+    }
+
+    private static HttpResponseMessage Player(HttpRequestMessage request)
+    {
+        const string core = "http://sports.core.api.espn.com/v2/sports/soccer/leagues/tur.1/seasons";
+        var path = request.RequestUri!.AbsolutePath;
+        return Json(path switch
+        {
+            _ when path.EndsWith("/statisticslog") => $$$"""
+                {"entries":[
+                  {"season":{"$ref":"{{{core}}}/2024"},"statistics":[{"type":"total","statistics":{"$ref":"{{{core}}}/2024/athletes/9/statistics"}}]},
+                  {"season":{"$ref":"{{{core}}}/2023"},"statistics":[{"type":"total","statistics":{"$ref":"{{{core}}}/2023/athletes/9/statistics"}}]}]}
+                """,
+            _ when path.EndsWith("/statistics") => """
+                {"splits":{"categories":[{"stats":[{"name":"appearances","value":30},{"name":"totalGoals","value":11}]}]}}
+                """,
+            _ when path.EndsWith("/overview") => "{}",
+            _ => """{"athlete":{"id":"9","displayName":"Icardi"}}""",
+        });
+    }
+
+    [Fact]
     public async Task Unknown_league_has_no_standings_and_unknown_team_no_profile()
     {
         var provider = CreateProvider(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.BadRequest)));
@@ -243,8 +299,11 @@ public class EspnFootballDataProviderTests
         await Assert.ThrowsAsync<FootballDataProviderException>(() => htmlPage.GetStandingsAsync("tur.1"));
     }
 
-    private static EspnFootballDataProvider CreateProvider(HttpMessageHandler handler) =>
-        new(new HttpClient(handler) { BaseAddress = BaseAddress });
+    private static EspnFootballDataProvider CreateProvider(HttpMessageHandler handler, TimeProvider? time = null, EspnDayCache? days = null, EspnPlayerHistoryCache? histories = null)
+    {
+        time ??= TimeProvider.System;
+        return new(new HttpClient(handler) { BaseAddress = BaseAddress }, days ?? new EspnDayCache(time), histories ?? new EspnPlayerHistoryCache(time), time);
+    }
 
     private static HttpResponseMessage Json(string body) =>
         new(HttpStatusCode.OK) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };

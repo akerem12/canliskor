@@ -1,4 +1,5 @@
 using CanliSkor.Api.Contracts;
+using CanliSkor.Api.Security;
 using CanliSkor.Core.Abstractions;
 using CanliSkor.Core.Options;
 using CanliSkor.Core.Services;
@@ -14,6 +15,7 @@ public static class LeagueEndpoints
         // Followed league codes, in display order. Clients use them to subscribe to the hub
         // before loading matches, so no update can slip through between the two.
         app.MapGet("/api/leagues", (IOptionsMonitor<FootballOptions> options) => options.CurrentValue.Leagues)
+            .RequireRateLimiting(RateLimits.Read)
             .WithTags("Leagues");
 
         // Events and statistics of one match. ESPN match ids are numeric; anything else is a 404 without a provider call.
@@ -31,7 +33,7 @@ public static class LeagueEndpoints
                 return TypedResults.Problem("Match details are temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         })
-            .RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy)
+            .RequireRateLimiting(RateLimits.OnDemand)
             .WithTags("Matches");
 
         // Possible line-ups for a match that hasn't announced its own: each team as it started its last match.
@@ -49,12 +51,13 @@ public static class LeagueEndpoints
                 return TypedResults.Problem("The line-ups are temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         })
-            .RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy)
+            .RequireRateLimiting(RateLimits.OnDemand)
             .WithTags("Matches");
 
         // Followed leagues with their names, in display order.
         app.MapGet("/api/competitions", async (LeagueInfoService leagues, CancellationToken ct) =>
             (await leagues.GetLeaguesAsync(ct)).Select(l => new LeagueResponse(l.Code, l.Name)).ToList())
+            .RequireRateLimiting(RateLimits.Read)
             .WithTags("Leagues");
 
         // Teams of the followed leagues by name: ?q=gala. Fewer than two characters (or overly long input) finds nothing.
@@ -62,7 +65,7 @@ public static class LeagueEndpoints
             q is { Length: > 100 }
                 ? []
                 : (await leagues.SearchTeamsAsync(q, ct)).Select(r => r.ToResponse()).ToList())
-            .RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy)
+            .RequireRateLimiting(RateLimits.OnDemand)
             .WithTags("Teams");
 
         // The league table. Competitions without one (friendlies) answer with no groups.
@@ -80,7 +83,7 @@ public static class LeagueEndpoints
                 return TypedResults.Problem("The standings are temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         })
-            .RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy)
+            .RequireRateLimiting(RateLimits.OnDemand)
             .WithTags("Leagues");
 
         // Top scorers and top assisters for the competition's current season.
@@ -98,7 +101,7 @@ public static class LeagueEndpoints
                 return TypedResults.Problem("The leaders are temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         })
-            .RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy)
+            .RequireRateLimiting(RateLimits.OnDemand)
             .WithTags("Leagues");
 
         // The league's matches still to be played, this month and next.
@@ -116,7 +119,7 @@ public static class LeagueEndpoints
                 return TypedResults.Problem("The fixtures are temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         })
-            .RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy)
+            .RequireRateLimiting(RateLimits.OnDemand)
             .WithTags("Leagues");
 
         // The league's whole season: results, matches in play and fixtures, in kickoff order.
@@ -134,7 +137,7 @@ public static class LeagueEndpoints
                 return TypedResults.Problem("The season's matches are temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         })
-            .RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy)
+            .RequireRateLimiting(RateLimits.OnDemand)
             .WithTags("Leagues");
 
         // A team: its results and every coming fixture, in all competitions it plays in.
@@ -152,7 +155,7 @@ public static class LeagueEndpoints
                 return TypedResults.Problem("The team is temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         })
-            .RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy)
+            .RequireRateLimiting(RateLimits.OnDemand)
             .WithTags("Teams");
 
         // A team's squad for the current season. Same rules as match details: numeric ids, followed leagues only.
@@ -170,7 +173,7 @@ public static class LeagueEndpoints
                 return TypedResults.Problem("The squad is temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         })
-            .RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy)
+            .RequireRateLimiting(RateLimits.OnDemand)
             .WithTags("Teams");
 
         // A player: who they are and their season in every competition. Numeric ids, followed leagues only.
@@ -188,7 +191,7 @@ public static class LeagueEndpoints
                 return TypedResults.Problem("The player is temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         })
-            .RequireRateLimiting(ApiHardening.OnDemandRateLimitPolicy)
+            .RequireRateLimiting(RateLimits.OnDemand)
             .WithTags("Players");
 
         return app;

@@ -63,15 +63,14 @@ public sealed partial class MatchNotifier(
         var now = timeProvider.GetUtcNow();
         log.ForgetOld(now);
 
-        var everyone = subscribers.All();
-        if (everyone.Count == 0)
+        if (subscribers.IsEmpty)
         {
             return;
         }
 
         foreach (var match in await UpcomingMatchesAsync(now, cancellationToken))
         {
-            var followers = everyone.Where(s => s.Follows(match)).ToList();
+            var followers = subscribers.FollowersOf(match);
             if (followers.Count == 0)
             {
                 continue;
@@ -87,7 +86,7 @@ public sealed partial class MatchNotifier(
             }
 
             var lineups = $"lineups:{match.Id}";
-            var waiting = followers.Where(s => s.LineupAlerts && !log.WasSent(lineups, s.Recipient)).ToList();
+            var waiting = log.NotSentTo(lineups, followers.Where(s => s.LineupAlerts));
             if (waiting.Count > 0 && await LineupsAnnouncedAsync(match, now, cancellationToken))
             {
                 await SendAsync(lineups, waiting,
@@ -97,7 +96,7 @@ public sealed partial class MatchNotifier(
 
         foreach (var match in await MatchesInPlayAsync(now, cancellationToken))
         {
-            var followers = everyone.Where(s => s.Follows(match)).ToList();
+            var followers = subscribers.FollowersOf(match);
             if (followers.Count > 0)
             {
                 await NotifyInPlayAsync(match, followers, now, cancellationToken);
@@ -451,7 +450,7 @@ public sealed partial class MatchNotifier(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        var pending = recipients.Where(s => !log.WasSent(notification, s.Recipient)).ToList();
+        var pending = log.NotSentTo(notification, recipients);
         if (pending.Count == 0)
         {
             return;
@@ -468,13 +467,13 @@ public sealed partial class MatchNotifier(
             var outcome = await sender.SendAsync(subscriber, write(subscriber), ct);
             if (outcome == PushOutcome.Gone)
             {
-                await subscribers.RemoveAsync(subscriber.Endpoint, ct);
+                await subscribers.ForgetAsync(subscriber, ct);
             }
 
             // A failed one stays open and is tried again on the next round; an unconfirmed one is taken as sent.
             if (outcome != PushOutcome.Failed)
             {
-                log.MarkSent(notification, subscriber.Recipient, now);
+                log.MarkSent(notification, subscriber.Id, now);
             }
         });
     }

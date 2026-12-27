@@ -4,6 +4,7 @@ using CanliSkor.Core.Domain;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
@@ -120,8 +121,10 @@ public sealed class MatchDetailEnricherTests : IDisposable
         {
             ["Espn:BaseUrl"] = "https://site.api.espn.com/apis/site/v2/sports/soccer/",
         }).Build();
-        var services = new ServiceCollection().AddLogging().AddSingleton<TimeProvider>(_time).AddInfrastructure(configuration);
-        services.ConfigureHttpClientDefaults(b => b.ConfigurePrimaryHttpMessageHandler(() => new Recorder(hosts, summary)));
+        var services = new ServiceCollection().AddLogging().AddSingleton<TimeProvider>(_time).AddInfrastructure(configuration, isProduction: false);
+        // In place of the network, under everything the app put on top of it.
+        services.PostConfigureAll<HttpClientFactoryOptions>(options =>
+            options.HttpMessageHandlerBuilderActions.Add(builder => builder.PrimaryHandler = new Recorder(hosts, summary)));
         await using var provider = services.BuildServiceProvider();
 
         var detail = await provider.GetRequiredService<IFootballDataProvider>().GetMatchDetailAsync("tur.1", "1");

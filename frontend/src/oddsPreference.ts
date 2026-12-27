@@ -1,31 +1,22 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useAccountData } from './account/useAccountData'
+import { writeDevice } from './deviceStorage'
+import { useStored } from './useStored'
 
 export const OddsStorageKey = 'canliskor.odds.v1'
 
 /** Odds are hidden in the match list until the visitor switches them on. */
 export const initialShowOdds = (stored: string | null): boolean => stored === 'on'
 
-function readStored(): boolean {
-  try {
-    return initialShowOdds(window.localStorage.getItem(OddsStorageKey))
-  } catch {
-    return false
-  }
-}
-
-/** Whether the match list shows odds, remembered in the browser's localStorage. */
+/** Whether the match list shows odds: as the account says, else as picked on this device. */
 export function useShowOdds() {
-  const [showOdds, setShowOdds] = useState(readStored)
+  const { mode, showOdds: own, change } = useAccountData()
+  const stored = useStored(OddsStorageKey)
+  const showOdds = own ?? initialShowOdds(stored)
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(OddsStorageKey, showOdds ? 'on' : 'off')
-    } catch {
-      // The choice still holds until the page is closed.
-    }
-  }, [showOdds])
-
-  const toggle = useCallback(() => setShowOdds(shown => !shown), [])
+  const toggle = () => {
+    if (mode === 'guest') writeDevice(OddsStorageKey, showOdds ? 'off' : 'on')
+    else change({ kind: 'preferences', set: { showOdds: !showOdds } })
+  }
 
   return { showOdds, toggle }
 }

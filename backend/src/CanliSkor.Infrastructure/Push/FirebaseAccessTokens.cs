@@ -48,8 +48,10 @@ internal sealed partial class FirebaseAccessTokens(
         await _lock.WaitAsync(cancellationToken);
         try
         {
+            // Read once: somebody may be forgetting it at this moment.
+            var token = _token;
             var now = timeProvider.GetUtcNow();
-            if (_token is null || now >= _expires - Margin)
+            if (token is null || now >= _expires - Margin)
             {
                 using var client = httpClientFactory.CreateClient(HttpClientName);
                 using var response = await client.PostAsync(TokenUrl, new FormUrlEncodedContent(new Dictionary<string, string>
@@ -61,11 +63,11 @@ internal sealed partial class FirebaseAccessTokens(
 
                 var granted = await response.Content.ReadFromJsonAsync<TokenResponse>(cancellationToken)
                     ?? throw new HttpRequestException("Google answered the token request with nothing.");
-                _token = granted.AccessToken;
                 _expires = now.AddSeconds(granted.ExpiresIn);
+                _token = token = granted.AccessToken;
             }
 
-            return _token;
+            return token;
         }
         finally
         {
@@ -73,20 +75,16 @@ internal sealed partial class FirebaseAccessTokens(
         }
     }
 
-    /// <summary>Firebase said this token is no good: the next call asks for a new one (without wiping a fresher token).</summary>
+    /// <summary>
+    /// Firebase said this token is no good: the next call asks for a new one (without wiping a fresher token). Waits for
+    /// nobody: many messages are refused at once, and each would hold a thread while a new token is on its way.
+    /// </summary>
     public void Forget(string failedToken)
     {
-        _lock.Wait();
-        try
+        var known = _token;
+        if (string.Equals(known, failedToken, StringComparison.Ordinal))
         {
-            if (string.Equals(_token, failedToken, StringComparison.Ordinal))
-            {
-                _token = null;
-            }
-        }
-        finally
-        {
-            _lock.Release();
+            Interlocked.CompareExchange(ref _token, null, known);
         }
     }
 

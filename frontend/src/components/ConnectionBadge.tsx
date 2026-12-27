@@ -1,5 +1,5 @@
 import { useI18n } from '../i18n/useI18n'
-import type { ConnectionStatus } from '../live/useLiveScores'
+import type { ConnectionStatus } from '../live/liveSession'
 
 export function ConnectionBadge({ status }: { status: ConnectionStatus }) {
   const { t } = useI18n()

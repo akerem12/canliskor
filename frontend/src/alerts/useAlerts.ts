@@ -1,8 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useAccountData } from '../account/useAccountData'
 import type { Match, MatchUpdatedMessage } from '../api/types'
+import { readDevice, writeDevice } from '../deviceStorage'
 import type { Dictionary } from '../i18n/en'
-import type { AlertSettings } from './alerts'
-import { AlertsStorageKey, describeUpdate, isFavoriteMatch, isMatchMuted, noAlerts, parseAlertSettings, pushWishes, toggleMatch, wantsAlert } from './alerts'
+import { useStored } from '../useStored'
+import { accountWishes, AlertsStorageKey, describeUpdate, isFavoriteMatch, isMatchMuted, isMatchWatched, noAlerts, parseAlertSettings, pushWishes, toggleMatch, wantsAlert } from './alerts'
 import { isNativeApp, onAppActiveChange } from '../native/app'
 import { nativePermission, requestNativePermission, startNativeNotifications } from '../native/notifications'
 import { pushSupported, syncPush } from './push'
@@ -45,25 +47,12 @@ const supported = () => isNativeApp || (typeof window !== 'undefined' && 'Notifi
 /** What the browser says right now. In the app the answer has to be asked for, so it starts as "not asked yet". */
 const knownPermission = (): AlertPermission => (isNativeApp ? 'default' : supported() ? Notification.permission : 'unsupported')
 
-function readStored(): AlertSettings {
-  try {
-    return parseAlertSettings(window.localStorage.getItem(AlertsStorageKey), Date.now())
-  } catch {
-    return noAlerts
-  }
-}
-
-function writeStored(settings: AlertSettings) {
-  try {
-    window.localStorage.setItem(AlertsStorageKey, JSON.stringify(settings))
-  } catch {
-    // Storage unavailable: the choice holds until the page is closed.
-  }
-}
+/** As stored on this device, without the matches that are over by now. */
+const settingsFrom = (stored: string | null) => parseAlertSettings(stored, Date.now())
 
 /**
  * Match alerts, for every match of a favourite team and for single matches the visitor picked with the bell (kept
- * in localStorage). Favouriting a team is all it takes; there is nothing else to switch on.
+ * in the account, or on this device without one). Favouriting a team is all it takes; there is nothing else to switch on.
  *
  * The server sends them all as push notifications, which arrive also while the site or the app is closed: the
  * reminder half an hour before kick-off, the line-ups, the kick-off, goals, missed penalties, red cards, half time
@@ -76,20 +65,18 @@ function writeStored(settings: AlertSettings) {
  * @param onOpenMatch Called when a notification is clicked.
  * @param dictionary The words of the current language, for the notifications' text.
  * @param language The current language's code; the server writes the push notifications in it.
- * @returns The context value for the pages, and `handleUpdate` to feed every live update into.
+ * @returns The context value for the pages, `handleUpdate` to feed every live update into, and whether there are only
+ * notifications as long as the page is open.
  */
 export function useAlertsController(favoriteTeamIds: ReadonlySet<string>, onOpenMatch: (match: Match) => void, dictionary: Dictionary, language: string) {
-  const [settings, setSettings] = useState(readStored)
+  const { mode, settled, owner, data, change } = useAccountData()
+  const stored = useStored(AlertsStorageKey)
+  const onDevice = useMemo(() => settingsFrom(stored), [stored])
+  const settings = mode === 'guest' ? onDevice : data?.alerts ?? noAlerts
   const [permission, setPermission] = useState<AlertPermission>(knownPermission)
-
-  // Stay in sync across tabs so an idle tab never overwrites changes made in another tab.
-  useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === AlertsStorageKey) setSettings(parseAlertSettings(e.newValue, Date.now()))
-    }
-    window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
-  }, [])
+  // The app has to ask Android first. Until it answers, "nothing wanted" would end the phone's subscription at every
+  // start, only to make a new one a moment later.
+  const [permissionKnown, setPermissionKnown] = useState(!isNativeApp)
 
   // handleUpdate is called from the long-lived connection, so it reads the current values through refs.
   const settingsRef = useRef(settings)
@@ -111,20 +98,30 @@ export function useAlertsController(favoriteTeamIds: ReadonlySet<string>, onOpen
   useEffect(() => {
     if (!isNativeApp) return
     startNativeNotifications(channelName)
-    const ask = () => void nativePermission().then(setPermission, () => {})
+    const ask = () => void nativePermission().then(answer => {
+      setPermission(answer)
+      setPermissionKnown(true)
+    }, () => {})
     ask()
     return onAppActiveChange(active => {
       if (active) ask()
     })
   }, [channelName])
 
-  const update = useCallback((change: (current: AlertSettings) => AlertSettings) => {
-    setSettings(current => {
-      const next = change(current)
-      writeStored(next)
-      return next
+  const switchMatch = useCallback((match: Match) => {
+    if (mode === 'guest') {
+      // What is stored now is changed, not what this tab showed: another tab may have been faster.
+      const current = settingsFrom(readDevice(AlertsStorageKey))
+      writeDevice(AlertsStorageKey, JSON.stringify(toggleMatch(current, match, favoritesRef.current)))
+      return
+    }
+    const next = toggleMatch(settingsRef.current, match, favoritesRef.current)
+    change({
+      kind: 'match',
+      match: { id: match.id, leagueCode: match.leagueCode, kickoff: match.kickoff },
+      preference: isMatchMuted(next, match.id) ? 'mute' : isMatchWatched(next, match.id) ? 'watch' : null,
     })
-  }, [])
+  }, [mode, change])
 
   /** True if notifications may be shown, asking the visitor if they haven't decided yet. */
   const ensurePermission = useCallback(async () => {
@@ -149,16 +146,18 @@ export function useAlertsController(favoriteTeamIds: ReadonlySet<string>, onOpen
     if (starting && !(await ensurePermission())) return
     // Alerts that were only off for want of permission are on now: nothing to switch.
     if (starting && wantsAlert(match, settingsRef.current, favoritesRef.current)) return
-    update(current => toggleMatch(current, match, favoritesRef.current))
-  }, [ensurePermission, update])
+    switchMatch(match)
+  }, [ensurePermission, switchMatch])
 
   // What the server should push, as text: the effect below only runs when the wishes themselves change.
   const wishes = useMemo(
-    () => JSON.stringify(permission === 'granted' ? pushWishes(settings, favoriteTeamIds, language) : null),
-    [permission, settings, favoriteTeamIds, language],
+    () => JSON.stringify(permission !== 'granted' ? null : mode === 'guest' ? pushWishes(settings, favoriteTeamIds, language) : accountWishes(language)),
+    [permission, mode, settings, favoriteTeamIds, language],
   )
   useEffect(() => {
-    const sync = () => void syncPush(JSON.parse(wishes))
+    // As long as it isn't certain who is here, nobody's notifications are touched.
+    if (!permissionKnown || !settled) return
+    const sync = () => void syncPush(JSON.parse(wishes), owner)
     const whenShown = () => {
       if (document.visibilityState === 'visible') sync()
     }
@@ -170,7 +169,7 @@ export function useAlertsController(favoriteTeamIds: ReadonlySet<string>, onOpen
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', whenShown)
     }
-  }, [wishes])
+  }, [wishes, permissionKnown, settled, owner])
 
   const handleUpdate = useCallback((message: MatchUpdatedMessage, previous: Match | undefined) => {
     // Where push works the server sends all of it, also while the page is open; this would say it twice.
@@ -201,5 +200,8 @@ export function useAlertsController(favoriteTeamIds: ReadonlySet<string>, onOpen
     toggleMatch: toggle,
   }), [permission, askPermission, settings, favoriteTeamIds, toggle])
 
-  return { value, handleUpdate }
+  /** Without push, the notifications are this page's: it has to stay connected while nobody looks at it. */
+  const needsOpenPage = useCallback(() => permissionRef.current === 'granted' && !pushSupported(), [])
+
+  return { value, handleUpdate, needsOpenPage }
 }

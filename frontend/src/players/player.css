@@ -1,0 +1,137 @@
+/* The window with a player's profile. What .profile__ classes other pages use too is in index.css. */
+.profile { width: min(500px, calc(100% - 24px)); max-height: calc(100dvh - 32px); }
+.profile__bio {
+  display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px;
+}
+.profile__bio-item {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 9px; border-radius: 8px;
+  border: 1px solid var(--hairline); background: var(--surface-alt);
+  font-size: 0.74rem;
+}
+.profile__bio-item dt { color: var(--subtle); font-weight: 500; }
+.profile__bio-item dd { margin: 0; color: var(--text); font-weight: 600; }
+.profile__bio-item--accent { border-color: var(--accent-soft); background: var(--accent-soft); }
+.profile__bio-item--accent dd { color: var(--accent); font-weight: 700; }
+
+.profile__main-tabs { display: flex; width: 100%; margin: 0 0 12px; }
+.profile__main-tabs .tab { flex: 1; justify-content: center; }
+
+.profile__kpis {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px;
+}
+.profile__kpi {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 10px 6px; border-radius: 10px;
+  border: 1px solid var(--hairline); background: var(--bg); text-align: center;
+}
+.profile__kpi strong {
+  font-family: var(--font-display); font-size: 1.3rem; font-weight: 800;
+  color: var(--text); font-variant-numeric: tabular-nums; line-height: 1.1;
+}
+.profile__kpi span { font-size: 0.66rem; font-weight: 600; color: var(--subtle); line-height: 1.2; }
+
+.profile__groups { display: grid; gap: 10px; }
+.profile__stat-group {
+  padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--hairline); background: var(--bg);
+}
+.profile__stat-group h4 {
+  margin: 0 0 6px; font-size: 0.66rem; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.06em; color: var(--subtle);
+}
+.profile__stat-group dl { margin: 0; }
+.profile__stat-row {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 5px 0; border-top: 1px solid var(--hairline); font-size: 0.83rem;
+}
+.profile__stat-row:first-child { border-top: none; }
+.profile__stat-row dt { color: var(--muted); }
+.profile__stat-row dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); }
+
+/* Career: previous seasons table & club transfer history */
+.career { display: grid; gap: 14px; }
+.career__block .detail__heading { margin: 4px 0 8px; }
+.career-table {
+  width: 100%; border-collapse: collapse; font-size: 0.82rem; font-variant-numeric: tabular-nums;
+  border: 1px solid var(--hairline); border-radius: 10px; overflow: hidden; background: var(--bg);
+}
+.career-table th {
+  padding: 7px 8px; font-size: 0.66rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.04em; color: var(--subtle); text-align: center; background: var(--surface-alt);
+}
+.career-table td { padding: 7px 8px; text-align: center; border-top: 1px solid var(--hairline); color: var(--muted); }
+.career-table th.career-table__season, .career-table td.career-table__season { text-align: left; font-weight: 600; color: var(--text); }
+.career-table__hi { font-weight: 700; color: var(--accent) !important; }
+
+.transfers { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.transfer {
+  padding: 9px 11px; border-radius: 10px;
+  border: 1px solid var(--hairline); background: var(--bg);
+}
+.transfer__clubs { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 0.82rem; }
+.transfer__club { display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: var(--muted); }
+.transfer__club img { width: 16px; height: 16px; object-fit: contain; flex: none; }
+.transfer__club--bold { color: var(--text); font-weight: 600; }
+.transfer__arrow { color: var(--subtle); font-size: 0.8rem; }
+.transfer__meta {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-top: 4px; font-size: 0.72rem; color: var(--subtle); font-variant-numeric: tabular-nums;
+}
+.transfer__fee {
+  padding: 1px 7px; border-radius: 6px;
+  background: var(--accent-soft); color: var(--accent); font-weight: 700;
+}
+.transfer__fee--loan { background: var(--surface-alt); color: var(--muted); border: 1px solid var(--border); }
+
+@media (max-width: 520px) {
+  .profile__kpis { grid-template-columns: repeat(2, 1fr); }
+}
+
+.profile__status-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.profile__status-badge {
+  display: inline-flex; align-items: center; gap: 5px; width: fit-content;
+  padding: 2px 8px; border-radius: 999px;
+  font-size: 0.66rem; font-weight: 700; letter-spacing: 0.02em;
+}
+.profile__status-badge--injury, .profile__status-badge--red {
+  background: var(--live-soft); color: var(--live); border: 1px solid rgb(239 68 68 / 0.3);
+}
+.profile__status-badge--yellow {
+  background: rgb(234 179 8 / 0.14); color: #eab308; border: 1px solid rgb(234 179 8 / 0.35);
+}
+:root[data-theme='light'] .profile__status-badge--yellow { color: #a16207; }
+.card--mini { width: 8px; height: 11px; margin: 0; border-radius: 1.5px; }
+
+.health-groups { display: grid; gap: 12px; }
+.health-groups .detail__heading { margin: 2px 0 7px; }
+.injuries { margin-top: 14px; padding-top: 4px; border-top: 1px solid var(--hairline); }
+.injuries__empty { margin: 4px 0 2px; font-size: 0.82rem; color: var(--subtle); }
+.injuries__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.injury {
+  padding: 9px 11px; border-radius: 10px;
+  border: 1px solid var(--hairline); background: var(--surface-alt);
+}
+.injury--current { border-color: var(--live); background: var(--live-soft); }
+.injury--current-yellow { border-color: #eab308; background: rgb(234 179 8 / 0.12); }
+.injury__main { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.injury__title-row { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.injury__name { font-size: 0.84rem; font-weight: 600; color: var(--text); }
+.injury__badges { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.injury__comp {
+  padding: 1px 7px; border-radius: 6px;
+  background: var(--surface); border: 1px solid var(--border);
+  font-size: 0.64rem; font-weight: 600; color: var(--muted);
+}
+.injury__badge {
+  padding: 1px 6px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--border);
+  font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted);
+}
+.injury__badge--current { background: var(--live); border-color: var(--live); color: #fff; }
+.injury__badge--yellow { background: #eab308; border-color: #eab308; color: #111827; }
+.injury__meta {
+  display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 3px;
+  font-size: 0.72rem; color: var(--subtle); font-variant-numeric: tabular-nums;
+}
+.injury--current .injury__meta, .injury--current-yellow .injury__meta { color: var(--muted); }

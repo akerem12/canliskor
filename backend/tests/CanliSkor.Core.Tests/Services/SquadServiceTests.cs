@@ -20,6 +20,7 @@ public class SquadServiceTests
         _provider,
         _store,
         new OnDemandFetchGate(),
+        new ProviderMisses(_time),
         TestOptions.Leagues("tur.1"),
         _time,
         NullLogger<SquadService>.Instance);

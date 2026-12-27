@@ -18,7 +18,7 @@ public class MatchNotifierTests
     private readonly FakeMatchStore _store = new();
     private readonly FakeFootballDataProvider _provider = new();
     private readonly FakePushSender _sender = new();
-    private readonly PushSubscriberRegistry _subscribers = new(new FakePushSubscriberStore());
+    private readonly PushSubscriberRegistry _subscribers = new(new FakePushSubscriberStore(), TimeProvider.System);
     private readonly MatchNotifier _notifier;
 
     public MatchNotifierTests()
@@ -29,7 +29,7 @@ public class MatchNotifierTests
             new NotificationLog(),
             _sender,
             _store,
-            new MatchDetailService(_provider, _store, new OnDemandFetchGate(), followed,
+            new MatchDetailService(_provider, _store, new OnDemandFetchGate(), new ProviderMisses(_time), followed,
                 new StaticOptionsMonitor<PollingOptions>(TestOptions.Polling()), _time, NullLogger<MatchDetailService>.Instance),
             followed,
             _time,
@@ -741,7 +741,7 @@ public class MatchNotifierTests
     {
         var match = Playing(InPlay("1'"));
         _provider.Returns(Detail(match));
-        Subscribe(teamIds: ["2"], language: "tr", endpoint: "https://web.push.apple.com/first", deviceId: "phone-0001");
+        var phone = Subscribe(teamIds: ["2"], language: "tr", endpoint: "https://web.push.apple.com/first");
         await _notifier.RunAsync(CancellationToken.None);
 
         Playing(match with { Status = MatchStatus.HalfTime, Clock = "45'+2'", Score = new Score(0, 2) });
@@ -749,7 +749,7 @@ public class MatchNotifierTests
         await _notifier.RunAsync(CancellationToken.None);
 
         // Opened from the notification, the site subscribed again at a new address (Konyaspor - Galatasaray, 30 Oct 2026).
-        Subscribe(teamIds: ["2"], language: "tr", endpoint: "https://web.push.apple.com/second", deviceId: "phone-0001");
+        await _subscribers.UpdateAsync(phone.Id, phone.Secret, Browser(teamIds: ["2"], language: "tr", endpoint: "https://web.push.apple.com/second"));
         _time.Advance(TimeSpan.FromSeconds(15));
         await _notifier.RunAsync(CancellationToken.None);
 
@@ -832,19 +832,28 @@ public class MatchNotifierTests
         return matches[0];
     }
 
-    private void Subscribe(
+    private PushRegistration Subscribe(
         string[]? teamIds = null,
         string[]? matchIds = null,
         string language = "en",
         string endpoint = "https://fcm.googleapis.com/fcm/send/abc",
         bool kickoffReminder = true,
         bool lineupAlerts = true,
-        string? deviceId = null,
         string[]? mutedMatchIds = null) =>
         // The fake store answers at once, so there is nothing to wait for.
-        _subscribers.RegisterAsync(new PushSubscriber(endpoint, "p256dh", "auth", language,
+        _subscribers.RegisterAsync(Browser(teamIds, matchIds, language, endpoint, kickoffReminder, lineupAlerts, mutedMatchIds)).GetAwaiter().GetResult();
+
+    private static PushSubscriber Browser(
+        string[]? teamIds = null,
+        string[]? matchIds = null,
+        string language = "en",
+        string endpoint = "https://fcm.googleapis.com/fcm/send/abc",
+        bool kickoffReminder = true,
+        bool lineupAlerts = true,
+        string[]? mutedMatchIds = null) =>
+        new(endpoint, "p256dh", "auth", language,
             new HashSet<string>(teamIds ?? []), new HashSet<string>(matchIds ?? []), kickoffReminder, lineupAlerts,
-            DeviceId: deviceId, MutedMatchIds: mutedMatchIds is null ? null : new HashSet<string>(mutedMatchIds))).GetAwaiter().GetResult();
+            MutedMatchIds: mutedMatchIds is null ? null : new HashSet<string>(mutedMatchIds));
 
     private static MatchDetail Detail(Match match, bool withLineups)
     {

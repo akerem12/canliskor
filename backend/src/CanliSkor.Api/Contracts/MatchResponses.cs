@@ -7,7 +7,19 @@ namespace CanliSkor.Api.Contracts;
 // Public API shape. Kept separate from domain models so the domain can evolve
 // without silently breaking clients (and vice versa).
 
-public sealed record MatchDayResponse(DateOnly Date, IReadOnlyList<LeagueMatchesResponse> Leagues);
+/// <param name="Leagues">Leagues without matches on the day are left out.</param>
+/// <param name="Completeness">
+/// "Loading": the server has just started and some leagues are still on their way (<see cref="Hubs.ILiveScoresClient.MatchListChanged"/>
+/// says when they are there). "Partial": some leagues couldn't be loaded. Otherwise "Complete".
+/// </param>
+/// <param name="MissingLeagues">The codes of the leagues nothing is known about; empty when complete.</param>
+/// <param name="Version">Another one whenever anything of this answer is different. Also its ETag.</param>
+public sealed record MatchDayResponse(
+    DateOnly Date,
+    IReadOnlyList<LeagueMatchesResponse> Leagues,
+    DayCompleteness Completeness,
+    IReadOnlyList<string> MissingLeagues,
+    string Version);
 
 public sealed record LeagueMatchesResponse(
     string Code,
@@ -210,6 +222,17 @@ public sealed record StandingsRowResponse(
 /// <param name="Matches">Matches still to be played this month and next, soonest first.</param>
 public sealed record LeagueFixturesResponse(string LeagueCode, string LeagueName, IReadOnlyList<MatchResponse> Matches, DateTimeOffset LastUpdatedUtc);
 
+/// <summary>The matches of the teams and leagues asked for.</summary>
+/// <param name="Matches">Played and to come, soonest first, each once.</param>
+/// <param name="Competitions">The names of the competitions the matches belong to.</param>
+/// <param name="MissingTeams">Ids of the teams whose matches couldn't be loaded this time; the rest is there.</param>
+/// <param name="MissingLeagues">Codes of the leagues whose matches couldn't be loaded this time.</param>
+public sealed record MatchFeedResponse(
+    IReadOnlyList<MatchResponse> Matches,
+    IReadOnlyList<LeagueResponse> Competitions,
+    IReadOnlyList<string> MissingTeams,
+    IReadOnlyList<string> MissingLeagues);
+
 public sealed record LeagueLeadersResponse(
     string LeagueCode,
     string LeagueName,
@@ -328,8 +351,21 @@ public sealed record PlayerCompetitionStatsResponse(
 /// <remarks>Both flags false means only the clock moved.</remarks>
 public sealed record MatchUpdatedMessage(MatchResponse Match, bool ScoreChanged, bool StatusChanged);
 
+/// <summary>SignalR "MatchListChanged" payload: which day of which league has to be loaded again.</summary>
+/// <param name="Date">An Istanbul date.</param>
+public sealed record MatchListChangedMessage(string LeagueCode, DateOnly Date);
+
 public static class ContractMappings
 {
+    public static MatchDayResponse ToResponse(this MatchDay day) => new(
+        day.Date, day.Scoreboards.Select(ToResponse).ToList(), day.Completeness, day.MissingLeagues, day.Version);
+
+    public static MatchFeedResponse ToResponse(this MatchFeed feed) => new(
+        feed.Matches.Select(ToResponse).ToList(),
+        feed.Competitions.Select(league => new LeagueResponse(league.Code, league.Name)).ToList(),
+        feed.MissingTeams,
+        feed.MissingLeagues);
+
     public static LeagueMatchesResponse ToResponse(this ScoreboardSnapshot snapshot) => new(
         snapshot.Scoreboard.League.Code,
         snapshot.Scoreboard.League.Name,

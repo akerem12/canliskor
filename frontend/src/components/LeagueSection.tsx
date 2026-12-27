@@ -16,6 +16,11 @@ interface Props {
   onNavigate: (route: Route) => void
 }
 
+/** A goal in another league changes nothing here, though the set of recent goals is a new one. */
+const looksTheSame = (before: Props, now: Props) =>
+  before.league === now.league && before.showOdds === now.showOdds && before.onNavigate === now.onNavigate
+  && now.league.matches.every(match => before.recentGoals.has(match.id) === now.recentGoals.has(match.id))
+
 export const LeagueSection = memo(function LeagueSection({ league, recentGoals, showOdds, onNavigate }: Props) {
   const { t } = useI18n()
   const [collapsed, setCollapsed] = useState(false)
@@ -64,4 +69,4 @@ export const LeagueSection = memo(function LeagueSection({ league, recentGoals, 
       )}
     </section>
   )
-})
+}, looksTheSame)

@@ -1,10 +1,33 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Team } from '../api/types'
 import { useI18n } from '../i18n/useI18n'
 import { countryFlagUrl, leagueLogoUrls } from '../leagueCountry'
+import { fittingUrl } from '../pictureSize'
 import { isCutoutPortrait, portraitKind } from './avatarFraming'
 import { BallIcon, GlobeIcon } from './Icons'
+
+/**
+ * A crest, flag or logo, fetched no larger than it is shown. Should the small one be missing, the original is tried.
+ * @param onBroken Neither can be had.
+ */
+export function Picture({ url, size, className, onBroken }: { url: string; size: number; className?: string; onBroken: () => void }) {
+  const [missing, setMissing] = useState<string | null>(null)
+  const small = fittingUrl(url, size)
+  const src = missing === small ? url : small
+  return (
+    <img
+      className={className}
+      src={src}
+      alt=""
+      width={size}
+      height={size}
+      loading="lazy"
+      decoding="async"
+      onError={() => (src === url ? onBroken() : setMissing(small))}
+    />
+  )
+}
 
 /** A team's crest. A missing or broken image gives a plain grey shield of the same size, so rows stay aligned. */
 export function TeamLogo({ team, size }: { team: Team; size: number }) {
@@ -12,7 +35,7 @@ export function TeamLogo({ team, size }: { team: Team; size: number }) {
   const broken = failedUrl !== null && failedUrl === team.logoUrl
 
   return team.logoUrl && !broken
-    ? <img className="logo" src={team.logoUrl} alt="" width={size} height={size} loading="lazy" onError={() => setFailedUrl(team.logoUrl)} />
+    ? <Picture className="logo" url={team.logoUrl} size={size} onBroken={() => setFailedUrl(team.logoUrl)} />
     : (
       <svg className="logo logo--none" width={size} height={size} viewBox="0 0 24 24" aria-hidden>
         <path d="M12 2.5 4.5 5v6.2c0 4.6 3 8.4 7.5 10.3 4.5-1.9 7.5-5.7 7.5-10.3V5z" />
@@ -21,7 +44,7 @@ export function TeamLogo({ team, size }: { team: Team; size: number }) {
 }
 
 /** Official competition logo with dark/light theme assets; falls back to country flag, then a globe icon. */
-export function LeagueLogo({ code, size = 18, className }: { code: string; size?: number; className?: string }) {
+export const LeagueLogo = memo(function LeagueLogo({ code, size = 18, className }: { code: string; size?: number; className?: string }) {
   const logos = leagueLogoUrls(code)
   const flagUrl = countryFlagUrl(code)
   const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set())
@@ -33,63 +56,23 @@ export function LeagueLogo({ code, size = 18, className }: { code: string; size?
 
   if (logos && (darkOk || lightOk)) {
     if (logos.light === logos.dark) {
-      return (
-        <img
-          className={`league-logo${extra}`}
-          src={logos.light}
-          alt=""
-          width={size}
-          height={size}
-          loading="lazy"
-          onError={() => markFailed(logos.light)}
-        />
-      )
+      return <Picture className={`league-logo${extra}`} url={logos.light} size={size} onBroken={() => markFailed(logos.light)} />
     }
 
     return (
       <>
-        {darkOk && (
-          <img
-            className={`league-logo league-logo--dark${extra}`}
-            src={logos.dark}
-            alt=""
-            width={size}
-            height={size}
-            loading="lazy"
-            onError={() => markFailed(logos.dark)}
-          />
-        )}
-        {lightOk && (
-          <img
-            className={`league-logo league-logo--light${extra}`}
-            src={logos.light}
-            alt=""
-            width={size}
-            height={size}
-            loading="lazy"
-            onError={() => markFailed(logos.light)}
-          />
-        )}
+        {darkOk && <Picture className={`league-logo league-logo--dark${extra}`} url={logos.dark} size={size} onBroken={() => markFailed(logos.dark)} />}
+        {lightOk && <Picture className={`league-logo league-logo--light${extra}`} url={logos.light} size={size} onBroken={() => markFailed(logos.light)} />}
       </>
     )
   }
 
   if (flagUrl && !failed.has(flagUrl)) {
-    return (
-      <img
-        className={`league-logo${extra}`}
-        src={flagUrl}
-        alt=""
-        width={size}
-        height={size}
-        loading="lazy"
-        onError={() => markFailed(flagUrl)}
-      />
-    )
+    return <Picture className={`league-logo${extra}`} url={flagUrl} size={size} onBroken={() => markFailed(flagUrl)} />
   }
 
   return <GlobeIcon size={Math.max(12, size - 2)} className={`league-logo league-logo--icon${extra}`} />
-}
+})
 
 function initialsOf(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)

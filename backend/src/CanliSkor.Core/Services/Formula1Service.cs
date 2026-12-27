@@ -1,5 +1,5 @@
-using System.Collections.Concurrent;
 using CanliSkor.Core.Abstractions;
+using CanliSkor.Core.Caching;
 using CanliSkor.Core.Domain;
 using Microsoft.Extensions.Logging;
 
@@ -38,8 +38,11 @@ public sealed partial class Formula1Service(
     /// <summary>After a failure the source isn't asked for the same thing again for this long, however many visitors want it.</summary>
     public static readonly TimeSpan RetryFailedAfter = TimeSpan.FromMinutes(1);
 
+    /// <summary>Far more than can fail within <see cref="RetryFailedAfter"/> under the source's own request limit.</summary>
+    private const int MaxFailures = 500;
+
     private readonly OnDemandFetchGate _gate = new();
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _failures = new();
+    private readonly ExpiringMap<string, bool> _failures = new(MaxFailures, timeProvider);
 
     /// <summary>Years with a championship, newest first.</summary>
     /// <exception cref="Formula1DataProviderException">Loading failed and nothing is cached.</exception>
@@ -195,7 +198,7 @@ public sealed partial class Formula1Service(
                 return Data(cached, outdated: false);
             }
 
-            if (_failures.TryGetValue(key, out var failedAt) && timeProvider.GetUtcNow() - failedAt < RetryFailedAfter)
+            if (_failures.TryGet(key, out _))
             {
                 return cached is not null
                     ? Data(cached, outdated: true)
@@ -206,12 +209,12 @@ public sealed partial class Formula1Service(
             {
                 var entry = new Timestamped<T>(await load(cancellationToken), timeProvider.GetUtcNow());
                 store.Set(key, entry, keep);
-                _failures.TryRemove(key, out _);
+                _failures.Remove(key);
                 return Data(entry, outdated: false);
             }
             catch (Formula1DataProviderException ex)
             {
-                _failures[key] = timeProvider.GetUtcNow();
+                _failures.Set(key, true, RetryFailedAfter);
                 LogLoadFailed(ex, key);
                 if (cached is null)
                 {

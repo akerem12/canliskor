@@ -1,3 +1,4 @@
+using CanliSkor.Core.Accounts;
 using CanliSkor.Core.Notifications;
 using CanliSkor.Core.Options;
 using CanliSkor.Core.Polling;
@@ -33,8 +34,10 @@ public static class DependencyInjection
         services.AddScoped<MatchDetailService>();
         services.AddScoped<SquadService>();
         services.AddScoped<LeagueInfoService>();
+        services.AddScoped<MatchFeedService>();
         services.AddScoped<ExpectedLineupService>();
         services.AddSingleton<OnDemandFetchGate>();
+        services.AddSingleton<ProviderMisses>();
         services.AddSingleton<Formula1Service>();
         services.AddSingleton<MatchViewerRegistry>();
         services.AddSingleton<PollSchedule>();
@@ -43,6 +46,7 @@ public static class DependencyInjection
         services.AddSingleton<NotificationLog>();
         services.AddSingleton<NotificationSignal>();
         services.AddScoped<MatchNotifier>();
+        services.AddAccountOptions(configuration);
 
         return services;
     }

@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { TransferCard } from '../account/TransferCard'
+import { useAccountData } from '../account/useAccountData'
 import { TeamAlertsNotice } from '../alerts/AlertControls'
-import { getCompetitions, getLeagueSeason, getTeam } from '../api/http'
-import type { LeagueFixtures, Team, TeamProfile } from '../api/types'
+import { describeError, getCompetitions, getMatchFeed, isAbortError } from '../api/http'
+import type { Team } from '../api/types'
 import { isInPlay } from '../api/types'
 import { useFetch } from '../api/useFetch'
 import { OddsStrip } from '../components/Odds'
@@ -14,83 +16,68 @@ import type { Route } from '../route'
 import { formatMatchDate, formatTime } from '../time'
 import type { Favorites, FavoriteTeam } from './favorites'
 import type { FeedFilter, FeedItem } from './feed'
-import { buildFeed, filterFeed, partitionFeed } from './feed'
+import { buildFeed, feedRequest, filterFeed, missingFavorites, partitionFeed } from './feed'
+import type { LoadedFeed } from './feedCache'
+import { feedCache } from './feedCache'
 import { useFavorites } from './useFavorites'
 
 /** How many matches show at first, and how many more each "Show more" adds. */
 const PageSize = 20
 
-interface Loaded {
-  /** What was asked for, so a result is never shown for a different set of favourites. */
-  key: string
-  teams: TeamProfile[]
-  leagues: LeagueFixtures[]
-  /** Names of the favourites whose matches could not be loaded. */
-  failed: string[]
-}
-
-/** How long a fetched Favourites feed stays fresh client-side so Back from a match renders instantaneously. */
-const FeedCacheTtlMs = 2 * 60_000
-const feedCache = new Map<string, { data: Loaded; expiresAt: number }>()
-
 /**
- * Loads the previous, live and upcoming matches of every favourite. One favourite failing doesn't hide the
- * others: what loaded is shown, and the page says which ones are missing.
+ * Loads the previous, live and upcoming matches of every favourite, all in one request. One favourite failing doesn't
+ * hide the others: what loaded is shown, and the page says which ones are missing.
  */
 function useFavoriteMatches(favorites: Favorites) {
-  const { language } = useI18n()
-  const key = JSON.stringify([favorites.teams.map(t => `${t.leagueCode}/${t.teamId}`), favorites.leagues.map(l => l.code)])
-  const [loaded, setLoaded] = useState<Loaded | null>(() => feedCache.get(key)?.data ?? null)
+  const { language, t } = useI18n()
+  const key = JSON.stringify([favorites.teams.map(team => `${team.leagueCode}/${team.teamId}`), favorites.leagues.map(l => l.code)])
+  const [loaded, setLoaded] = useState<LoadedFeed | null>(() => feedCache.get(key) ?? null)
+  const [failure, setFailure] = useState<{ key: string; error: unknown } | null>(null)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     const cached = feedCache.get(key)
-    if (attempt === 0 && cached && Date.now() < cached.expiresAt) {
-      setLoaded(cached.data)
+    if (cached) {
+      setLoaded(cached)
+      return
+    }
+
+    // Nothing starred: nothing to ask.
+    const wanted = feedRequest(favorites)
+    if (wanted.teams.length === 0 && wanted.leagues.length === 0) {
+      setLoaded({ key, feed: [], failed: missingFavorites(favorites, wanted, { missingTeams: [], missingLeagues: [] }) })
       return
     }
 
     const controller = new AbortController()
-    const { teams, leagues } = favorites
-    Promise.allSettled([
-      ...teams.map(t => getTeam(t.leagueCode, t.teamId, controller.signal)),
-      ...leagues.map(l => getLeagueSeason(l.code, controller.signal)),
-    ]).then(results => {
-      if (controller.signal.aborted) return
-      const names = [...teams.map(t => t.name), ...leagues.map(l => l.name)]
-      const fulfilled = <T,>(slice: PromiseSettledResult<unknown>[]) =>
-        slice.filter(r => r.status === 'fulfilled').map(r => (r as PromiseFulfilledResult<T>).value)
-
-      const next: Loaded = {
-        key,
-        teams: fulfilled<TeamProfile>(results.slice(0, teams.length)),
-        leagues: fulfilled<LeagueFixtures>(results.slice(teams.length)),
-        failed: names.filter((_, i) => results[i].status === 'rejected'),
-      }
-      if (next.failed.length === 0) {
-        feedCache.set(key, { data: next, expiresAt: Date.now() + FeedCacheTtlMs })
-      }
-      setLoaded(next)
-    })
-    return () => {
-      controller.abort()
-    }
-    // `key` stands for the favourites: the same ids mean the same requests.
+    getMatchFeed(wanted, controller.signal).then(
+      answer => {
+        if (controller.signal.aborted) return
+        const next = { key, feed: buildFeed(answer), failed: missingFavorites(favorites, wanted, answer) }
+        if (next.failed.length === 0) feedCache.set(key, next)
+        setLoaded(next)
+        setFailure(null)
+      },
+      (error: unknown) => {
+        if (!controller.signal.aborted && !isAbortError(error)) setFailure({ key, error })
+      },
+    )
+    return () => controller.abort()
+    // `key` stands for the favourites: the same ids mean the same request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, attempt])
 
-  const current = loaded?.key === key ? loaded : (feedCache.get(key)?.data ?? null)
-  const feed = useMemo(
-    () => (current ? localizeNames(buildFeed(current.teams, current.leagues), language) : []),
-    [current, language],
-  )
+  const current = loaded?.key === key ? loaded : null
+  const error = failure?.key === key && !current ? describeError(failure.error, t) : null
+  const feed = useMemo(() => (current ? localizeNames(current.feed, language) : []), [current, language])
   return {
-    loading: current === null,
+    loading: current === null && error === null,
+    error,
     feed,
     failed: current?.failed ?? [],
     retry: () => {
-      feedCache.delete(key)
       setLoaded(null)
+      setFailure(null)
       setAttempt(n => n + 1)
     },
   }
@@ -102,11 +89,12 @@ function useFavoriteMatches(favorites: Favorites) {
  */
 export function FavoritesPage({ onNavigate }: { onNavigate: (route: Route) => void }) {
   const { t } = useI18n()
-  const { favorites } = useFavorites()
+  const { favorites, status } = useFavorites()
+  const { refresh } = useAccountData()
   const [filter, setFilter] = useState<FeedFilter>(null)
   const [previousShown, setPreviousShown] = useState(PageSize)
   const [upcomingShown, setUpcomingShown] = useState(PageSize)
-  const { loading, feed, failed, retry } = useFavoriteMatches(favorites)
+  const { loading, error, feed, failed, retry } = useFavoriteMatches(favorites)
   const followed = useFetch('competitions', getCompetitions)
 
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -156,10 +144,28 @@ export function FavoritesPage({ onNavigate }: { onNavigate: (route: Route) => vo
     prependHeightRef.current = null
   }, [previousShown])
 
+  if (status !== 'ready') {
+    return (
+      <main id="main-content" className="page" aria-label={t.favourites.title}>
+        <h2 className="page__title">{t.favourites.title}</h2>
+        <div className="panel" aria-busy={status === 'loading'}>
+          {status === 'failed' && (
+            <p className="notice notice--error" role="alert">
+              {t.favourites.accountFailed}{' '}
+              <button className="notice__retry" onClick={() => void refresh()}>{t.common.tryAgain}</button>
+            </p>
+          )}
+          <Skeleton rows={6} height={54} />
+        </div>
+      </main>
+    )
+  }
+
   if (favorites.teams.length === 0 && favorites.leagues.length === 0) {
     return (
       <main id="main-content" className="page" aria-label={t.favourites.title}>
         <h2 className="page__title">{t.favourites.title}</h2>
+        <TransferCard />
         <div className="panel">
           <EmptyState
             icon={<StarIcon size={28} />}
@@ -199,6 +205,7 @@ export function FavoritesPage({ onNavigate }: { onNavigate: (route: Route) => vo
     <main id="main-content" className="page" aria-label={t.favourites.title}>
       <h2 className="page__title">{t.favourites.title}</h2>
 
+      <TransferCard />
       <TeamAlertsNotice teamCount={favorites.teams.length} />
 
       <QuickBar favorites={favorites} filter={activeFilter} onPick={pick} onNavigate={onNavigate} />
@@ -209,9 +216,9 @@ export function FavoritesPage({ onNavigate }: { onNavigate: (route: Route) => vo
           {hasPrevious && <span className="feed__hint">{t.favourites.scrollUpHint}</span>}
         </div>
 
-        {failed.length > 0 && (
+        {(error || failed.length > 0) && (
           <p className="notice notice--error" role="alert">
-            {t.favourites.failed(failed.join(', '))}{' '}
+            {error ? t.matchList.cantReach(error) : t.favourites.failed(failed.join(', '))}{' '}
             <button className="notice__retry" onClick={retry}>{t.common.tryAgain}</button>
           </p>
         )}
@@ -219,7 +226,7 @@ export function FavoritesPage({ onNavigate }: { onNavigate: (route: Route) => vo
         {loading ? (
           <Skeleton rows={6} height={54} />
         ) : matches.length === 0 ? (
-          failed.length === 0 && (
+          !error && failed.length === 0 && (
             <EmptyState
               icon={<CalendarIcon size={28} />}
               title={t.favourites.nothingPlanned}

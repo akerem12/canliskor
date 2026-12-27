@@ -1,31 +1,26 @@
-import { useCallback, useEffect, useState } from 'react'
-import type { Theme } from './theme'
+import { useEffect } from 'react'
+import { useAccountData } from '../account/useAccountData'
+import { writeDevice } from '../deviceStorage'
+import { useStored } from '../useStored'
 import { initialTheme, otherTheme, themeColors, ThemeStorageKey } from './theme'
 
-function readStored(): Theme {
-  try {
-    return initialTheme(window.localStorage.getItem(ThemeStorageKey))
-  } catch {
-    return 'dark'
-  }
-}
-
-/** The site's theme, dark or light, remembered in the browser's localStorage and applied to the whole page. */
+/** The site's theme, dark or light, applied to the whole page: the account's, else the one picked on this device. */
 export function useTheme() {
-  const [theme, setTheme] = useState(readStored)
+  const { mode, theme: own, change } = useAccountData()
+  const stored = useStored(ThemeStorageKey)
+  const theme = own ?? initialTheme(stored)
 
   // The colours hang on this attribute (see index.css).
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', themeColors[theme])
-    try {
-      window.localStorage.setItem(ThemeStorageKey, theme)
-    } catch {
-      // The choice still holds until the page is closed.
-    }
   }, [theme])
 
-  const toggle = useCallback(() => setTheme(otherTheme), [])
+  const toggle = () => {
+    const next = otherTheme(theme)
+    if (mode === 'guest') writeDevice(ThemeStorageKey, next)
+    else change({ kind: 'preferences', set: { theme: next } })
+  }
 
   return { theme, toggle }
 }

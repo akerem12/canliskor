@@ -41,9 +41,13 @@ public interface IFootballDataProvider
     /// <exception cref="FootballDataProviderException">The provider could not deliver data.</exception>
     Task<LeagueFixtures?> GetLeagueSeasonAsync(string leagueCode, DateOnly today, CancellationToken cancellationToken = default);
 
+    /// <summary>The team with its matches, without a coach and a market value: see <see cref="GetTeamExtrasAsync"/>.</summary>
     /// <returns>Null if the provider doesn't know a team with this id in this league.</returns>
     /// <exception cref="FootballDataProviderException">The provider could not deliver data.</exception>
     Task<TeamProfile?> GetTeamProfileAsync(string leagueCode, string teamId, CancellationToken cancellationToken = default);
+
+    /// <summary>What a team's own page shows besides. Best effort: empty if it isn't known, never a failure.</summary>
+    Task<TeamExtras?> GetTeamExtrasAsync(TeamProfile team, CancellationToken cancellationToken = default);
 
     /// <returns>Null if the provider doesn't know a player with this id.</returns>
     /// <exception cref="FootballDataProviderException">The provider could not deliver data.</exception>

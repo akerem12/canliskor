@@ -48,6 +48,9 @@ public sealed record TeamProfile(
     CoachInfo? Coach = null,
     string? MarketValue = null);
 
+/// <summary>What another source adds to a team's page.</summary>
+public sealed record TeamExtras(CoachInfo? Coach, string? MarketValue);
+
 /// <summary>A competition's matches around now: the ones this month and next, in kickoff order.</summary>
 public sealed record LeagueFixtures(string LeagueCode, string LeagueName, IReadOnlyList<Match> Matches);
 

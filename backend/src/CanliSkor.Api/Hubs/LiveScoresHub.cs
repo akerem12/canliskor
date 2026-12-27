@@ -11,7 +11,8 @@ namespace CanliSkor.Api.Hubs;
 /// with a match page open also subscribes to that match and receives <see cref="ILiveScoresClient.MatchDetailUpdated"/>
 /// while it is in play. The hub is receive-only for data: the initial state comes from the REST API.
 /// </summary>
-public sealed partial class LiveScoresHub(IOptionsMonitor<FootballOptions> footballOptions, MatchViewerRegistry viewers) : Hub<ILiveScoresClient>
+public sealed partial class LiveScoresHub(
+    IOptionsMonitor<FootballOptions> footballOptions, MatchViewerRegistry viewers, AccountConnections accounts) : Hub<ILiveScoresClient>
 {
     public const string Path = "/hubs/live-scores";
 
@@ -32,6 +33,24 @@ public sealed partial class LiveScoresHub(IOptionsMonitor<FootballOptions> footb
         }
 
         return Groups.AddToGroupAsync(Context.ConnectionId, GroupName(leagueCode));
+    }
+
+    /// <summary>
+    /// All leagues of the page in one call instead of one each. Apps installed before 2027 still call
+    /// <see cref="SubscribeToLeague"/>.
+    /// </summary>
+    public async Task SubscribeToLeagues(string?[]? leagueCodes)
+    {
+        var followed = footballOptions.CurrentValue.Leagues;
+        if (leagueCodes is null || leagueCodes.Length > followed.Count)
+        {
+            throw new HubException("Unknown leagues.");
+        }
+
+        foreach (var leagueCode in leagueCodes)
+        {
+            await SubscribeToLeague(leagueCode);
+        }
     }
 
     public Task UnsubscribeFromLeague(string? leagueCode) =>
@@ -69,8 +88,15 @@ public sealed partial class LiveScoresHub(IOptionsMonitor<FootballOptions> footb
         return Groups.RemoveFromGroupAsync(Context.ConnectionId, MatchGroupName(leagueCode, matchId));
     }
 
+    public override Task OnConnectedAsync()
+    {
+        accounts.Opened(Context.ConnectionId);
+        return base.OnConnectedAsync();
+    }
+
     public override Task OnDisconnectedAsync(Exception? exception)
     {
+        accounts.Closed(Context.ConnectionId);
         viewers.Disconnect(Context.ConnectionId);
         return base.OnDisconnectedAsync(exception);
     }

@@ -7,10 +7,20 @@ const backend = 'http://localhost:5272'
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rolldownOptions: {
+      output: {
+        // React changes far less often than the site does. In a file of its own it stays in the visitor's cache when
+        // the site is updated.
+        codeSplitting: { groups: [{ name: 'react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ }] },
+      },
+    },
+  },
   server: {
     proxy: {
-      '/api': backend,
-      '/hubs': { target: backend, ws: true },
+      // The backend hears the name the browser used: it only takes changes from pages of its own address.
+      '/api': { target: backend, changeOrigin: false },
+      '/hubs': { target: backend, ws: true, changeOrigin: false },
     },
   },
 })

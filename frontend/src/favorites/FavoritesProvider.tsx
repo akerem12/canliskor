@@ -1,61 +1,47 @@
 import type { ReactNode } from 'react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react'
+import { useAccountData } from '../account/useAccountData'
+import { readDevice, writeDevice } from '../deviceStorage'
 import { localizeNames, sourceLeagueName, sourceTeamName } from '../i18n/names'
 import { useI18n } from '../i18n/useI18n'
+import { useStored } from '../useStored'
 import type { Favorites } from './favorites'
-import { noFavorites, parseFavorites, StorageKey, toggleLeague, toggleTeam } from './favorites'
+import { isFavoriteLeague, isFavoriteTeam, noFavorites, parseFavorites, StorageKey, toggleLeague, toggleTeam } from './favorites'
 import type { FavoritesContextValue } from './useFavorites'
 import { FavoritesContext } from './useFavorites'
 
-/** Private browsing or a full disk can make storage throw; favourites then simply last for this visit. */
-function readStored(): Favorites {
-  try {
-    return parseFavorites(window.localStorage.getItem(StorageKey))
-  } catch {
-    return noFavorites
-  }
-}
-
-function writeStored(favorites: Favorites) {
-  try {
-    window.localStorage.setItem(StorageKey, JSON.stringify(favorites))
-  } catch {
-    // Nothing to do: the choice still holds until the page is closed.
-  }
-}
+/** What is stored now is changed, not what this tab showed: another tab may have been faster. */
+const changeOnDevice = (change: (current: Favorites) => Favorites) =>
+  void writeDevice(StorageKey, JSON.stringify(change(parseFavorites(readDevice(StorageKey)))))
 
 /**
- * Keeps the visitor's favourite teams and leagues, in the browser's localStorage so they are still there after
- * a reload. There is no server side to wait for, so a click on a star shows at once everywhere on the page.
+ * The visitor's favourite teams and leagues: the account's while somebody is signed in, else the ones on this device.
+ * Either way a click on a star shows at once everywhere on the page.
  */
 export function FavoritesProvider({ children }: { children: ReactNode }) {
-  const { language } = useI18n()
-  const [favorites, setFavorites] = useState(readStored)
-
-  // Starred in another tab: this one follows.
-  useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === StorageKey) setFavorites(parseFavorites(event.newValue))
-    }
-    window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
-  }, [])
-
-  const update = useCallback((change: (current: Favorites) => Favorites) => {
-    setFavorites(current => {
-      const next = change(current)
-      writeStored(next)
-      return next
-    })
-  }, [])
+  const { language, t } = useI18n()
+  const { mode, data, failed, change } = useAccountData()
+  const stored = useStored(StorageKey)
+  const onDevice = useMemo(() => parseFavorites(stored), [stored])
+  const favorites = mode === 'guest' ? onDevice : data?.favorites ?? noFavorites
 
   // A star may be pressed while the site is in Turkish: the name is kept as the data source spells it, and
   // shown in whichever language the site is in.
   const value = useMemo<FavoritesContextValue>(() => ({
-    favorites: localizeNames(favorites, language),
-    toggleTeam: team => update(current => toggleTeam(current, { ...team, name: sourceTeamName(team.name) })),
-    toggleLeague: league => update(current => toggleLeague(current, { ...league, name: sourceLeagueName(league.code, league.name) })),
-  }), [favorites, language, update])
+    favorites: localizeNames(
+      { ...favorites, teams: favorites.teams.map(team => (team.name ? team : { ...team, name: t.favourites.unnamedTeam })) }, language),
+    status: mode === 'guest' || data !== null ? 'ready' : failed ? 'failed' : 'loading',
+    toggleTeam: shown => {
+      const team = { ...shown, name: sourceTeamName(shown.name) }
+      if (mode === 'guest') changeOnDevice(current => toggleTeam(current, team))
+      else change({ kind: 'team', team, on: !isFavoriteTeam(favorites, team.teamId) })
+    },
+    toggleLeague: shown => {
+      const league = { ...shown, name: sourceLeagueName(shown.code, shown.name) }
+      if (mode === 'guest') changeOnDevice(current => toggleLeague(current, league))
+      else change({ kind: 'league', league, on: !isFavoriteLeague(favorites, league.code) })
+    },
+  }), [favorites, language, t, mode, data, failed, change])
 
   return <FavoritesContext.Provider value={value}>{children}</FavoritesContext.Provider>
 }

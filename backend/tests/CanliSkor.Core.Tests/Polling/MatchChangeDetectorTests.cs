@@ -73,4 +73,27 @@ public class MatchChangeDetectorTests
 
     private static IReadOnlyList<MatchChange> Detect(Match before, Match after) =>
         MatchChangeDetector.Detect(Scoreboard("tur.1", Date, before), Scoreboard("tur.1", Date, after));
+
+    [Fact]
+    public void The_list_changed_if_a_match_is_new_gone_moved_or_has_other_teams()
+    {
+        var other = Match(MatchStatus.Scheduled, Kickoff.AddHours(2));
+        var before = Scoreboard("tur.1", Date, LiveMatch, other);
+
+        Assert.True(MatchChangeDetector.ListChanged(null, before));
+        Assert.True(MatchChangeDetector.ListChanged(null, Scoreboard("tur.1", Date)));
+        Assert.True(MatchChangeDetector.ListChanged(before, Scoreboard("tur.1", Date, LiveMatch, other, Match(MatchStatus.Scheduled, Kickoff))));
+        Assert.True(MatchChangeDetector.ListChanged(before, Scoreboard("tur.1", Date, LiveMatch)));
+        Assert.True(MatchChangeDetector.ListChanged(before, Scoreboard("tur.1", Date, LiveMatch, other with { KickoffUtc = Kickoff.AddHours(3) })));
+        Assert.True(MatchChangeDetector.ListChanged(before, Scoreboard("tur.1", Date, LiveMatch, other with { HomeTeam = new Team("9", "Winner", "Winner", null) })));
+    }
+
+    [Fact]
+    public void What_happens_in_a_match_does_not_change_the_list()
+    {
+        var before = Scoreboard("tur.1", Date, LiveMatch);
+
+        Assert.False(MatchChangeDetector.ListChanged(before, Scoreboard("tur.1", Date, LiveMatch with { Score = new Score(3, 0), Clock = "80'" })));
+        Assert.False(MatchChangeDetector.ListChanged(before, Scoreboard("tur.1", Date, LiveMatch with { Status = MatchStatus.Postponed })));
+    }
 }

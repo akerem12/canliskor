@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { LeagueMatches, Match, MatchUpdatedMessage } from '../api/types'
-import { applyUpdate, goalsIn, initialState, mergeLeagues, scoresReducer } from './matchState'
+import { applyUpdate, goalsIn, initialState, looksDifferent, mergeLeagues, scoresReducer } from './matchState'
 
 const match = (id: string, overrides: Partial<Match> = {}): Match => ({
   id,
@@ -46,6 +46,8 @@ describe('applyUpdate', () => {
   })
 })
 
+const loadedDay = (...leagues: LeagueMatches[]) => ({ type: 'loaded' as const, leagues, completeness: 'Complete' as const, missingLeagues: [] })
+
 describe('scoresReducer', () => {
   it('replays updates received while loading on top of the loaded data, in order', () => {
     let state = scoresReducer(initialState, { type: 'loading' })
@@ -53,26 +55,70 @@ describe('scoresReducer', () => {
     state = scoresReducer(state, { type: 'update', message: goal('1', 2) })
 
     // The REST response was read before either goal was stored.
-    state = scoresReducer(state, { type: 'loaded', leagues: [league('tur.1', match('1'))] })
+    state = scoresReducer(state, loadedDay(league('tur.1', match('1'))))
 
     expect(state.leagues[0].matches[0].score).toEqual({ home: 2, away: 0 })
     expect(state.pending).toEqual([])
   })
 
   it('applies updates directly once loaded', () => {
-    let state = scoresReducer(initialState, { type: 'loaded', leagues: [league('tur.1', match('1'))] })
+    let state = scoresReducer(initialState, loadedDay(league('tur.1', match('1'))))
     state = scoresReducer(state, { type: 'update', message: goal('1', 1) })
 
     expect(state.leagues[0].matches[0].score).toEqual({ home: 1, away: 0 })
   })
 
   it('keeps showing old data while reloading', () => {
-    const loaded = scoresReducer(initialState, { type: 'loaded', leagues: [league('tur.1', match('1'))] })
+    const loaded = scoresReducer(initialState, loadedDay(league('tur.1', match('1'))))
 
     const reloading = scoresReducer(loaded, { type: 'loading' })
 
     expect(reloading.leagues).toBe(loaded.leagues)
     expect(reloading.loaded).toBe(false)
+  })
+
+  it('shows a day that was seen before at once, and still replays what comes until the new answer is there', () => {
+    const known = { leagues: [league('tur.1', match('1'))], completeness: 'Complete' as const, missingLeagues: [] }
+    let state = scoresReducer(initialState, { type: 'loading', known })
+    expect([state.loaded, state.leagues]).toEqual([true, known.leagues])
+
+    state = scoresReducer(state, { type: 'update', message: goal('1', 1) })
+    expect(state.leagues[0].matches[0].score?.home).toBe(1)
+    state = scoresReducer(state, loadedDay(league('tur.1', match('1'))))
+    expect(state.leagues[0].matches[0].score?.home).toBe(1)
+  })
+
+  it('keeps the updates until the last of several requests is answered', () => {
+    let state = scoresReducer(initialState, { type: 'loading' })
+    state = scoresReducer(state, { type: 'refreshing' })
+    state = scoresReducer(state, { type: 'update', message: goal('1', 1) })
+    state = scoresReducer(state, loadedDay(league('tur.1', match('1'))))
+    expect(state.pending).toHaveLength(1)
+    state = scoresReducer(state, loadedDay(league('tur.1', match('1'))))
+    expect([state.leagues[0].matches[0].score?.home, state.pending.length, state.requests]).toEqual([1, 0, 0])
+
+    state = scoresReducer(state, { type: 'refreshing' })
+    state = scoresReducer(state, { type: 'update', message: goal('1', 2) })
+    state = scoresReducer(state, { type: 'dropped' })
+    expect([state.leagues[0].matches[0].score?.home, state.pending.length]).toEqual([2, 0])
+  })
+
+  it('keeps the very same objects for what has not changed, so it is not drawn again', () => {
+    const before = scoresReducer(initialState, loadedDay(league('tur.1', match('1'), match('2')), league('eng.1', match('3', { leagueCode: 'eng.1' }))))
+    const same = scoresReducer(before, loadedDay(league('tur.1', match('1'), match('2')), league('eng.1', match('3', { leagueCode: 'eng.1' }))))
+    expect(same.leagues).toBe(before.leagues)
+    expect(looksDifferent(before, same)).toBe(false)
+
+    const after = scoresReducer(before, loadedDay(league('tur.1', match('1'), match('2', { clock: "21'" })), league('eng.1', match('3', { leagueCode: 'eng.1' }))))
+    expect(after.leagues[0].matches[0]).toBe(before.leagues[0].matches[0])
+    expect(after.leagues[0].matches[1].clock).toBe("21'")
+    expect(after.leagues[1]).toBe(before.leagues[1])
+    expect(looksDifferent(before, after)).toBe(true)
+  })
+
+  it('takes a match that was called off out of the list', () => {
+    const before = scoresReducer(initialState, loadedDay(league('tur.1', match('1'), match('2'))))
+    expect(scoresReducer(before, loadedDay(league('tur.1', match('2')))).leagues[0].matches.map(m => m.id)).toEqual(['2'])
   })
 })
 

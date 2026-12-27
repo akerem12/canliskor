@@ -8,12 +8,16 @@ namespace CanliSkor.Core.Abstractions;
 /// </summary>
 public interface IPushSubscriberStore
 {
+    /// <summary>False if nothing is kept at all, so nobody is told that something was stored.</summary>
+    bool IsPersistent { get; }
+
     /// <returns>Null if the storage couldn't be read; worth another try later.</returns>
     Task<IReadOnlyList<PushSubscriber>?> LoadAllAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>Adds the subscriber, or replaces what was stored about it.</summary>
+    /// <summary>Adds the subscriber, or replaces what was stored about it, at its old address too.</summary>
     /// <returns>False if it couldn't be stored.</returns>
     Task<bool> SaveAsync(PushSubscriber subscriber, CancellationToken cancellationToken = default);
 
-    Task RemoveAsync(string endpoint, CancellationToken cancellationToken = default);
+    /// <returns>False if it couldn't be removed; true also if there was nothing to remove.</returns>
+    Task<bool> RemoveAsync(Guid id, CancellationToken cancellationToken = default);
 }

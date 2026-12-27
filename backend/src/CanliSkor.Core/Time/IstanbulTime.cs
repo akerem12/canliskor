@@ -13,5 +13,12 @@ public static class IstanbulTime
     /// <summary>The Istanbul calendar date an instant falls on.</summary>
     public static DateOnly DateOf(DateTimeOffset value) => DateOnly.FromDateTime(ToIstanbul(value).DateTime);
 
+    /// <summary>The instant a date begins in Istanbul.</summary>
+    public static DateTimeOffset StartOf(DateOnly date)
+    {
+        var midnight = date.ToDateTime(TimeOnly.MinValue);
+        return new DateTimeOffset(midnight, TimeZone.GetUtcOffset(midnight));
+    }
+
     public static DateOnly Today(TimeProvider timeProvider) => DateOf(timeProvider.GetUtcNow());
 }
