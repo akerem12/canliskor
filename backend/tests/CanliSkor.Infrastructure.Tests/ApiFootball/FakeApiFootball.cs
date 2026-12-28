@@ -22,7 +22,7 @@ internal sealed class FakeApiFootball(TimeProvider timeProvider) : HttpMessageHa
 
     public IEnumerable<string> Players => Counted.Where(path => path.StartsWith("/fixtures/players", StringComparison.Ordinal));
 
-    public IEnumerable<string> Lists => Counted.Where(path => path.StartsWith("/fixtures?live", StringComparison.Ordinal));
+    public IEnumerable<string> Lists => Counted.Where(path => path.StartsWith("/fixtures?date", StringComparison.Ordinal));
 
     public int Limit { get; set; } = 100;
 
@@ -30,7 +30,7 @@ internal sealed class FakeApiFootball(TimeProvider timeProvider) : HttpMessageHa
 
     public int MostInAMinute { get; private set; }
 
-    /// <summary>How the site sees the matches in play.</summary>
+    /// <summary>The site's matches of all days. It lists those of the day asked for, and only yesterday's to tomorrow's.</summary>
     public List<object> Fixtures { get; } = [];
 
     /// <summary>The teams' players, by match.</summary>
@@ -53,10 +53,11 @@ internal sealed class FakeApiFootball(TimeProvider timeProvider) : HttpMessageHa
 
     public static object Team(int id, params object[] players) => new { team = new { id, name = "x", update = "1970-01-01T00:00:00+00:00" }, players };
 
-    public static object Player(int id, string name, int? number, object? rating) => new
+    /// <param name="minutes">Null for whoever stayed on the bench.</param>
+    public static object Player(int id, string name, int? number, object? rating, int? minutes = 45) => new
     {
         player = new { id, name },
-        statistics = new[] { new { games = new { minutes = 45, number, position = "M", rating, captain = false, substitute = false }, passes = new { total = 20, accuracy = "18" } } },
+        statistics = new[] { new { games = new { minutes, number, position = "M", rating, captain = false, substitute = false }, passes = new { total = 20, accuracy = "18" } } },
     };
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -65,6 +66,7 @@ internal sealed class FakeApiFootball(TimeProvider timeProvider) : HttpMessageHa
         Requests.Add(new Request(
             uri.PathAndQuery, uri.Host, uri.Scheme, request.Method, request.Headers.TryGetValues("x-apisports-key", out var keys) ? string.Join(',', keys) : null));
 
+        List<object> listed = [];
         var now = timeProvider.GetUtcNow();
         if (DateOnly.FromDateTime(now.UtcDateTime) is var today && today != _day)
         {
@@ -90,6 +92,18 @@ internal sealed class FakeApiFootball(TimeProvider timeProvider) : HttpMessageHa
             return Json(Error("requests"));
         }
 
+        if (uri.AbsolutePath == "/fixtures")
+        {
+            var date = DateOnly.ParseExact(uri.Query.Split('=')[1], "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            if (Math.Abs(date.DayNumber - today.DayNumber) > 1)
+            {
+                return Json(Error("plan"));
+            }
+
+            listed = Fixtures.Where(fixture => JsonSerializer.SerializeToElement(fixture).GetProperty("fixture").GetProperty("date").GetDateTimeOffset().UtcDateTime is var kickoff
+                && DateOnly.FromDateTime(kickoff) == date).ToList();
+        }
+
         object? response = uri.AbsolutePath switch
         {
             "/status" => new
@@ -98,7 +112,7 @@ internal sealed class FakeApiFootball(TimeProvider timeProvider) : HttpMessageHa
                 subscription = new { plan = "Free", active = true },
                 requests = new { current = Used, limit_day = Limit },
             },
-            "/fixtures" => Fixtures,
+            "/fixtures" => listed,
             "/fixtures/players" => Teams.GetValueOrDefault(int.Parse(uri.Query.Split('=')[1], CultureInfo.InvariantCulture), []),
             _ => null,
         };

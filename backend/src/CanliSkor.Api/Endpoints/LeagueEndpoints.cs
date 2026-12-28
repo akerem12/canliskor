@@ -41,12 +41,12 @@ public static class LeagueEndpoints
 
         // Events and statistics of one match. ESPN match ids are numeric; anything else is a 404 without a provider call.
         app.MapGet("/api/leagues/{code}/matches/{id:regex(^[0-9]{{1,15}}$)}", async Task<Results<Ok<MatchDetailResponse>, NotFound, ProblemHttpResult>> (
-            string code, string id, MatchDetailService details, IMatchDetailEnricher enricher, PlayerRatings ratings, CancellationToken ct) =>
+            string code, string id, MatchDetailService details, MatchCompletion completion, CancellationToken ct) =>
         {
             try
             {
                 return await details.GetAsync(code, id, ct) is { } snapshot
-                    ? TypedResults.Ok(ratings.AddTo(snapshot with { Detail = await enricher.EnrichAsync(snapshot.Detail, ct) }).ToResponse())
+                    ? TypedResults.Ok((await completion.CompleteAsync(snapshot, ct)).ToResponse())
                     : TypedResults.NotFound();
             }
             catch (FootballDataProviderException)

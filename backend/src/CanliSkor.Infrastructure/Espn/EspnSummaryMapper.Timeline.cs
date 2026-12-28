@@ -1,3 +1,6 @@
+using GeneratedRegexAttribute = System.Text.RegularExpressions.GeneratedRegexAttribute;
+using Regex = System.Text.RegularExpressions.Regex;
+using RegexOptions = System.Text.RegularExpressions.RegexOptions;
 using CanliSkor.Core.Domain;
 using CanliSkor.Infrastructure.Espn.Dtos;
 
@@ -23,7 +26,7 @@ internal static partial class EspnSummaryMapper
             .ToDictionary(sameName => sameName.Key, sameName => sameName.First());
 
         var actions = (response.Commentary ?? [])
-            .Select(line => line.Play)
+            .Select(line => PlayOf(line, match))
             .OfType<EspnCommentaryPlay>()
             .Where(play => play.Period?.Number != PenaltyShootout)
             .OrderBy(play => play.Period?.Number ?? 0)
@@ -36,6 +39,49 @@ internal static partial class EspnSummaryMapper
             ? new MatchTimeline(TimelineSource.Commentary, actions, [])
             : null;
     }
+
+    /// <summary>
+    /// A line's play, by what its sentence says. In matches before June 2026 the play itself is often missing (corners), of
+    /// the wrong type (a saved shot as a blocked one) or the other team's, while the sentences have always been the same few.
+    /// </summary>
+    private static EspnCommentaryPlay? PlayOf(EspnCommentary line, Match match)
+    {
+        if (ActionPattern().Match(line.Text ?? "") is not { Success: true } told)
+        {
+            return line.Play;
+        }
+
+        var type = new EspnKeyEventType(told.Groups["what"].Value switch
+        {
+            "Corner," => "corner-awarded",
+            "Attempt saved." => "shot-on-target",
+            "Attempt blocked." => "shot-blocked",
+            _ => "shot-off-target",
+        });
+        var side = LooseSideOf(told.Groups["team"].Value, match);
+        var team = side switch
+        {
+            TeamSide.Home => new EspnCommentaryTeam(match.HomeTeam.Name),
+            TeamSide.Away => new EspnCommentaryTeam(match.AwayTeam.Name),
+            _ => null,
+        };
+        if (line.Play is { } play)
+        {
+            return play with { Type = type, Team = team ?? play.Team };
+        }
+
+        if (team is null || MatchClock.Parse(line.Time?.DisplayValue) is not { } at)
+        {
+            return null;
+        }
+
+        var player = told.Groups["player"] is { Success: true } name ? new EspnParticipant(new EspnAthlete(name.Value)) : null;
+        return new EspnCommentaryPlay(null, type, line.Time, team, player is null ? null : [player], new EspnPeriod(at.Half + 1));
+    }
+
+    /// <summary>"Corner, Arsenal. Conceded by ..." and "Attempt saved. Bukayo Saka (Arsenal) left footed shot ...".</summary>
+    [GeneratedRegex(@"^(?:(?<what>Corner,)\s+(?<team>.+?)\. Conceded by|(?<what>Attempt (?:saved|blocked|missed)\.) (?<player>.+?) \((?<team>[^)]+)\))", RegexOptions.ExplicitCapture)]
+    private static partial Regex ActionPattern();
 
     private static MatchAction? MapAction(
         EspnCommentaryPlay play, Match match, Func<EspnAthlete?, bool> isGoalkeeper, Dictionary<string, string> playerIds)

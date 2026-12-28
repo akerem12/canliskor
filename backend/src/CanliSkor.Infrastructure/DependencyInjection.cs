@@ -306,7 +306,8 @@ public static class DependencyInjection
                 TimeSpan.FromSeconds(10),
                 sp.GetRequiredService<ILogger<FailurePauseHandler>>()))
             // No redirect at all: the key would go along to wherever it leads.
-            .AllowOnly(new AllowedHosts(ApiFootballOptions.Host), maxAnswerBytes: MiB, maxRedirects: 0);
+            // The list of a busy Saturday, about a kilobyte for each match in the world, is the longest answer.
+            .AllowOnly(new AllowedHosts(ApiFootballOptions.Host), maxAnswerBytes: 4 * MiB, maxRedirects: 0);
         services.AddSingleton<ApiFootballClient>();
         services.AddSingleton<IMatchRatings, ApiFootballRatings>();
     }

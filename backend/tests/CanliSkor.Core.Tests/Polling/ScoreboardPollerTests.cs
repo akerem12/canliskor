@@ -54,10 +54,13 @@ public class ScoreboardPollerTests
             new StaticOptionsMonitor<PollingOptions>(TestOptions.Polling()),
             _time,
             NullLogger<MatchDetailService>.Instance),
-        new FakeMatchDetailEnricher(),
-        new PlayerRatings(Microsoft.Extensions.Options.Options.Create(new PlayerRatingOptions { Own = true }), _time),
+        new MatchCompletion(
+            new FakeMatchDetailEnricher(),
+            new MatchTimelines(_observed),
+            new PlayerRatings(Microsoft.Extensions.Options.Options.Create(new PlayerRatingOptions { Own = true }), _time)),
         _publisher,
         _schedule,
+        _time,
         NullLogger<LiveDetailRefresher>.Instance);
 
     [Fact]
@@ -91,7 +94,7 @@ public class ScoreboardPollerTests
     [Fact]
     public async Task What_the_scoreboard_counts_is_timed_with_every_poll()
     {
-        var match = Match(MatchStatus.Live, Now.AddMinutes(-20)) with { Clock = "20'", Totals = MatchTotals.None };
+        var match = Match(MatchStatus.Live, Now.AddMinutes(-20)) with { Clock = "20'", Totals = MatchTotals.None with { HomePossession = 50 } };
         _provider.Returns(Scoreboard("tur.1", Today, match));
         var poller = CreatePoller("tur.1");
         _time.Advance(await poller.PollAsync(CancellationToken.None));
@@ -387,7 +390,7 @@ public class ScoreboardPollerTests
     public async Task Details_are_only_refreshed_for_matches_someone_is_watching_and_that_are_in_play()
     {
         var live = Match(MatchStatus.Live, Now.AddMinutes(-30), score: new Score(1, 0));
-        var finished = Match(MatchStatus.Finished, Now.AddHours(-3), score: new Score(2, 2));
+        var finished = Match(MatchStatus.Finished, Now - LiveDetailRefresher.FollowFor, score: new Score(2, 2));
         _provider.Returns(Scoreboard("tur.1", Today, live, finished));
         _provider.Returns(Scoreboard("tur.1", Yesterday));
         _viewers.Watch("connection", "tur.1", finished.Id);
@@ -396,6 +399,29 @@ public class ScoreboardPollerTests
 
         Assert.Empty(_provider.DetailRequests);
         Assert.Empty(_publisher.PublishedDetails);
+    }
+
+    /// <summary>Statistics and ratings go on being corrected for a while. The page hears of it, once each time.</summary>
+    [Fact]
+    public async Task A_watched_match_that_has_just_ended_is_looked_at_now_and_then_and_pushed_when_something_changed()
+    {
+        var finished = Match(MatchStatus.Finished, Now.AddHours(-2), score: new Score(2, 2));
+        _provider.Returns(Scoreboard("tur.1", Today, finished));
+        _provider.Returns(Scoreboard("tur.1", Yesterday));
+        _provider.Returns(new MatchDetail(finished, [], []));
+        _viewers.Watch("connection", "tur.1", finished.Id);
+        var poller = CreatePoller("tur.1");
+
+        await poller.PollAsync(CancellationToken.None);
+        await poller.PollAsync(CancellationToken.None);
+        Assert.Single(_provider.DetailRequests);
+        Assert.Single(_publisher.PublishedDetails);
+
+        _time.Advance(MatchDetailService.SettlingRefreshAfter);
+        _provider.Returns(new MatchDetail(finished, [], [new MatchStat(MatchStatType.Corners, 5, 4)]));
+        await poller.PollAsync(CancellationToken.None);
+        Assert.Equal(2, _provider.DetailRequests.Count);
+        Assert.Equal(2, _publisher.PublishedDetails.Count);
     }
 
     [Fact]

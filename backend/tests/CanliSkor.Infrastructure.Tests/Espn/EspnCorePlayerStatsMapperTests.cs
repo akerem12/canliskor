@@ -136,12 +136,29 @@ public class EspnCorePlayerStatsMapperTests
         Assert.Equal(62, merged.TotalPasses);
         Assert.Equal(1, merged.TacklesWon);
         Assert.Equal(6, merged.Clearances);
-        Assert.Equal(2, merged.BlockedShots);
 
+        // The player's own shots that were blocked, whatever the category says.
+        Assert.Null(merged.BlockedShots);
         Assert.Null(merged.GoalsPrevented);
         Assert.Null(merged.ExpectedGoals);
         Assert.Null(merged.ExpectedAssists);
         Assert.Null(merged.KeyPasses);
         Assert.Null(merged.DuelsWon);
+    }
+
+    [Fact]
+    public void A_count_nobody_in_the_match_has_is_unknown_and_one_that_anybody_has_is_a_zero_for_the_others()
+    {
+        var players = EspnCorePlayerStatsMapper.WithZeros(new Dictionary<string, PlayerMatchStats>
+        {
+            ["one"] = Empty with { TotalPasses = 40, AccuratePasses = 30, DuelsWon = 3 },
+            ["other"] = Empty with { TotalPasses = 20, AccuratePasses = 10 },
+            ["without numbers"] = Empty,
+        });
+
+        Assert.Equal(3, players["one"].DuelsWon);
+        Assert.Equal(0, players["other"].DuelsWon);
+        Assert.Null(players["without numbers"].DuelsWon);
+        Assert.All(players.Values, stats => Assert.Null(stats.Interceptions));
     }
 }

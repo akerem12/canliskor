@@ -59,6 +59,11 @@ public sealed record ScoreResponse(int Home, int Away);
 /// <param name="PreviousMeetings">The two teams' latest finished matches against each other (five at most), newest first.</param>
 /// <param name="LastUpdatedUtc">When the detail was fetched from the data source.</param>
 /// <param name="Ratings">Null if there are none for the match, and always while player ratings are switched off.</param>
+/// <param name="NoRatings">
+/// Why nobody has a rating: "TooEarly", "Loading" (ask again in a moment) or "NoStatistics". Null if somebody has one, before
+/// kickoff, and while player ratings are switched off.
+/// </param>
+/// <param name="Momentum">Who was on top, minute by minute. Null before kickoff and if the source doesn't tell when anything happened.</param>
 public sealed record MatchDetailResponse(
     MatchResponse Match,
     IReadOnlyList<MatchEventResponse> Events,
@@ -67,7 +72,28 @@ public sealed record MatchDetailResponse(
     MatchInfoResponse? Info,
     IReadOnlyList<PreviousMeetingResponse> PreviousMeetings,
     DateTimeOffset LastUpdatedUtc,
-    MatchRatingsResponse? Ratings = null);
+    MatchRatingsResponse? Ratings = null,
+    MomentumResponse? Momentum = null,
+    NoRatingsReason? NoRatings = null);
+
+/// <param name="Version">Of our own reckoning, which may change.</param>
+/// <param name="Source">As for <see cref="MatchAnalysisResponse"/>.</param>
+/// <param name="Halves">Those begun: two, or four with extra time.</param>
+/// <param name="Actions">What went into it, in match order.</param>
+/// <param name="HasPossession">Whether the ball counts too.</param>
+public sealed record MomentumResponse(
+    string Version,
+    TimelineSource Source,
+    IReadOnlyList<MomentumHalfResponse> Halves,
+    IReadOnlyList<MomentumActionResponse> Actions,
+    bool HasPossession);
+
+/// <param name="After">The last minute before it: 0, 45, 90 or 105.</param>
+/// <param name="Regular">Its minutes without added time.</param>
+/// <param name="Home">One value for each minute so far, added time included; null where nobody was looking.</param>
+public sealed record MomentumHalfResponse(int After, int Regular, IReadOnlyList<double?> Home, IReadOnlyList<double?> Away);
+
+public sealed record MomentumActionResponse(MatchActionType Type, TeamSide Side, string Clock, string? Player, bool IsPenalty);
 
 /// <summary>The players' ratings in one match, all by the same source.</summary>
 /// <param name="Source">"ApiFootball", or "CanliSkor" for our own.</param>
@@ -549,7 +575,16 @@ public static class ContractMappings
             m.Id, IstanbulTime.ToIstanbul(m.KickoffUtc), m.Competition, ToResponse(m.HomeTeam), ToResponse(m.AwayTeam),
             new ScoreResponse(m.Score.Home, m.Score.Away))).ToList(),
         snapshot.FetchedAtUtc,
-        snapshot.Detail.Ratings is { } ratings ? ToResponse(ratings) : null);
+        snapshot.Detail.Ratings is { } ratings ? ToResponse(ratings) : null,
+        snapshot.Detail.Momentum is { } momentum ? ToResponse(momentum) : null,
+        snapshot.Detail.NoRatings);
+
+    private static MomentumResponse ToResponse(MatchMomentum momentum) => new(
+        AttackMomentum.Version,
+        momentum.Source,
+        momentum.Halves.Select(half => new MomentumHalfResponse(half.After, half.Regular, half.Home, half.Away)).ToList(),
+        momentum.Actions.Select(a => new MomentumActionResponse(a.Type, a.Side, a.Clock, a.Player, a.IsPenalty)).ToList(),
+        momentum.HasPossession);
 
     private static MatchRatingsResponse ToResponse(MatchRatings ratings) => new(
         ratings.Source,

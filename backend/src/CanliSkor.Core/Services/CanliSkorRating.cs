@@ -11,14 +11,15 @@ namespace CanliSkor.Core.Services;
 /// counts neither for nor against the player, and without the ones a rating can't do without there is none.
 /// </para>
 /// <para>
-/// Experimental. The weights are ours, set so that positions and playing times come out alike in eleven matches of five
-/// leagues (December 2026; see README). That is a check of the balance, not proof that the rating is right.
+/// Experimental. The weights are ours, set so that positions, playing times and leagues come out alike, and compared with
+/// somebody else's ratings of the same players in three matches (December 2026; see README). That is a check of the
+/// balance, not proof that the rating is right.
 /// </para>
 /// </summary>
 public static class CanliSkorRating
 {
     /// <summary>To be raised with every change to what comes out.</summary>
-    public const string Version = "1";
+    public const string Version = "2";
 
     public const decimal Start = 6.0m;
 
@@ -90,15 +91,19 @@ public static class CanliSkorRating
         var dribbles = stats.SuccessfulDribbles ?? 0;
         var dribblesLost = stats is { TotalDribbles: { } total, SuccessfulDribbles: not null } ? Math.Max(0, total - dribbles) : 0;
         return Fading(Math.Max(0, stats.ShotsOnTarget - stats.Goals), 0.15, 0.8)
+            + Fading(Math.Max(0, stats.Shots - stats.ShotsOnTarget), 0.05, 0.8)
             + Fading(stats.ShotsOnPost ?? 0, 0.1, 0.8)
             + Fading(bigChancesCreated, 0.25, 0.8)
-            + Fading(otherKeyPasses, 0.12, 0.85)
+            + Fading(otherKeyPasses, 0.15, 0.85)
             + Fading(dribbles, 0.08, 0.9)
             - Fading(dribblesLost, 0.04, 0.9)
             - Fading(Math.Max(0, (stats.BigChancesMissed ?? 0) - penaltiesMissed), 0.25, 0.8);
     }
 
-    /// <summary>Against what is usual for the position, and the more passes the surer.</summary>
+    /// <summary>
+    /// How much of the game goes through a player, by the passes that arrive, and how sure they are against what is usual
+    /// for the position.
+    /// </summary>
     private static double Passing(PlayerMatchStats stats, PlayerPosition position)
     {
         var usual = position switch
@@ -109,8 +114,8 @@ public static class CanliSkorRating
             _ => 0.76,
         };
         double total = stats.TotalPasses!.Value;
-        var accuracy = Math.Min(1, stats.AccuratePasses!.Value / total);
-        return Math.Clamp((accuracy - usual) * 3 * total / (total + 20), -0.5, 0.5);
+        var accurate = Math.Min(total, stats.AccuratePasses!.Value);
+        return (0.8 * (1 - Math.Exp(-accurate / 30))) + Math.Clamp(((accurate / total) - usual) * 2 * total / (total + 20), -0.35, 0.35);
     }
 
     private static double Defending(PlayerMatchStats stats, PlayerPosition position)
@@ -120,17 +125,24 @@ public static class CanliSkorRating
             return 0;
         }
 
-        var work = (stats.TacklesWon ?? 0)
-            + (stats.Interceptions ?? 0)
-            + (stats.BlockedShots ?? 0)
-            + (0.35 * (stats.BallRecoveries ?? 0))
-            + (0.25 * (stats.Clearances ?? 0));
-        var duels = stats is { DuelsWon: { } won, DuelsLost: { } lost } ? Math.Clamp((won - lost) * 0.05, -0.35, 0.35) : 0;
-        return (0.9 * (1 - Math.Exp(-work / 6))) + duels;
+        // What each kind is worth, and how much of an outfield player's work in a match it usually makes up. Where a kind
+        // isn't counted, less is needed for the same: its absence is nobody's fault.
+        (double? Done, double Share)[] kinds =
+        [
+            (stats.TacklesWon ?? (0.65 * stats.TotalTackles), 0.22),
+            (stats.Interceptions, 0.2),
+            (stats.BlockedShots, 0.1),
+            (0.35 * stats.BallRecoveries, 0.32),
+            (0.25 * stats.Clearances, 0.16),
+        ];
+        var known = kinds.Where(kind => kind.Done is not null).ToList();
+        var share = known.Sum(kind => kind.Share);
+        var duels = stats is { DuelsWon: { } won, DuelsLost: { } lost } ? Math.Clamp((won - lost) * 0.04, -0.3, 0.3) : 0;
+        return (share > 0 ? 0.75 * (1 - Math.Exp(-known.Sum(kind => kind.Done!.Value) / (6 * share))) : 0) + duels;
     }
 
     private static double Goalkeeping(PlayerMatchStats stats) =>
-        Fading(stats.Saves, 0.2, 0.9)
+        Fading(stats.Saves, 0.22, 0.9)
         + Fading(stats.BigChanceSaves ?? 0, 0.2, 0.8)
         + Fading(stats.PenaltiesSaved ?? 0, 0.8, 0.8)
         + Fading(stats.HighClaims ?? 0, 0.06, 0.9)
@@ -140,15 +152,15 @@ public static class CanliSkorRating
     {
         var (each, none) = position switch
         {
-            PlayerPosition.Goalkeeper => (0.3, 0.4),
-            PlayerPosition.Defender => (0.22, 0.4),
+            PlayerPosition.Goalkeeper => (0.25, 0.4),
+            PlayerPosition.Defender => (0.2, 0.3),
             PlayerPosition.Midfielder => (0.08, 0.1),
             _ => (0, 0),
         };
         return stats.GoalsConceded == 0 ? none * Math.Min(1, minutes / 90.0) : -Fading(stats.GoalsConceded, each, 0.85);
     }
 
-    private static double Cards(PlayerMatchStats stats) => stats.RedCards > 0 ? -1.3 : -Fading(stats.YellowCards, 0.25, 1);
+    private static double Cards(PlayerMatchStats stats) => stats.RedCards > 0 ? -1.3 : -Fading(stats.YellowCards, 0.2, 1);
 
     private static double Fouls(PlayerMatchStats stats) =>
         Fading(stats.FoulsSuffered, 0.04, 0.85)

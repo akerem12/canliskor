@@ -1,11 +1,12 @@
 using System.Net;
 using CanliSkor.Core.Domain;
 using CanliSkor.Infrastructure.ApiFootball;
+using Xunit.Abstractions;
 
 namespace CanliSkor.Infrastructure.Tests.ApiFootball;
 
 /// <summary>Whole matches in a few milliseconds: how many requests they cost and what is known at the end.</summary>
-public class ApiFootballRatingsTests
+public class ApiFootballRatingsTests(ITestOutputHelper output)
 {
     private static readonly TimeSpan Half = TimeSpan.FromMinutes(47);
 
@@ -121,12 +122,18 @@ public class ApiFootballRatingsTests
         Assert.Empty(app.Site.Requests);
     }
 
-    [Fact]
-    public async Task The_days_requests_last_to_the_end_of_all_matches_and_some_are_never_used()
+    /// <summary>All kick off at once, the hardest case. A hundred visitors have each match open and keep reloading its page.</summary>
+    [Theory]
+    [InlineData(1, 18, 24, 6)]
+    [InlineData(3, 60, 72, 6)]
+    [InlineData(5, 60, 80, 15)]
+    [InlineData(6, 60, 80, 20)]
+    [InlineData(10, 60, 80, 40)]
+    public async Task The_days_requests_last_to_the_end_of_all_matches_and_some_are_never_used(int count, int fewest, int most, int oldestMinutes)
     {
         await using var app = new RatingsApp();
         var matches = new List<Match>();
-        for (var i = 0; i < 6; i++)
+        for (var i = 0; i < count; i++)
         {
             var (home, away) = ($"Evsahibi{(char)('a' + i)}", $"Konuk{(char)('a' + i)}");
             matches.Add(RatingsApp.Match($"{i}", home: new Team($"h{i}", home, home, null), away: new Team($"a{i}", away, away, null)));
@@ -138,20 +145,33 @@ public class ApiFootballRatingsTests
         foreach (var match in matches)
         {
             await app.LineUpAsync(match, RatingsApp.Lineups($"{match.Id}-"));
-            app.Viewers.Watch($"visitor-{match.Id}", "tur.1", match.Id);
         }
 
-        await app.PassAsync(TimeSpan.FromMinutes(112));
-        // Each has a rating that isn't old, although six matches at five minutes would have taken 130 requests.
-        Assert.All(matches, match => Assert.InRange(
-            app.Time.GetUtcNow() - app.Ratings.Get("tur.1", match.Id)!.UpdatedAtUtc, TimeSpan.Zero, TimeSpan.FromMinutes(20)));
+        var oldest = TimeSpan.Zero;
+        for (var minute = 0; minute < 112; minute++)
+        {
+            foreach (var (match, visitor) in matches.SelectMany(match => Enumerable.Range(0, 100).Select(visitor => (match, visitor))))
+            {
+                app.Viewers.Disconnect($"{match.Id}/{visitor}");
+                app.Viewers.Watch($"{match.Id}/{visitor}", "tur.1", match.Id);
+            }
 
+            await app.PassAsync(TimeSpan.FromMinutes(1));
+            if (minute >= 45)
+            {
+                oldest = matches.Select(match => app.Time.GetUtcNow() - app.Ratings.Get("tur.1", match.Id)!.UpdatedAtUtc).Append(oldest).Max();
+            }
+        }
+
+        var inPlay = app.Site.Used;
         await app.KnowAsync([.. matches.Select(match => match with { Status = MatchStatus.Finished })]);
         await app.PassAsync(TimeSpan.FromHours(2));
 
+        output.WriteLine($"{count} matches at once: {app.Site.Used} requests, {inPlay} of them in play, ratings at most {oldest.TotalMinutes:0} minutes old, at most {app.Site.MostInAMinute} requests in a minute");
         Assert.All(matches, match => Assert.True(app.Ratings.Get("tur.1", match.Id)!.IsFinal));
-        Assert.InRange(app.Site.Used, 60, 80);
+        Assert.InRange(app.Site.Used, fewest, most);
         Assert.InRange(app.Site.MostInAMinute, 1, 10);
+        Assert.InRange(oldest, TimeSpan.Zero, TimeSpan.FromMinutes(oldestMinutes));
     }
 
     [Fact]
@@ -293,6 +313,87 @@ public class ApiFootballRatingsTests
         Assert.DoesNotContain(app.Log, line => line.StartsWith("Error", StringComparison.Ordinal));
     }
 
+    /// <summary>After a restart, or when nobody looked while it was on.</summary>
+    [Theory]
+    [InlineData(3)]
+    [InlineData(20)]
+    public async Task A_match_that_is_over_when_somebody_opens_it_is_looked_up_once(int hoursLater)
+    {
+        await using var app = new RatingsApp(new(RatingsApp.Kickoff.AddHours(hoursLater)));
+        app.Offer(rating: 6.6m);
+        var match = await app.OpenAsync(RatingsApp.Match(status: MatchStatus.Finished));
+
+        await app.PassAsync(TimeSpan.FromMinutes(1));
+
+        var ratings = app.Ratings.Get("tur.1", match.Id)!;
+        Assert.Equal((6.6m, true), (ratings.ByPlayer["h1"].Value, ratings.IsFinal));
+        for (var i = 0; i < 100; i++)
+        {
+            app.Viewers.Watch($"another-{i}", "tur.1", match.Id);
+        }
+
+        await app.PassAsync(TimeSpan.FromHours(2));
+        Assert.Equal(["/fixtures?date=2026-12-27", "/fixtures/players?fixture=501"], app.Site.Counted);
+    }
+
+    [Fact]
+    public async Task A_match_too_old_for_the_free_plan_is_not_asked_about()
+    {
+        // Yesterday in Istanbul, 22:30 UTC the day before yesterday.
+        var kickoff = new DateTimeOffset(2026, 12, 25, 22, 30, 0, TimeSpan.Zero);
+        await using var app = new RatingsApp();
+        app.Offer(kickoff: kickoff);
+        await app.OpenAsync(RatingsApp.Match(kickoff: kickoff, status: MatchStatus.Finished));
+
+        await app.PassAsync(TimeSpan.FromHours(1));
+
+        Assert.Empty(app.Site.Counted);
+    }
+
+    [Fact]
+    public async Task Looking_up_yesterdays_match_waits_until_tonights_have_what_they_need()
+    {
+        await using var app = new RatingsApp();
+        app.Offer(kickoff: RatingsApp.Kickoff.AddDays(-1));
+        app.Site.Used = 30;
+        var over = RatingsApp.Match("8", kickoff: RatingsApp.Kickoff.AddDays(-1), status: MatchStatus.Finished);
+        await app.OpenAsync(over);
+        var tonight = Enumerable.Range(1, 4).Select(n => RatingsApp.Match($"t{n}", kickoff: RatingsApp.Kickoff.AddHours(4), status: MatchStatus.Scheduled)).ToArray();
+        await app.KnowAsync([over, .. tonight]);
+
+        await app.PassAsync(TimeSpan.FromHours(1));
+        Assert.Empty(app.Site.Counted);
+
+        await app.KnowAsync([over, .. tonight.Select(match => match with { Status = MatchStatus.Postponed })]);
+        await app.PassAsync(TimeSpan.FromMinutes(1));
+        Assert.True(app.Ratings.Get("tur.1", "8")!.IsFinal);
+    }
+
+    /// <summary>Counted there but not rated: worth keeping, as our own rating may do with it.</summary>
+    [Fact]
+    public async Task Statistics_without_a_rating_are_kept_and_never_replace_ratings()
+    {
+        await using var app = new RatingsApp();
+        app.Offer();
+        var rated = app.Site.Teams[501];
+        app.Site.Teams[501] = [FakeApiFootball.Team(998, FakeApiFootball.Player(11, "I. Caglayan", 1, null), FakeApiFootball.Player(12, "Gokhan Ozturk", 10, "0"))];
+        var match = await app.OpenAsync();
+        await app.PassAsync(TimeSpan.FromMinutes(11));
+
+        var counted = app.Ratings.Get("tur.1", match.Id)!;
+        Assert.False(counted.HasAny);
+        Assert.Equal((20, 18), (counted.ByPlayer["h1"].Stats!.TotalPasses, counted.ByPlayer["h1"].Stats!.AccuratePasses));
+
+        var unrated = app.Site.Teams[501];
+        app.Site.Teams[501] = rated;
+        await app.PassAsync(TimeSpan.FromMinutes(15));
+        Assert.Equal(7.1m, app.Ratings.Get("tur.1", match.Id)!.ByPlayer["h1"].Value);
+
+        app.Site.Teams[501] = unrated;
+        await app.PassAsync(TimeSpan.FromMinutes(20));
+        Assert.Equal(7.1m, app.Ratings.Get("tur.1", match.Id)!.ByPlayer["h1"].Value);
+    }
+
     [Fact]
     public async Task Rounds_never_overlap()
     {
@@ -316,7 +417,7 @@ public class ApiFootballRatingsTests
         release.SetResult();
         await first;
 
-        Assert.Equal(["/status", "/fixtures?live=203-39", "/fixtures/players?fixture=501"], app.Site.Requests.Select(request => request.PathAndQuery));
+        Assert.Equal(["/status", "/fixtures?date=2026-12-27", "/fixtures/players?fixture=501"], app.Site.Requests.Select(request => request.PathAndQuery));
     }
 
     [Fact]

@@ -1,13 +1,14 @@
 import type { LineupPlayer, MatchLineups, MatchRatings, RatingPoint } from './api/types'
 
-export type RatingLevel = 'top' | 'good' | 'fair' | 'low'
+/** The seven colours of a rating, by the lowest rating that has each, the best first. */
+export const RatingBands = [9, 8, 7, 6.5, 6, 5, 1] as const
+export type RatingBand = (typeof RatingBands)[number]
 
-/** What colours a rating. The number is always written next to the colour, which alone says nothing. */
-export function ratingLevel(value: number): RatingLevel {
-  if (value >= 8) return 'top'
-  if (value >= 7) return 'good'
-  return value >= 6 ? 'fair' : 'low'
-}
+/** What colours a rating. The number is always written in the colour, which alone says nothing. */
+export const ratingBand = (value: number): RatingBand => RatingBands.find(from => value >= from) ?? 1
+
+/** In fewer minutes nobody is rated by CanlıSkor. */
+export const FewestMinutes = 15
 
 const formats = new Map<string, Intl.NumberFormat>()
 
@@ -27,9 +28,12 @@ export const formatRating = (value: number, locale: string) => format(value, loc
 /** What a part adds or takes: "+0.45", "-0.30". */
 export const formatRatingPart = (value: number, locale: string) => format(value, locale, 2, 'exceptZero')
 
-/** The newer of two sets of ratings, which come with a detail of the match that may itself be older. */
-export function newerRatings(current: MatchRatings | null | undefined, incoming: MatchRatings | null | undefined) {
-  return current && incoming && Date.parse(current.updatedUtc) > Date.parse(incoming.updatedUtc) ? current : incoming
+/**
+ * The ratings that belong to the newer of two details of a match. The older one's are taken only if they are newer
+ * themselves, as somebody else's have a time of their own, and by the same source: the server may have turned to another.
+ */
+export function newerRatings(ofNewer: MatchRatings | null | undefined, ofOlder: MatchRatings | null | undefined) {
+  return ofNewer && ofOlder && ofNewer.source === ofOlder.source && Date.parse(ofOlder.updatedUtc) > Date.parse(ofNewer.updatedUtc) ? ofOlder : ofNewer
 }
 
 export interface BestPlayer {

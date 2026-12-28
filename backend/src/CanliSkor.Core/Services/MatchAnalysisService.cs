@@ -11,7 +11,7 @@ public sealed record MatchAnalysis(Match Match, MatchTimeline? Timeline, DateTim
 public sealed class MatchAnalysisService(
     MatchDetailService details,
     LeagueInfoService leagues,
-    ObservedTimelines observed,
+    MatchTimelines timelines,
     IExpectedGoalsSource expectedGoals)
 {
     /// <summary>With fewer matches a team's numbers say nothing yet.</summary>
@@ -29,9 +29,12 @@ public sealed class MatchAnalysisService(
         }
 
         var match = snapshot.Detail.Match;
-        var timeline = snapshot.Detail.Timeline is { } fromProvider
-            ? await expectedGoals.AddAsync(match, fromProvider, cancellationToken)
-            : observed.Of(leagueCode, matchId);
+        var timeline = timelines.Of(snapshot.Detail);
+        if (timeline is { Source: TimelineSource.Commentary })
+        {
+            timeline = await expectedGoals.AddAsync(match, timeline, cancellationToken);
+        }
+
         return new MatchAnalysis(match, timeline, snapshot.FetchedAtUtc);
     }
 

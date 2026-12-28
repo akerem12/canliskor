@@ -1,3 +1,4 @@
+using CanliSkor.Core.Services;
 using System.Net;
 using System.Text.Json;
 using CanliSkor.Api.Workers;
@@ -150,7 +151,7 @@ public class MatchEndpointsTests : IClassFixture<MatchEndpointsTests.Factory>
 
         // Nobody: only whether there are ratings.
         using var nobody = await PostPlayers("""{"players":[]}""");
-        Assert.Equal("""{"players":[],"ratings":false}""", await nobody.Content.ReadAsStringAsync());
+        Assert.Equal("""{"players":[],"ratings":true}""", await nobody.Content.ReadAsStringAsync());
     }
 
     [Fact]
@@ -411,6 +412,16 @@ public class MatchEndpointsTests : IClassFixture<MatchEndpointsTests.Factory>
 
         using var detail = await GetJson("/api/leagues/tur.1/matches/77");
         Assert.False(detail.RootElement.TryGetProperty("timeline", out _));
+
+        // It says who was on top instead, minute by minute.
+        var momentum = detail.RootElement.GetProperty("momentum");
+        Assert.Equal((AttackMomentum.Version, "Commentary", false), (
+            momentum.GetProperty("version").GetString(), momentum.GetProperty("source").GetString(), momentum.GetProperty("hasPossession").GetBoolean()));
+        Assert.Equal(["ShotBlocked", "Corner"], momentum.GetProperty("actions").EnumerateArray().Select(a => a.GetProperty("type").GetString()));
+        var half = momentum.GetProperty("halves")[0];
+        Assert.Equal((0, 45), (half.GetProperty("after").GetInt32(), half.GetProperty("regular").GetInt32()));
+        Assert.Equal(1.5 + 0.5, half.GetProperty("away")[7].GetDouble());
+        Assert.Equal(half.GetProperty("home").GetArrayLength(), half.GetProperty("away").GetArrayLength());
     }
 
     [Fact]
@@ -662,8 +673,9 @@ public class MatchEndpointsTests : IClassFixture<MatchEndpointsTests.Factory>
 
     public class Factory : WebApplicationFactory<Program>
     {
+        // Whatever key this computer has in its settings, tests must not find it.
         protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder) =>
-            builder.ConfigureTestServices(services =>
+            builder.UseSetting("API_FOOTBALL_KEY", "").ConfigureTestServices(services =>
             {
                 // No background polling (and no calls to ESPN) during tests.
                 var worker = services.Single(d => d.ImplementationType == typeof(ScoreboardPollingWorker));
@@ -692,6 +704,8 @@ internal sealed class StubMatchDetailEnricher : IMatchDetailEnricher
     public Task<MatchDetail> EnrichAsync(MatchDetail detail, CancellationToken cancellationToken = default) => Task.FromResult(detail);
 
     public MatchDetail AddKnown(MatchDetail detail) => detail;
+
+    public bool IsLoading(MatchDetail detail) => false;
 }
 
 /// <summary>Only player 9, in match 80.</summary>

@@ -25,9 +25,6 @@ internal sealed partial class ApiFootballClient(
 
     private static readonly TimeSpan PauseWithoutCount = TimeSpan.FromMinutes(5);
 
-    /// <summary>The matches of these leagues in play right now. The API wants at least two leagues, so it is always all we know.</summary>
-    private static readonly string LiveFixtures = $"fixtures?live={string.Join('-', ApiFootballOptions.LeagueIds.Values.Order().Reverse())}";
-
     private readonly SemaphoreSlim _oneAtATime = new(1, 1);
 
     /// <summary>Asks how many of today's requests are used; that request itself doesn't count.</summary>
@@ -50,9 +47,18 @@ internal sealed partial class ApiFootballClient(
         return true;
     }
 
+    /// <summary>
+    /// The matches of the leagues we know on one day. The free plan has no list for one league of the present season, but it
+    /// has everybody's matches of yesterday, today and tomorrow, whatever their state.
+    /// </summary>
+    /// <param name="date">The day in UTC.</param>
     /// <param name="keep">How many of today's requests must be left for something more important.</param>
-    public Task<ApiAnswer<IReadOnlyList<ApiFixture>>> GetLiveFixturesAsync(int keep, CancellationToken cancellationToken) =>
-        AskAsync(LiveFixtures, ApiFootballAnswers.Fixtures, keep, cancellationToken);
+    public Task<ApiAnswer<IReadOnlyList<ApiFixture>>> GetFixturesAsync(DateOnly date, int keep, CancellationToken cancellationToken) =>
+        AskAsync(
+            string.Create(CultureInfo.InvariantCulture, $"fixtures?date={date:yyyy-MM-dd}"),
+            root => (IReadOnlyList<ApiFixture>?)ApiFootballAnswers.Fixtures(root)?.Where(fixture => ApiFootballOptions.LeagueIds.Values.Contains(fixture.LeagueId)).ToList(),
+            keep,
+            cancellationToken);
 
     /// <summary>Both teams' players with their ratings so far.</summary>
     /// <param name="keep">How many of today's requests must be left for something more important.</param>

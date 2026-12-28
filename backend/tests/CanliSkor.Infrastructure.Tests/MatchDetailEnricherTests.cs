@@ -111,6 +111,81 @@ public sealed class MatchDetailEnricherTests : IDisposable
         await UntilAsync(() => Striker(_enricher.AddKnown(Detail(MatchStatus.Finished))).PhotoUrl == "a.png");
     }
 
+    /// <summary>Found in December 2026: 8 of 30 players' statistics were taken for all, for six hours.</summary>
+    [Fact]
+    public async Task Statistics_of_only_some_players_are_not_taken_for_all_there_are()
+    {
+        var detail = Detail(MatchStatus.Finished, others: 9);
+        _loader.Give(Extras("a.png", passes: 70));
+        await _enricher.EnrichAsync(detail);
+        Assert.True(_enricher.IsLoading(detail));
+
+        _loader.Give(Extras("a.png", passes: 71, others: 9));
+        _time.Advance(MatchDetailEnricher.RetryAfter);
+        await _enricher.EnrichAsync(detail);
+        await UntilAsync(() => Striker(_enricher.AddKnown(detail)).Stats.TotalPasses == 71);
+        Assert.False(_enricher.IsLoading(detail));
+        Assert.Equal(2, _loader.Loads);
+    }
+
+    /// <summary>Found in December 2026: with many matches opened in one minute, the last ones were told that nobody counts there.</summary>
+    [Fact]
+    public async Task A_minute_without_room_is_no_failure_and_soon_over()
+    {
+        var detail = Detail(MatchStatus.Finished, others: 9);
+        _loader.Give(new MatchExtras(new Dictionary<string, string> { ["9"] = "a.png" }, new Dictionary<string, PlayerMatchStats>(), null, null, IsPostponed: true));
+        for (var turn = 1; turn <= 5; turn++)
+        {
+            Assert.Equal("a.png", Striker(await _enricher.EnrichAsync(detail)).PhotoUrl);
+            await UntilAsync(() => _loader.Loads == turn);
+            Assert.True(_enricher.IsLoading(detail));
+            _time.Advance(MatchDetailEnricher.PostponedFor);
+        }
+
+        // Whoever asks when there is room again gets them at once.
+        _loader.Give(Extras("a.png", passes: 71, others: 9));
+        Assert.Equal(71, Striker(await _enricher.EnrichAsync(detail)).Stats.TotalPasses);
+        Assert.False(_enricher.IsLoading(detail));
+    }
+
+    [Fact]
+    public async Task A_match_that_never_has_statistics_is_tried_less_and_less_often()
+    {
+        var detail = Detail(MatchStatus.Finished, others: 9);
+        Assert.True(_enricher.IsLoading(detail));
+        _loader.Give(Extras("a.png", passes: 70));
+        for (var minute = 0; minute < 60; minute++)
+        {
+            await _enricher.EnrichAsync(detail);
+            await Task.Delay(2);
+            _time.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        // At 0, 2, 6, 14 and 30 minutes; nobody is told to wait any more.
+        Assert.InRange(_loader.Loads, 4, 6);
+        Assert.False(_enricher.IsLoading(detail));
+    }
+
+    [Fact]
+    public async Task Until_a_match_has_settled_its_numbers_are_looked_at_again()
+    {
+        var detail = Detail(MatchStatus.Finished);
+        _loader.Give(Extras("a.png", passes: 70));
+        await _enricher.EnrichAsync(detail);
+        _time.Advance(MatchDetailEnricher.SettlingRefreshAfter);
+        await _enricher.EnrichAsync(detail);
+        await UntilAsync(() => _loader.Loads == 2);
+
+        // Loaded four hours after the kickoff: from here on it is good for long.
+        _time.Advance(TimeSpan.FromHours(3));
+        await _enricher.EnrichAsync(detail);
+        await UntilAsync(() => _loader.Loads == 3);
+        _time.Advance(TimeSpan.FromHours(5));
+        await _enricher.EnrichAsync(detail);
+        await Task.Delay(20);
+        Assert.Equal(3, _loader.Loads);
+    }
+
     /// <summary>Goal notifications wait for this call: it must stay one request, to ESPN.</summary>
     [Fact]
     public async Task Loading_a_match_for_scores_and_notifications_is_a_single_request()
@@ -147,20 +222,21 @@ public sealed class MatchDetailEnricherTests : IDisposable
 
     private static PlayerMatchStats Stats(int goals, int? passes = null) => new(goals, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, TotalPasses: passes);
 
-    private static MatchExtras Extras(string? photo, int passes, int goals = 0) => new(
+    private static MatchExtras Extras(string? photo, int passes, int goals = 0, int others = 0) => new(
         photo is null ? new Dictionary<string, string>() : new Dictionary<string, string> { ["9"] = photo },
-        new Dictionary<string, PlayerMatchStats> { ["9"] = Stats(goals, passes) },
+        Enumerable.Range(1, others).Select(n => $"o{n}").Append("9").ToDictionary(id => id, _ => Stats(goals, passes)),
         null,
         null);
 
-    private static MatchDetail Detail(MatchStatus status, int goals = 0) => new(
+    /// <param name="others">How many more than the striker have played.</param>
+    private static MatchDetail Detail(MatchStatus status, int goals = 0, int others = 0) => new(
         new Match("1", "tur.1", new DateTimeOffset(2026, 12, 20, 17, 0, 0, TimeSpan.Zero), status, null,
             new Team("432", "Galatasaray", "Galatasaray", null), new Team("436", "Fenerbahce", "Fenerbahce", null), new Score(goals, 0)),
         [],
         [],
         new MatchLineups(
-            new TeamLineup("4-4-2", null, [[new LineupPlayer("9", "Striker", "Striker", "9", PlayerPosition.Forward, null, null, Stats(goals))]], []),
-            new TeamLineup("4-4-2", null, [], [])));
+            new TeamLineup("4-4-2", null, [[new LineupPlayer("9", "Striker", "Striker", "9", PlayerPosition.Forward, null, null, Stats(goals), MinutesPlayed: 60)]], []),
+            new TeamLineup("4-4-2", null, [[.. Enumerable.Range(1, others).Select(n => new LineupPlayer($"o{n}", "x", "x", null, PlayerPosition.Defender, null, null, Stats(0), MinutesPlayed: 60))]], [])));
 
     private sealed class FakeLoader : IMatchExtrasLoader
     {

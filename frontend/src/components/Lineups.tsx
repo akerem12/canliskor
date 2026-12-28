@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import { useContext, useEffect, useId, useRef, useState } from 'react'
 import { getExpectedLineups } from '../api/http'
-import type { CoachInfo, ExpectedLineup, LineupPlayer, Match, MatchLineups, MatchRatings, Team, TeamLineup } from '../api/types'
+import type { CoachInfo, ExpectedLineup, LineupPlayer, Match, MatchLineups, MatchRatings, NoRatingsReason, Team, TeamLineup } from '../api/types'
 import { useFetch } from '../api/useFetch'
 import { DataSaverContext } from '../dataSaver'
 import { useI18n } from '../i18n/useI18n'
@@ -14,13 +14,15 @@ import { formatMatchDate, formatTime, isTimeSet } from '../time'
 import { isCutoutPortrait, portraitKind } from './avatarFraming'
 import { OwnGoalMark, PlayerAvatar, Skeleton, TeamLogo } from './common'
 import { BallIcon, CloseIcon, StarIcon } from './Icons'
-import { PlayerRatingCard, RatingBadge, RatingsSource } from './Ratings'
+import { NoRatingsNote, PlayerRatingCard, RatingBadge, RatingsSource, RatingScale } from './Ratings'
 
 interface Props {
   lineups: MatchLineups | null
   match: Match
   /** Null if the match has none. */
   ratings: MatchRatings | null
+  /** Why nobody has a rating, if ratings are to be expected at all. */
+  noRatings?: NoRatingsReason | null
 }
 
 interface SelectedRef {
@@ -43,7 +45,7 @@ function findPlayer(lineup: TeamLineup, playerId: string): LineupPlayer | undefi
 }
 
 /** Both starting elevens on a pitch (home at the top), coaches, and benches below. Clicking a player shows their match. */
-export function Lineups({ lineups, match, ratings }: Props) {
+export function Lineups({ lineups, match, ratings, noRatings = null }: Props) {
   const { t } = useI18n()
   const [selectedRef, setSelectedRef] = useState<SelectedRef | null>(null)
 
@@ -73,6 +75,7 @@ export function Lineups({ lineups, match, ratings }: Props) {
 
   const hasCoaches = Boolean(lineups.home.coach || lineups.away.coach)
   const best = bestPlayer(lineups, ratings)
+  const isOver = match.status === 'Finished'
   const isRated = ratings !== null && Object.values(ratings.players).some(rating => typeof rating?.value === 'number')
 
   return (
@@ -101,6 +104,8 @@ export function Lineups({ lineups, match, ratings }: Props) {
         </button>
       )}
 
+      {noRatings && <NoRatingsNote reason={noRatings} isOver={isOver} />}
+
       <div className="pitch">
         {sides.map(({ side, lineup, team, shirt }) => (
           <div key={side} className={`pitch__half pitch__half--${side}`} aria-label={t.lineups.startingEleven(team.name)}>
@@ -123,7 +128,12 @@ export function Lineups({ lineups, match, ratings }: Props) {
           </div>
         ))}
       </div>
-      {isRated && <RatingsSource ratings={ratings} />}
+      {isRated && (
+        <>
+          <RatingScale />
+          <RatingsSource ratings={ratings} />
+        </>
+      )}
 
       {hasCoaches && (
         <div className="lineup-coaches-wrap">
@@ -154,6 +164,8 @@ export function Lineups({ lineups, match, ratings }: Props) {
         <PlayerSheet
           {...selected}
           ratings={ratings}
+          noRatings={noRatings}
+          isOver={isOver}
           isBest={best?.player.id === selected.player.id}
           leagueCode={match.leagueCode}
           onClose={() => setSelectedRef(null)}
@@ -283,13 +295,13 @@ function PitchPlayer({ player, shirt, rating, isBest = false, onSelect }: {
   onSelect: () => void
 }) {
   return (
-    <button className="player" onClick={onSelect} title={player.jersey ? `#${player.jersey} ${player.name}` : player.name}>
+    <button className={isBest ? 'player player--best' : 'player'} onClick={onSelect} title={player.jersey ? `#${player.jersey} ${player.name}` : player.name}>
       <span className="player__token">
         <LineupAvatar player={player} shirt={shirt} className="player__shirt" />
         <PlayerMarks player={player} className="player__marks" />
-        {typeof rating === 'number' && <RatingBadge value={rating} best={isBest} className="player__rating" />}
       </span>
       <span className="player__name">{pitchName(player)}</span>
+      {typeof rating === 'number' && <RatingBadge value={rating} best={isBest} />}
       {player.wentOffAt && <span className="player__off"><span aria-hidden>▼</span> {player.wentOffAt}</span>}
     </button>
   )
@@ -355,8 +367,8 @@ function playerStatRows(player: LineupPlayer, t: ReturnType<typeof useI18n>['t']
   const rows: [string, string | number][] = []
   const labels = t.lineups.stats
 
-  if (s.goals > 0) rows.push([labels.goals, s.goals])
-  if (s.assists > 0) rows.push([labels.assists, s.assists])
+  // Always known, and what everybody looks for first; the rest only if there is something to tell.
+  rows.push([labels.goals, s.goals], [labels.assists, s.assists])
   if (s.expectedGoals !== null && s.expectedGoals !== undefined && s.expectedGoals > 0) {
     rows.push([labels.expectedGoals, s.expectedGoals.toFixed(2)])
   }
@@ -410,8 +422,10 @@ function playerStatRows(player: LineupPlayer, t: ReturnType<typeof useI18n>['t']
 }
 
 /** One player's match: minutes and statistics. A modal dialog: Esc or a click outside closes it. */
-function PlayerSheet({ player, team, shirt, ratings, isBest, leagueCode, onClose }: Selected & {
+function PlayerSheet({ player, team, shirt, ratings, noRatings, isOver, isBest, leagueCode, onClose }: Selected & {
   ratings: MatchRatings | null
+  noRatings: NoRatingsReason | null
+  isOver: boolean
   isBest: boolean
   leagueCode: string
   onClose: () => void
@@ -466,20 +480,25 @@ function PlayerSheet({ player, team, shirt, ratings, isBest, leagueCode, onClose
               </span>
             </div>
 
-            {ratings && <PlayerRatingCard ratings={ratings} rating={ratings.players[player.id]} isBest={isBest} />}
-
-            {rows.length > 0 ? (
-              <dl className="sheet__stats">
-                {rows.map(([label, value]) => (
-                  <div key={label}>
-                    <dt>{label}</dt>
-                    <dd>{value}</dd>
-                  </div>
-                ))}
-              </dl>
-            ) : (
-              <p className="sheet__empty">{t.lineups.nothingRecorded}</p>
+            {(ratings || noRatings) && (
+              <PlayerRatingCard
+                ratings={ratings}
+                rating={ratings?.players[player.id]}
+                isBest={isBest}
+                minutes={player.minutesPlayed}
+                reason={noRatings}
+                isOver={isOver}
+              />
             )}
+
+            <dl className="sheet__stats">
+              {rows.map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
             {player.statsSource && <p className="ratings-source">{t.ratings.statsSource(t.ratings.sources[player.statsSource])}</p>}
           </>
         ) : (

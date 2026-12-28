@@ -14,11 +14,11 @@ public class ObservedTimelinesTests
     public ObservedTimelinesTests() => _observed = new ObservedTimelines(_time);
 
     /// <summary>Ten seconds after the last look, unless told otherwise.</summary>
-    private void Look(string? clock, TeamTotals home, TeamTotals? away = null, int secondsLater = 10, MatchStatus status = MatchStatus.Live)
+    private void Look(string? clock, TeamTotals home, TeamTotals? away = null, int secondsLater = 10, MatchStatus status = MatchStatus.Live, double? ball = null)
     {
         _time.Advance(TimeSpan.FromSeconds(secondsLater));
         _observed.Look(new Match("1", "tur.1", Kickoff, status, clock, new Team("1", "Home", "Home", null), new Team("2", "Away", "Away", null), new Score(0, 0),
-            Totals: new MatchTotals(home, away ?? new TeamTotals(0, 0, 0))));
+            Totals: new MatchTotals(home, away ?? new TeamTotals(0, 0, 0), ball)));
     }
 
     private MatchTimeline Timeline => _observed.Of("tur.1", "1")!;
@@ -54,8 +54,43 @@ public class ObservedTimelinesTests
     public void A_first_look_with_nothing_counted_yet_knows_the_match_from_the_start()
     {
         Look("6'", new(0, 0, 0));
+        Look("7'", new(1, 0, 0));
 
-        Assert.Equal([new SeenSpan("1'", "6'")], Timeline.Seen);
+        Assert.Equal([new SeenSpan("1'", "7'")], Timeline.Seen);
+        Assert.Equal([Action(MatchActionType.OtherShot, "7'")], Timeline.Actions);
+    }
+
+    [Fact]
+    public void Nothing_but_zeros_may_mean_that_nobody_counts_and_is_no_timeline()
+    {
+        Look("1'", new(0, 0, 0));
+        Look("2'", new(0, 0, 0));
+
+        Assert.Null(_observed.Of("tur.1", "1"));
+    }
+
+    [Fact]
+    public void Who_has_the_ball_shows_that_somebody_counts()
+    {
+        Look("1'", new(0, 0, 0));
+        Look("2'", new(0, 0, 0), ball: 55);
+
+        Assert.Equal([new SeenSpan("1'", "2'")], Timeline.Seen);
+    }
+
+    [Fact]
+    public void Counting_that_begins_late_says_nothing_about_the_time_before()
+    {
+        for (var minute = 1; minute <= 30; minute++)
+        {
+            Look($"{minute}'", new(0, 0, 0), secondsLater: 60);
+        }
+
+        Look("31'", new(1, 0, 0), secondsLater: 60);
+        Look("32'", new(2, 0, 0), secondsLater: 60);
+
+        Assert.Equal([new SeenSpan("31'", "32'")], Timeline.Seen);
+        Assert.Equal([Action(MatchActionType.OtherShot, "32'")], Timeline.Actions);
     }
 
     [Fact]
@@ -99,6 +134,51 @@ public class ObservedTimelinesTests
         Look("11'", new(1, 1, 0), new(1, 0, 0));
 
         Assert.Equal([Action(MatchActionType.ShotOnTarget, "11'"), Action(MatchActionType.OtherShot, "11'", TeamSide.Away)], Timeline.Actions);
+    }
+
+    [Fact]
+    public void What_is_taken_back_for_good_goes_and_the_next_one_counts()
+    {
+        Look("10'", new(0, 0, 0));
+        Look("11'", new(1, 1, 0), new(0, 0, 1));
+        Look("12'", new(2, 1, 0), new(0, 0, 1));
+
+        // VAR: neither the shot on target nor the corner was one.
+        for (var i = 0; i < 7; i++)
+        {
+            Look("13'", new(1, 0, 0), new(0, 0, 0));
+        }
+
+        Assert.Equal([Action(MatchActionType.OtherShot, "12'")], Timeline.Actions);
+
+        Look("15'", new(2, 1, 0), new(0, 0, 0));
+        Assert.Equal([Action(MatchActionType.OtherShot, "12'"), Action(MatchActionType.ShotOnTarget, "15'")], Timeline.Actions);
+        Assert.Equal([new SeenSpan("1'", "15'")], Timeline.Seen);
+    }
+
+    [Fact]
+    public void A_shot_on_target_can_turn_out_not_to_have_been()
+    {
+        Look("10'", new(0, 0, 0));
+        Look("11'", new(1, 1, 0));
+        for (var i = 0; i < 6; i++)
+        {
+            Look("12'", new(1, 0, 0));
+        }
+
+        Assert.Equal([Action(MatchActionType.OtherShot, "11'")], Timeline.Actions);
+    }
+
+    [Fact]
+    public void Remembers_the_ball_once_a_minute()
+    {
+        Look("1'", new(0, 0, 0));
+        Look("2'", new(0, 0, 0), ball: 61.0);
+        Look("2'", new(0, 0, 0), ball: 60.5);
+        Look("3'", new(0, 0, 0), ball: 60.5);
+        Look(null, new(0, 0, 0), status: MatchStatus.HalfTime, ball: 60.4);
+
+        Assert.Equal([new PossessionPoint("2'", 60.5), new PossessionPoint("3'", 60.5)], Timeline.Possession);
     }
 
     [Fact]

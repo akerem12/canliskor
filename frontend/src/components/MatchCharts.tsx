@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react'
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
 import { getMatchAnalysis } from '../api/http'
-import type { Match, MatchAction, MatchAnalysis, MatchDetail, MatchEvent, Side } from '../api/types'
+import type { Match, MatchAction, MatchAnalysis, MatchDetail, Side } from '../api/types'
 import { isInPlay } from '../api/types'
 import { usePolled } from '../api/usePolled'
 import type { Dictionary } from '../i18n/en'
 import { useI18n } from '../i18n/useI18n'
-import type { GoalsExpected, PlacedShot, Pressure } from '../matchAnalysis'
-import { depthOf, expectedAt, goalsExpected, isOnTarget, isShot, minuteAt, nearestShot, Pitch, placedShots, pressure, stepPath } from '../matchAnalysis'
+import type { GoalsExpected, PlacedShot } from '../matchAnalysis'
+import { depthOf, expectedAt, goalsExpected, isOnTarget, isShot, nearestShot, Pitch, placedShots, stepPath } from '../matchAnalysis'
 import type { MatchAxis } from '../matchClock'
 import { clockOf } from '../matchClock'
 import { PlayerName } from '../players/PlayerName'
@@ -17,7 +17,7 @@ import './charts.css'
 
 const WhilePlayingMs = 30_000
 
-/** The match's shots and corners as charts: pressure, expected goals and where the shots were taken, as far as each is known. */
+/** The match's shots as charts: expected goals and where they were taken, as far as each is known. */
 export function MatchCharts({ match, detail }: { match: Match; detail: MatchDetail }) {
   const { t } = useI18n()
   const { data, error } = usePolled(
@@ -30,35 +30,27 @@ export function MatchCharts({ match, detail }: { match: Match; detail: MatchDeta
   if (!data) return null
 
   const counted = detail.stats.find(stat => stat.type === 'Shots')
-  return <Charts match={match} analysis={data} events={detail.events} shots={counted ? counted.home + counted.away : null} />
+  return <Charts match={match} analysis={data} shots={counted ? counted.home + counted.away : null} />
 }
 
 /** @param shots As many as the statistics count; null if they don't say. */
-export function Charts({ match, analysis, events, shots }: { match: Match; analysis: MatchAnalysis; events: MatchEvent[]; shots: number | null }) {
+export function Charts({ match, analysis, shots }: { match: Match; analysis: MatchAnalysis; shots: number | null }) {
   const { t } = useI18n()
   const until = clockOf(match)
-  const pressed = useMemo(() => pressure(analysis, events, until), [analysis, events, until])
   const expected = useMemo(() => goalsExpected(analysis, until), [analysis, until])
-  const isObserved = analysis.source === 'Observed'
-  const isEmpty = analysis.actions.length === 0
-  // Nothing happened yet, or nobody knows when it did; only the second is worth a word. A match that is being watched
-  // has its chart from the start: it shows since when.
-  if (isEmpty && !(isObserved && until !== null)) return shots ? <p className="detail__empty">{t.analysis.noTimes}</p> : null
+  // Nothing happened yet, or nobody knows when it did; only the second is worth a word.
+  if (analysis.actions.length === 0) return shots ? <p className="detail__empty">{t.analysis.noTimes}</p> : null
 
-  const timed = analysis.actions.filter(isShot).length
   const home = placedShots(analysis.actions, 'Home')
   const away = placedShots(analysis.actions, 'Away')
   const hasPlaces = home.length + away.length > 0
 
   return (
     <>
-      <PressureChart match={match} pressure={pressed} isObserved={isObserved}>
-        {shots !== null && timed < shots && <p className="overview__note">{t.analysis.timed(timed, shots)}</p>}
-      </PressureChart>
       {expected && <ExpectedGoalsChart match={match} expected={expected} />}
       {hasPlaces && <ShotMaps match={match} home={home} away={away} />}
-      {!hasPlaces && !expected && timed > 0 && <p className="detail__empty">{t.analysis.noPlaces}</p>}
-      {!isEmpty && <ActionList match={match} analysis={analysis} />}
+      {!hasPlaces && !expected && analysis.actions.some(isShot) && <p className="detail__empty">{t.analysis.noPlaces}</p>}
+      <ActionList match={match} analysis={analysis} />
     </>
   )
 }
@@ -135,56 +127,6 @@ function MinuteChart({ axis, label, picked, onPick, className, children }: {
 }
 
 const percent = (share: number) => `${Math.round(share * 10_000) / 100}%`
-
-function PressureChart({ match, pressure: chart, isObserved, children }: { match: Match; pressure: Pressure; isObserved: boolean; children?: ReactNode }) {
-  const { t } = useI18n()
-  const [picked, setPicked] = useState<number | null>(null)
-  const { axis, minutes, peak, goals } = chart
-  const minute = picked === null ? undefined : minuteAt(chart, (picked - 0.5) / axis.length)
-  const width = 100 / axis.length
-  const height = (value: number) => (value / peak) * 46
-
-  // A goal's shot is one of the actions where they are written down; own goals never are, and counted ones have no name.
-  const goalsOf = (at: number) => goals.filter(goal => goal.at === at && (isObserved || goal.event.type === 'OwnGoal')).map(goal => goal.event)
-  const said = minute && (!minute.seen ? [t.analysis.notSeen] : [
-    ...goalsOf(minute.at).map(goal => `${teamOf(match, goal.side).shortName}: ${goal.type === 'OwnGoal' ? t.lineups.ownGoal : t.analysis.types.Goal}${goal.player ? ` (${goal.player})` : ''}`),
-    ...minute.actions.map(action => `${teamOf(match, action.side).shortName}: ${typeOf(action, t)}${action.player ? ` (${action.player})` : ''}`),
-  ])
-
-  return (
-    <section className="overview__card chart" aria-label={t.analysis.pressure}>
-      <header className="overview__head"><h3>{t.analysis.pressure}</h3><Legend match={match} /></header>
-      <MinuteChart
-        axis={axis}
-        className="chart__plot--pressure"
-        label={t.analysis.pressureLabel(match.homeTeam.name, match.awayTeam.name)}
-        picked={minute?.at ?? null}
-        onPick={setPicked}
-      >
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
-          {minutes.map(({ at, home, away, seen }) => (seen
-            ? (
-              <g key={at}>
-                {home > 0 && <rect className="chart__bar chart__bar--Home" x={(at - 1) * width + width * 0.14} width={width * 0.72} y={49 - height(home)} height={height(home)} />}
-                {away > 0 && <rect className="chart__bar chart__bar--Away" x={(at - 1) * width + width * 0.14} width={width * 0.72} y={51} height={height(away)} />}
-              </g>
-            )
-            : <rect key={at} className="chart__unseen" x={(at - 1) * width} width={width + 0.05} y={0} height={100} />))}
-          <line className="chart__zero" x1={0} x2={100} y1={50} y2={50} />
-        </svg>
-        {goals.map(({ at, event }, i) => (
-          <span key={i} className={`chart__goal chart__goal--${event.side}`} style={{ left: percent((at - 0.5) / axis.length) }}><BallIcon size={12} /></span>
-        ))}
-      </MinuteChart>
-      <p className="chart__said" aria-live="polite">
-        {minute && <><strong>{axis.clockAt(minute.at)}</strong> {said!.length > 0 ? said!.join(' · ') : t.analysis.nothing}</>}
-      </p>
-      {children}
-      <p className="overview__note">{t.analysis.pressureHow}</p>
-      {isObserved && <p className="overview__note">{t.analysis.pressureObserved}</p>}
-    </section>
-  )
-}
 
 function ExpectedGoalsChart({ match, expected }: { match: Match; expected: GoalsExpected }) {
   const { t } = useI18n()

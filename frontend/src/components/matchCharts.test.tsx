@@ -44,43 +44,29 @@ describe('the charts of a match', () => {
   })
 
   it('are all there when the source tells everything', () => {
-    const markup = show(<Charts match={match('1', 'Finished')} analysis={full} events={[goal]} shots={3} />)
+    const markup = show(<Charts match={match('1', 'Finished')} analysis={full} shots={3} />)
     const text = spoken(markup)
-    expect(text).toContain('Baskı')
     expect(text).toContain('Gol beklentisi (xG) Galatasaray 0,76 Fenerbahçe 0,04')
     expect(text).toContain('1 şutun değeri yok')
     expect(text).toContain('Galatasaray 1 şut, 1 isabetli')
     expect(text).toContain('Fenerbahçe 2 şut, 0 isabetli')
     expect(text).toContain("21' Galatasaray Gol (penaltı) Icardi 0,76")
     expect(markup.match(/class="shot shot--(goal|on|off)" cx/g)).toHaveLength(3)
-    expect(text).not.toContain('Dakikası bilinen şut')
   })
 
   it('say what they do not know when only counts were watched', () => {
     const watched = analysis({ source: 'Observed', actions: [action('ShotOnTarget', 'Home', "21'"), action('Corner', 'Away', "30'")], seen: [{ from: "20'", to: "60'" }] })
-    const markup = show(<Charts match={match('1', 'Live', { clock: "60'" })} analysis={watched} events={[goal]} shots={4} />)
-    const text = spoken(markup)
-    expect(text).toContain('Dakikası bilinen şut: 1 / 4.')
-    expect(text).toContain('Dakikalar, sunucumuzun sayının arttığını gördüğü andır')
+    const text = spoken(show(<Charts match={match('1', 'Live', { clock: "60'" })} analysis={watched} shots={4} />))
     expect(text).toContain('şutların yerini ve gol beklentisini bildirmiyor')
-    expect(markup.match(/chart__unseen/g)).toHaveLength(19)
+    expect(text).toContain("21' Galatasaray İsabetli")
     expect(text).not.toContain('Şut haritası')
     expect(text).not.toContain('Gol beklentisi (xG)')
   })
 
-  it('show from when on a match is watched, before anything has happened', () => {
-    const watched = analysis({ source: 'Observed', seen: [{ from: "20'", to: "25'" }] })
-    const markup = show(<Charts match={match('1', 'Live', { clock: "25'" })} analysis={watched} events={[]} shots={4} />)
-    expect(markup.match(/chart__unseen/g)).toHaveLength(19)
-    expect(spoken(markup)).toContain('Dakikası bilinen şut: 0 / 4.')
-    expect(markup).not.toContain('<table')
-    expect(spoken(show(<Charts match={match('1', 'Finished')} analysis={watched} events={[]} shots={4} />))).toMatch(/^Veri kaynağı bu maçta/)
-  })
-
   it('give way to a word about it if nobody knows when anything happened', () => {
-    expect(spoken(show(<Charts match={match('1', 'Finished')} analysis={analysis({ source: null })} events={[goal]} shots={20} />, 'en'))).toMatch(/^The data source doesn’t say when/)
-    expect(show(<Charts match={match('1', 'Live')} analysis={analysis({ source: null })} events={[]} shots={0} />)).toBe('')
-    expect(show(<Charts match={match('1', 'Postponed')} analysis={analysis({ source: null })} events={[]} shots={null} />)).toBe('')
+    expect(spoken(show(<Charts match={match('1', 'Finished')} analysis={analysis({ source: null })} shots={20} />, 'en'))).toMatch(/^The data source doesn’t say when/)
+    expect(show(<Charts match={match('1', 'Live')} analysis={analysis({ source: null })} shots={0} />)).toBe('')
+    expect(show(<Charts match={match('1', 'Postponed')} analysis={analysis({ source: null })} shots={null} />)).toBe('')
   })
 })
 

@@ -60,7 +60,7 @@ public class MatchRatingsWorkerTests
         var start = time.GetUtcNow();
         var ratings = new FailingRatings(time);
         var playerRatings = new PlayerRatings(Microsoft.Extensions.Options.Options.Create(new PlayerRatingOptions()), time, ratings);
-        using var worker = new MatchRatingsWorker(ratings, playerRatings, null!, null!, null!, time, NullLogger<MatchRatingsWorker>.Instance);
+        using var worker = new MatchRatingsWorker(ratings, new MatchCompletion(null!, null!, playerRatings), null!, null!, time, NullLogger<MatchRatingsWorker>.Instance);
 
         await worker.StartAsync(default);
         for (var i = 0; ratings.Rounds.Count < 4; i++)

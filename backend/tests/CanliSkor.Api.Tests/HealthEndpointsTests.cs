@@ -97,7 +97,7 @@ public class HealthEndpointsTests
     }
 
     private static WebApplicationFactory<Program> Server(UnreachableStore database, Action<IServiceCollection> configure) =>
-        new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.UseSetting("API_FOOTBALL_KEY", "").ConfigureTestServices(services =>
         {
             services.RemoveAll<IEnrichmentWarmup>();
             services.PostConfigure<FootballOptions>(options =>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { LineupPlayer, MatchLineups, MatchRatings, RatingPoint } from './api/types'
-import { bestPlayer, formatRating, formatRatingPart, historyChart, newerRatings, pointAt, ratingLevel } from './ratings'
+import { bestPlayer, formatRating, formatRatingPart, historyChart, newerRatings, pointAt, ratingBand } from './ratings'
 
 const ratings = (updatedUtc: string, overrides: Partial<MatchRatings> = {}): MatchRatings =>
   ({ source: 'ApiFootball', version: null, updatedUtc, isFinal: false, bestPlayerId: null, players: {}, ...overrides })
@@ -18,22 +18,24 @@ describe('a rating as a number', () => {
   })
 
   it('gets its colour by what is written: the border itself belongs to the better one', () => {
-    expect([10, 8, 7.9, 7, 6.9, 6, 5.9, 1].map(ratingLevel)).toEqual(['top', 'top', 'good', 'good', 'fair', 'fair', 'low', 'low'])
+    expect([10, 9, 8.9, 8, 7.9, 7, 6.9, 6.5, 6.4, 6, 5.9, 5, 4.9, 1].map(ratingBand)).toEqual([9, 9, 8, 8, 7, 7, 6.5, 6.5, 6, 6, 5, 5, 1, 1])
   })
 })
 
 describe('newerRatings', () => {
-  it('takes the later ones, whichever came first', () => {
-    const early = ratings('2026-12-27T14:20:00Z')
-    const late = ratings('2026-12-27T14:25:00.5+00:00')
+  const early = ratings('2026-12-27T14:20:00Z')
+  const late = ratings('2026-12-27T14:25:00.5+00:00')
+
+  it('takes the later ones, whichever detail they came with', () => {
     expect(newerRatings(early, late)).toBe(late)
     expect(newerRatings(late, early)).toBe(late)
   })
 
-  it('goes by what came last when there is nothing to compare', () => {
-    const known = ratings('2026-12-27T14:20:00Z')
-    expect(newerRatings(null, known)).toBe(known)
-    expect(newerRatings(known, null)).toBeNull()
+  it('goes with the newer detail when the source is another, or there is nothing to compare', () => {
+    const ours = ratings('2026-12-27T14:22:00Z', { source: 'CanliSkor', version: '2' })
+    expect(newerRatings(ours, late)).toBe(ours)
+    expect(newerRatings(early, null)).toBe(early)
+    expect(newerRatings(null, early)).toBeNull()
     expect(newerRatings(undefined, undefined)).toBeUndefined()
   })
 })

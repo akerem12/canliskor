@@ -23,6 +23,7 @@ import { MatchActions } from './MatchActions'
 import { Events } from './MatchEvents'
 import { MatchHero } from './MatchHero'
 import { MatchOverview } from './MatchOverview'
+import { Momentum } from './Momentum'
 import { Stats } from './MatchStats'
 import { Squads } from './Squads'
 import { TabBar } from './TabBar'
@@ -174,12 +175,13 @@ export function MatchPage({ leagueCode, matchId, leagueName, pushed, watchMatch,
           )}
           {opened.has('lineups') && (
             <div role="tabpanel" id={`${tabIdPrefix}-panel-lineups`} aria-labelledby={`${tabIdPrefix}-tab-lineups`} hidden={tab !== 'lineups'}>
-              <Lineups lineups={detail.lineups} match={match} ratings={detail.ratings ?? null} />
+              <Lineups lineups={detail.lineups} match={match} ratings={detail.ratings ?? null} noRatings={detail.noRatings} />
             </div>
           )}
           {opened.has('stats') && (
             <div role="tabpanel" id={`${tabIdPrefix}-panel-stats`} aria-labelledby={`${tabIdPrefix}-tab-stats`} hidden={tab !== 'stats'}>
               <div className="overview">
+                <Momentum match={match} detail={detail} />
                 {match.status !== 'Scheduled' && (
                   <Stats stats={detail.stats}><MatchCharts match={match} detail={detail} /></Stats>
                 )}

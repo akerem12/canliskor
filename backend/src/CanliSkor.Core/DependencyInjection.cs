@@ -47,6 +47,8 @@ public static class DependencyInjection
         services.AddSingleton<MatchViewerRegistry>();
         services.AddSingleton<PollSchedule>();
         services.AddSingleton<ObservedTimelines>();
+        services.AddSingleton<MatchTimelines>();
+        services.AddSingleton<MatchCompletion>();
         services.AddScoped<LiveDetailRefresher>();
         services.AddSingleton<PushSubscriberRegistry>();
         services.AddSingleton<NotificationLog>();

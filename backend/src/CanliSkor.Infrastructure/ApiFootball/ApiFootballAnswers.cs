@@ -13,8 +13,9 @@ internal sealed record ApiTeamPlayers(int TeamId, IReadOnlyList<ApiPlayer> Playe
 
 /// <param name="Name">Often with the first name cut short, e.g. "J. Doe".</param>
 /// <param name="Rating">Null without a usable one: whoever hasn't played has "0" or nothing.</param>
+/// <param name="Minutes">Null for whoever hasn't played.</param>
 /// <param name="Stats">Only the detailed (nullable) numbers are filled in. Goals, shots and cards we have from elsewhere, and sooner.</param>
-internal sealed record ApiPlayer(int Id, string Name, int? Number, decimal? Rating, PlayerMatchStats Stats);
+internal sealed record ApiPlayer(int Id, string Name, int? Number, decimal? Rating, PlayerMatchStats Stats, int? Minutes = null);
 
 /// <summary>Today's requests, as the API counts them.</summary>
 internal sealed record ApiCount(int Used, int Limit);
@@ -93,12 +94,19 @@ internal static class ApiFootballAnswers
             ? new ApiFixture(id, leagueId, season, kickoff.ToUniversalTime(), Text(Get(fixture, "status"), "short"), home, away)
             : null);
 
-    public static IReadOnlyList<ApiTeamPlayers>? Players(JsonElement root) => List(root, "response", item =>
-        Whole(Get(item, "team"), "id") is { } teamId && List(item, "players", Player) is { } players
-            ? new ApiTeamPlayers(teamId, players)
-            : null);
+    public static IReadOnlyList<ApiTeamPlayers>? Players(JsonElement root)
+    {
+        // In some matches the API leaves out a count where it has a zero in others, for all players alike. So a count that
+        // anybody in the match has is a zero for whoever played and is without it; one that nobody has wasn't taken.
+        var taken = (List(root, "response", item => List(item, "players", CountsIn)) ?? []).SelectMany(players => players).SelectMany(counts => counts).ToHashSet();
 
-    private static ApiPlayer? Player(JsonElement item)
+        return List(root, "response", item =>
+            Whole(Get(item, "team"), "id") is { } teamId && List(item, "players", player => Player(player, taken)) is { } players
+                ? new ApiTeamPlayers(teamId, players)
+                : null);
+    }
+
+    private static ApiPlayer? Player(JsonElement item, HashSet<(string Group, string Name)> taken)
     {
         var player = Get(item, "player");
         if (Whole(player, "id") is not { } id || Text(player, "name") is not { Length: > 0 } name)
@@ -106,18 +114,30 @@ internal static class ApiFootballAnswers
             return null;
         }
 
-        JsonElement? statistics = item.TryGetProperty("statistics", out var list) && list.ValueKind == JsonValueKind.Array && list.GetArrayLength() > 0
-            ? list[0]
-            : null;
+        var statistics = StatisticsOf(item);
         var games = Get(statistics, "games");
         var rating = Number(games, "rating");
-        return new ApiPlayer(id, name, Whole(games, "number"), rating is > 0 and <= 10 ? rating : null, Stats(statistics));
+        int? minutes = Whole(games, "minutes") is > 0 and var played ? played : null;
+        return new ApiPlayer(
+            id, name, Whole(games, "number"), rating is > 0 and <= 10 ? rating : null, Stats(statistics, minutes is null ? [] : taken), minutes);
     }
 
-    /// <summary>What isn't given stays null and is never taken for a zero.</summary>
-    private static PlayerMatchStats Stats(JsonElement? statistics)
+    private static readonly (string Group, string Name)[] Counts =
+    [
+        ("passes", "key"), ("tackles", "total"), ("tackles", "interceptions"), ("tackles", "blocks"),
+        ("duels", "total"), ("duels", "won"), ("dribbles", "attempts"), ("dribbles", "success"),
+    ];
+
+    private static List<(string Group, string Name)> CountsIn(JsonElement player) =>
+        [.. Counts.Where(count => Whole(Get(StatisticsOf(player), count.Group), count.Name) is not null)];
+
+    private static JsonElement? StatisticsOf(JsonElement player) =>
+        player.TryGetProperty("statistics", out var list) && list.ValueKind == JsonValueKind.Array && list.GetArrayLength() > 0 ? list[0] : null;
+
+    /// <summary>What isn't given stays null, unless it was counted for others in this match.</summary>
+    private static PlayerMatchStats Stats(JsonElement? statistics, HashSet<(string Group, string Name)> taken)
     {
-        int? Count(string group, string name) => Whole(Get(statistics, group), name) is { } count and >= 0 ? count : null;
+        int? Count(string group, string name) => (Whole(Get(statistics, group), name) ?? (taken.Contains((group, name)) ? 0 : null)) is { } count and >= 0 ? count : null;
         static int? PartOf(int? part, int? total) => part <= total ? part : null;
 
         var passes = Count("passes", "total");

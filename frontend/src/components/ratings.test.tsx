@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { LineupPlayer, MatchLineups, MatchRatings, PlayerRating, PlayerStats } from '../api/types'
+import type { LineupPlayer, MatchDetail, MatchLineups, MatchRatings, MatchStatus, NoRatingsReason, PlayerRating, PlayerStats } from '../api/types'
 import type { Language } from '../i18n/language'
 import { dictionaries } from '../i18n/language'
 import { I18nContext } from '../i18n/useI18n'
@@ -8,7 +8,7 @@ import { PlayerProfileContext } from '../players/usePlayerProfile'
 import { stubDevice } from '../testDevice'
 import { match } from '../testMatch'
 import { Lineups } from './Lineups'
-import { PlayerRatingCard } from './Ratings'
+import { BestPlayerCard, PlayerRatingCard } from './Ratings'
 
 const show = (content: React.ReactNode, language: Language = 'tr') => {
   stubDevice()
@@ -50,10 +50,10 @@ describe('ratings in the line-ups', () => {
 
   it('are a number with a colour on the pitch and on the bench, for whoever has one', () => {
     const markup = show(<Lineups lineups={lineups} match={match('1', 'Live')} ratings={theirs()} />)
-    expect(markup.match(/class="rating /g)).toHaveLength(3)
-    expect(markup).toMatch(/rating--fair player__rating"><span class="visually-hidden">puan 6,4</)
-    expect(markup).toMatch(/rating--top player__rating"><span class="visually-hidden">puan 8,2</)
-    expect(markup).toMatch(/rating--good"><span class="visually-hidden">puan 7,0</)
+    expect(markup.match(/class="rating [^"]*"><span class="visually-hidden/g)).toHaveLength(3)
+    expect(markup).toMatch(/rating--6"><span class="visually-hidden">puan 6,4</)
+    expect(markup).toMatch(/rating--8"><span class="visually-hidden">puan 8,2</)
+    expect(markup).toMatch(/rating--7"><span class="visually-hidden">puan 7,0</)
     expect(spoken(markup)).toContain('Örnek')
   })
 
@@ -68,12 +68,34 @@ describe('ratings in the line-ups', () => {
     const markup = show(<Lineups lineups={lineups} match={match('1', 'Finished')} ratings={theirs({ bestPlayerId: '10' })} />)
     expect(markup).toMatch(/<button class="best-player">.*Maçın oyuncusu.*Öztürk.*8,2/)
     expect(markup.match(/Maçın oyuncusu, puan 8,2/g)).toHaveLength(1)
+    expect(markup.match(/player--best/g)).toHaveLength(1)
+  })
+
+  it('say why there are none, and whether waiting is of any use', () => {
+    const text = (status: MatchStatus, noRatings: NoRatingsReason, language: Language = 'tr') =>
+      spoken(show(<Lineups lineups={lineups} match={match('1', status)} ratings={null} noRatings={noRatings} />, language))
+    expect(text('Live', 'TooEarly')).toContain('Oyuncu puanları ilk 15 dakikadan sonra görünür.')
+    expect(text('Finished', 'Loading')).toContain('Oyuncu puanları hazırlanıyor…')
+    expect(text('Live', 'NoStatistics')).toContain('henüz gelmedi')
+    expect(text('Finished', 'NoStatistics', 'en')).toContain("weren't counted in this match")
   })
 
   it('of our own without a single number only show in the sheets', () => {
     const markup = show(<Lineups lineups={lineups} match={match('1', 'Live')} ratings={ours({ 10: { value: null, history: [], parts: [{ kind: 'Goals', value: 1.1 }] } })} />)
     expect(markup).not.toMatch(/rating|puan/i)
   })
+})
+
+describe('the man of the match in the overview', () => {
+  const card = (overrides: Partial<MatchRatings>) => show(
+    <BestPlayerCard match={match('1', 'Finished')} detail={{ lineups, ratings: theirs(overrides) } as MatchDetail} />)
+
+  it('has the name, the team and the rating, and whose rating it is', () => {
+    const text = spoken(card({ bestPlayerId: '10', isFinal: true }))
+    expect(text).toMatch(/Maçın oyuncusu.*Öztürk.*puan 8,2.*Kaynak: API-Football · kesinleşti/)
+  })
+
+  it('is not there without one', () => expect(card({})).toBe(''))
 })
 
 describe('the rating in a player’s sheet', () => {
@@ -102,6 +124,14 @@ describe('the rating in a player’s sheet', () => {
     const markup = show(<PlayerRatingCard ratings={ours({})} rating={rating} isBest={false} />)
     expect(markup).not.toContain('class="rating ')
     expect(spoken(markup)).toBe('Maç puanı Puan için yeterli veri yok. Gol ve kartların katkısı Gol ve asist +1,10')
+  })
+
+  it('says when somebody has played too little, and when nobody has a rating', () => {
+    const none = (props: Partial<Parameters<typeof PlayerRatingCard>[0]>) =>
+      spoken(show(<PlayerRatingCard ratings={ours({})} rating={undefined} isBest={false} {...props} />))
+    expect(none({ minutes: 9 })).toBe('Maç puanı 15 dakikadan az oynadı; puan vermek için süre yetersiz.')
+    expect(none({ minutes: 90 })).toBe('Maç puanı Puan için yeterli veri yok.')
+    expect(none({ ratings: null, minutes: 90, reason: 'Loading' })).toBe('Maç puanı Oyuncu puanları hazırlanıyor…')
   })
 
   it('says so if the source has none for the player', () => {

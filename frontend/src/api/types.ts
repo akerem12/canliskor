@@ -201,10 +201,41 @@ export interface MatchDetail {
   lastUpdatedUtc: string
   /** Null if the match has none, and always while player ratings are switched off. Missing from an older server. */
   ratings?: MatchRatings | null
+  /** Why nobody has a rating. Null if somebody has, before kickoff, and while player ratings are switched off. */
+  noRatings?: NoRatingsReason | null
+  /** Null before kickoff and if nobody knows when anything happened. Missing from an older server. */
+  momentum?: MatchMomentum | null
 }
+
+/** Which side was on top, minute by minute: CanlıSkor's own reckoning. */
+export interface MatchMomentum {
+  version: string
+  /** As for the analysis. */
+  source: 'Commentary' | 'Observed'
+  /** Those begun: up to two, or four with extra time. */
+  halves: MomentumHalf[]
+  /** What went into it, in match order. */
+  actions: MomentumAction[]
+  /** Whether possession counts too. */
+  hasPossession: boolean
+}
+
+export interface MomentumHalf {
+  /** The last minute before it: 0, 45, 90 or 105. */
+  after: number
+  /** Its minutes without added time. */
+  regular: number
+  /** One value for each minute so far, added time included; null where our server wasn't looking. */
+  home: (number | null)[]
+  away: (number | null)[]
+}
+
+export type MomentumAction = Pick<MatchAction, 'type' | 'side' | 'clock' | 'player' | 'isPenalty'>
 
 /** "CanliSkor" is our own. A match's ratings are all by the same source. */
 export type RatingSource = 'ApiFootball' | 'CanliSkor'
+
+export type NoRatingsReason = 'TooEarly' | 'Loading' | 'NoStatistics'
 
 export interface MatchRatings {
   source: RatingSource

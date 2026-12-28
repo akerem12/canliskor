@@ -14,4 +14,7 @@ public interface IMatchDetailEnricher
 
     /// <summary>For the live push: adds what is known by now and never waits. Loads anew in the background when it is old.</summary>
     MatchDetail AddKnown(MatchDetail detail);
+
+    /// <summary>Whether the players' statistics haven't come yet but still may, for a page that has to say why it has none.</summary>
+    bool IsLoading(MatchDetail detail);
 }

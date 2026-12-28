@@ -13,8 +13,8 @@ public class CanliSkorRatingTests
     }
 
     /// <summary>
-    /// The Süper Lig: goals, shots and cards, and nothing else. Too little for a rating, so the goal is told as what it
-    /// is. The same for somebody who has only just come on.
+    /// A league covered in outline: goals, shots and cards, and nothing else. Too little for a rating, so the goal is told as
+    /// what it is. The same for somebody who has only just come on.
     /// </summary>
     [Theory]
     [InlineData(false, 90)]
@@ -26,7 +26,7 @@ public class CanliSkorRatingTests
         var rating = CanliSkorRating.Rate(Player(stats: stats, minutes: minutes))!;
 
         Assert.Null(rating.Value);
-        Assert.Equal([new(RatingPartKind.Goals, 1.8m), new(RatingPartKind.Discipline, -0.25m)], rating.Parts!);
+        Assert.Equal([new(RatingPartKind.Goals, 1.8m), new(RatingPartKind.Discipline, -0.2m)], rating.Parts!);
     }
 
     [Fact]
@@ -41,8 +41,8 @@ public class CanliSkorRatingTests
     {
         var rating = CanliSkorRating.Rate(Player())!;
 
-        Assert.Equal(new RatingPart(RatingPartKind.GoalsConceded, -0.08m), Assert.Single(rating.Parts!));
-        Assert.Equal(5.9m, rating.Value);
+        Assert.Equal([RatingPartKind.Passing, RatingPartKind.GoalsConceded], rating.Parts!.Select(part => part.Kind));
+        Assert.Equal(6.5m, rating.Value);
 
         // Duels that are known to have been lost do count; the same line without the numbers doesn't.
         Assert.True(CanliSkorRating.Rate(Player(stats: Quiet with { DuelsWon = 1, DuelsLost = 7 }))!.Value < rating.Value);
@@ -81,7 +81,34 @@ public class CanliSkorRatingTests
 
         IEnumerable<RatingPartKind> Kinds(PlayerMatchStats stats) => CanliSkorRating
             .Rate(Player(stats: stats with { TotalPasses = 40, AccuratePasses = 34, TotalTackles = 0 }))!
-            .Parts!.Select(part => part.Kind).Where(kind => kind != RatingPartKind.GoalsConceded);
+            .Parts!.Select(part => part.Kind).Where(kind => kind is not (RatingPartKind.GoalsConceded or RatingPartKind.Passing));
+    }
+
+    /// <summary>
+    /// The Süper Lig has tackles and clearances but no interceptions, blocks and recoveries. Somebody who does an ordinary
+    /// day's work there gets about what they would get where everything is counted.
+    /// </summary>
+    [Fact]
+    public void Where_fewer_kinds_of_defending_are_counted_less_is_needed_for_the_same()
+    {
+        var everything = Quiet with { TotalTackles = 2, TacklesWon = 1, Interceptions = 1, BlockedShots = 0, BallRecoveries = 4, Clearances = 3 };
+        var some = everything with { Interceptions = null, BlockedShots = null, BallRecoveries = null };
+
+        Assert.InRange(Defending(some) - Defending(everything), -0.1m, 0.1m);
+        // Counted and none: that does say something.
+        Assert.True(Defending(some with { Interceptions = 0, BlockedShots = 0, BallRecoveries = 0 }) < Defending(some));
+
+        decimal Defending(PlayerMatchStats stats) => Part(CanliSkorRating.Rate(Player(stats: stats)), RatingPartKind.Defending);
+    }
+
+    [Fact]
+    public void Somebody_much_of_the_game_goes_through_is_told_from_somebody_who_hardly_saw_the_ball()
+    {
+        decimal Passing(int total, int accurate) => Part(CanliSkorRating.Rate(Player(stats: Quiet with { TotalPasses = total, AccuratePasses = accurate })), RatingPartKind.Passing);
+
+        Assert.True(Passing(80, 70) > Passing(20, 17));
+        // Losing half of them is worse than having fewer.
+        Assert.True(Passing(40, 20) < Passing(25, 22));
     }
 
     [Fact]
@@ -137,7 +164,7 @@ public class CanliSkorRatingTests
 
         // A clean sheet takes the match to be earned.
         decimal CleanSheet(int minutes) => Part(CanliSkorRating.Rate(Player(position: PlayerPosition.Defender, stats: Quiet with { GoalsConceded = 0 }, minutes: minutes)), RatingPartKind.GoalsConceded);
-        Assert.Equal((0.4m, 0.2m), (CleanSheet(90), CleanSheet(45)));
+        Assert.Equal((0.3m, 0.15m), (CleanSheet(90), CleanSheet(45)));
     }
 
     [Fact]
@@ -172,19 +199,19 @@ public class CanliSkorRatingTests
 
     /// <summary>If this fails, what comes out has changed: raise <see cref="CanliSkorRating.Version"/> along with it.</summary>
     [Fact]
-    public void Version_1_is_what_it_was()
+    public void Version_2_is_what_it_was()
     {
         var forward = Quiet with
         {
-            Goals = 2, Assists = 1, Shots = 6, ShotsOnTarget = 4, KeyPasses = 3, BigChancesCreated = 2, BigChancesMissed = 1, SuccessfulDribbles = 3, TotalDribbles = 5,
+            Goals = 1, Assists = 1, Shots = 6, ShotsOnTarget = 4, KeyPasses = 3, BigChancesCreated = 2, BigChancesMissed = 1, SuccessfulDribbles = 3, TotalDribbles = 5,
             TotalPasses = 28, AccuratePasses = 21, TacklesWon = 1, BallRecoveries = 3, DuelsWon = 8, DuelsLost = 6, FoulsSuffered = 2,
         };
         var defender = Quiet with { TotalPasses = 61, AccuratePasses = 49, TacklesWon = 1, Clearances = 6, BlockedShots = 1, DuelsWon = 3, DuelsLost = 6, YellowCards = 1, FoulsCommitted = 3, GoalsConceded = 3 };
         var goalkeeper = Quiet with { TotalPasses = 25, AccuratePasses = 14, Saves = 5, BigChanceSaves = 1, GoalsPrevented = 0.7, GoalsConceded = 0 };
 
-        Assert.Equal("1", CanliSkorRating.Version);
+        Assert.Equal("2", CanliSkorRating.Version);
         Assert.Equal(
-            [9.5m, 5.1m, 7.5m],
+            [9.3m, 6.1m, 7.9m],
             new[] { Player(position: PlayerPosition.Forward, stats: forward), Player(position: PlayerPosition.Defender, stats: defender), Player(position: PlayerPosition.Goalkeeper, stats: goalkeeper) }
                 .Select(player => CanliSkorRating.Rate(player)!.Value!.Value));
     }

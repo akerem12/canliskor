@@ -12,9 +12,8 @@ namespace CanliSkor.Api.Workers;
 /// </summary>
 internal sealed partial class MatchRatingsWorker(
     IMatchRatings ratings,
-    PlayerRatings playerRatings,
+    MatchCompletion completion,
     IMatchStore store,
-    IMatchDetailEnricher enricher,
     IMatchUpdatePublisher publisher,
     TimeProvider timeProvider,
     ILogger<MatchRatingsWorker> logger) : BackgroundService
@@ -50,7 +49,7 @@ internal sealed partial class MatchRatingsWorker(
     {
         if (await store.GetDetailAsync(leagueCode, matchId, cancellationToken) is { } snapshot)
         {
-            await publisher.PublishDetailAsync(playerRatings.AddTo(snapshot with { Detail = enricher.AddKnown(snapshot.Detail) }), cancellationToken);
+            await publisher.PublishDetailAsync(completion.CompleteWithKnown(snapshot), cancellationToken);
         }
     }
 
@@ -70,6 +69,6 @@ internal static partial class MatchRatingsWarnings
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Player ratings are switched on, but {Setting} is missing or can't be a key. There are none; everything else works")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "API-Football is switched on, but {Setting} is missing or can't be a key. Its ratings are left out, ours are not")]
     private static partial void LogNoKey(ILogger logger, string setting);
 }

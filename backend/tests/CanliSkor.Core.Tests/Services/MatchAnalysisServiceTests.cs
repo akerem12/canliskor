@@ -29,7 +29,7 @@ public class MatchAnalysisServiceTests
         new MatchDetailService(
             _provider, _store, new OnDemandFetchGate(), new ProviderMisses(_time), TestOptions.Leagues("tur.1"),
             new StaticOptionsMonitor<PollingOptions>(TestOptions.Polling()), _time, NullLogger<MatchDetailService>.Instance),
-        CreateLeagues(), _observed, new HalfAGoalEach());
+        CreateLeagues(), new MatchTimelines(_observed), new HalfAGoalEach());
 
     private static Match Match(string id, Team home, Team away, Score? score, double daysAgo, MatchStatus status = MatchStatus.Finished) =>
         new(id, "tur.1", Now.AddDays(-daysAgo), status, status.IsInPlay() ? "30'" : null, home, away, score, Stage: "season");
@@ -60,7 +60,7 @@ public class MatchAnalysisServiceTests
         var service = CreateService();
         Assert.Null((await service.GetAsync("tur.1", "77"))!.Timeline);
 
-        _observed.Look(match with { Totals = MatchTotals.None });
+        _observed.Look(match with { Totals = MatchTotals.None with { HomePossession = 50 } });
         _observed.Look(match with { Clock = "31'", Totals = new MatchTotals(new TeamTotals(1, 0, 0), new TeamTotals(0, 0, 0)) });
 
         var timeline = (await service.GetAsync("tur.1", "77"))!.Timeline!;

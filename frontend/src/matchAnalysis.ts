@@ -1,85 +1,9 @@
-import type { MatchAction, MatchAnalysis, MatchEvent, Side } from './api/types'
+import type { MatchAction, MatchAnalysis, Side } from './api/types'
 import type { MatchAxis } from './matchClock'
 import { matchAxis } from './matchClock'
-import { isGoal } from './matchEvents'
 
 export const isShot = (action: MatchAction) => action.type !== 'Corner'
 export const isOnTarget = (action: MatchAction) => action.type === 'Goal' || action.type === 'ShotOnTarget'
-
-/** What an action adds to its team's pressure. The page says so next to the chart; nothing else goes into it. */
-export function pressureOf(action: MatchAction): number {
-  if (action.type === 'Corner') return 1
-  return isOnTarget(action) || action.type === 'ShotOnWoodwork' ? 3 : 2
-}
-
-/** Minutes until an action no longer counts. It loses the same part of its weight with each. */
-export const PressureFades = 5
-
-export interface PressureMinute {
-  /** The end of the minute on the axis. */
-  at: number
-  home: number
-  away: number
-  /** False if nobody was looking then: nothing is known about it, which isn't the same as nothing having happened. */
-  seen: boolean
-  /** What happened in this very minute. */
-  actions: MatchAction[]
-}
-
-export interface Pressure {
-  axis: MatchAxis
-  minutes: PressureMinute[]
-  /** The highest value of either side, at least that of one shot on target. */
-  peak: number
-  goals: { at: number; event: MatchEvent }[]
-}
-
-/**
- * How much each side pressed, minute by minute: the shots and corners of the last five minutes, the latest counting most.
- * @param until The clock the match has got to; null if it is over.
- */
-export function pressure(analysis: MatchAnalysis, events: readonly MatchEvent[], until: string | null): Pressure {
-  const goals = events.filter(isGoal)
-  const spans = analysis.source === 'Observed' ? analysis.seen : null
-  const axis = matchAxis([
-    ...analysis.actions.map(action => action.clock), ...events.map(event => event.clock), until, ...(spans ?? []).flatMap(span => [span.from, span.to]),
-  ])
-  const placed = analysis.actions.map(action => ({ action, at: axis.at(action.clock) })).filter((entry): entry is { action: MatchAction; at: number } => entry.at !== null)
-  const seen = spans?.map(({ from, to }) => ({ from: axis.at(from) ?? 0, to: axis.at(to) ?? 0 }))
-  // At the break the clock says 45, whatever was added.
-  const now = until === null ? null : axis.at(until)
-  const lastSeen = seen?.at(-1)?.to
-  // What the server saw is a little behind the clock on the page; that isn't a gap yet.
-  const isBehind = now !== null && lastSeen !== undefined && lastSeen < now && now - lastSeen <= 2
-  const end = now === null ? axis.length : Math.max(isBehind ? lastSeen : now, ...placed.map(entry => entry.at))
-
-  const minutes: PressureMinute[] = []
-  for (let at = 1; at <= end; at++) {
-    const value = (side: Side) => placed.reduce((sum, { action, at: happened }) => {
-      const age = at - happened
-      return action.side === side && age >= 0 && age < PressureFades ? sum + pressureOf(action) * (1 - age / PressureFades) : sum
-    }, 0)
-    const isSeen = seen?.some(({ from, to }) => at >= from && at <= to) ?? true
-    minutes.push({
-      at,
-      home: isSeen ? value('Home') : 0,
-      away: isSeen ? value('Away') : 0,
-      seen: isSeen,
-      actions: placed.filter(entry => entry.at === at).map(entry => entry.action),
-    })
-  }
-
-  return {
-    axis,
-    minutes,
-    peak: Math.max(3, ...minutes.flatMap(({ home, away }) => [home, away])),
-    goals: goals.map(event => ({ at: axis.at(event.clock), event })).filter((goal): goal is { at: number; event: MatchEvent } => goal.at !== null),
-  }
-}
-
-/** The minute whose bar is at this place, 0 to 1 from left to right. */
-export const minuteAt = ({ minutes, axis }: Pressure, place: number): PressureMinute | undefined =>
-  minutes[Math.min(minutes.length - 1, Math.max(0, Math.ceil(place * axis.length) - 1))]
 
 export interface GoalsExpected {
   axis: MatchAxis

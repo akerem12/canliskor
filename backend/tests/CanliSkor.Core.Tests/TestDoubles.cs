@@ -307,6 +307,8 @@ internal sealed class FakeMatchDetailEnricher : IMatchDetailEnricher
         Lineups = new MatchLineups(WithPhotos(lineups.Home), WithPhotos(lineups.Away)),
     };
 
+    public bool IsLoading(MatchDetail detail) => false;
+
     private static TeamLineup WithPhotos(TeamLineup lineup) => lineup with
     {
         Rows = [.. lineup.Rows.Select(row => (IReadOnlyList<LineupPlayer>)[.. row.Select(p => p with { PhotoUrl = Photo })])],

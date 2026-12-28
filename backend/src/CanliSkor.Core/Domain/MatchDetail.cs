@@ -9,6 +9,8 @@ namespace CanliSkor.Core.Domain;
 /// <param name="PreviousMeetings">Earlier matches between the two teams, newest first. Null means none are known.</param>
 /// <param name="Ratings">Only on the way to a page (<see cref="Services.PlayerRatings"/>). Null if there are none.</param>
 /// <param name="Timeline">Shots and corners with their minutes. Null if nothing is known about when they happened.</param>
+/// <param name="Momentum">Only on the way to a page (<see cref="Services.MatchCompletion"/>). Null if there is none.</param>
+/// <param name="NoRatings">Only on the way to a page. Null if somebody has a rating, before kickoff, and if ratings are switched off.</param>
 public sealed record MatchDetail(
     Match Match,
     IReadOnlyList<MatchEvent> Events,
@@ -17,7 +19,9 @@ public sealed record MatchDetail(
     MatchInfo? Info = null,
     IReadOnlyList<PreviousMeeting>? PreviousMeetings = null,
     MatchRatings? Ratings = null,
-    MatchTimeline? Timeline = null);
+    MatchTimeline? Timeline = null,
+    MatchMomentum? Momentum = null,
+    NoRatingsReason? NoRatings = null);
 
 /// <summary>What surrounds a match. Every part is null when the provider doesn't say.</summary>
 /// <param name="Attendance">The official crowd; null until it is reported.</param>

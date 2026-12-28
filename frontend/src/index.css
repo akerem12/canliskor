@@ -626,19 +626,35 @@ button.stadium__team:hover { background: var(--hover); }
 }
 .player__off { font-size: 0.64rem; font-weight: 600; color: #fecaca; text-shadow: 0 1px 2px rgb(0 0 0 / 0.6); }
 
-.player__rating { position: absolute; top: -5px; left: 64%; }
+/* The man of the match. */
+.player--best .player__shirt { border-color: #ffd257 !important; box-shadow: 0 0 0 2px #ffd257, 0 2px 8px rgb(0 0 0 / 0.4); }
 
-/* Player ratings. White on every ground; the number says it, the colour only helps to find it. */
+/* Player ratings. The number says it, the colour only helps to find it. Each has 4.5:1 with its number. */
 .rating {
   display: inline-flex; align-items: center; justify-content: center; gap: 2px; flex: none; min-width: 27px; height: 18px; padding: 0 4px;
   border-radius: 6px; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.5); color: #fff;
   font-size: 0.72rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums;
 }
-.rating--top { background: #1668a8; }
-.rating--good { background: #1f7a52; }
-.rating--fair { background: #4a4b52; }
-.rating--low { background: #a8481b; }
+.rating--9 { background: #8443e0; }
+.rating--8 { background: #1668b8; }
+.rating--7 { background: #1c7a3e; }
+.rating--65 { background: #93d36a; color: #10240a; }
+.rating--6 { background: #f4c724; color: #261c00; }
+.rating--5 { background: #ef8a2b; color: #2a1300; }
+.rating--1 { background: #c42b2b; }
 .rating--large { min-width: 46px; height: 30px; padding: 0 8px; border-radius: 8px; font-size: 1.1rem; }
+.rating-scale { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; margin: 12px 0 0; padding: 0; list-style: none; }
+.rating-scale .rating { min-width: 34px; font-weight: 700; }
+.no-ratings {
+  display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0 0 10px; padding: 10px 14px;
+  border: 1px dashed var(--border-strong); border-radius: 10px; font-size: 0.82rem; color: var(--muted); text-align: center;
+}
+.no-ratings svg { flex: none; }
+.motm { display: flex; align-items: center; gap: 12px; width: 100%; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; background: none; border: none; }
+.motm__who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.motm__name { overflow: hidden; text-overflow: ellipsis; font-family: var(--font-display); font-size: 1.05rem; font-weight: 700; }
+.motm:hover .motm__name { text-decoration: underline; }
+.motm__team { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--muted); }
 .ratings-source { margin: 10px 0 0; text-align: center; font-size: 0.75rem; color: var(--subtle); }
 
 .best-player {
@@ -1528,8 +1544,6 @@ main.is-loading { opacity: 0.55; transition: opacity 0.15s; }
 }
 
 @media (max-width: 370px) {
-  /* Five in a row: the last one's number has to stay on the pitch. */
-  .player__rating { left: 56%; }
   .match__when { padding: 0 3px; }
   .topbar__heading { font-size: 1.12rem; }
   .topbar__home { gap: 6px; }

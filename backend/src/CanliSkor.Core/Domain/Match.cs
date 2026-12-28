@@ -28,7 +28,8 @@ public sealed record Match(
     MatchTotals? Totals = null,
     bool IsTimeSet = true);
 
-public sealed record MatchTotals(TeamTotals Home, TeamTotals Away)
+/// <param name="HomePossession">The home team's share of the ball since kickoff, in percent. Null if it isn't said.</param>
+public sealed record MatchTotals(TeamTotals Home, TeamTotals Away, double? HomePossession = null)
 {
     public static readonly MatchTotals None = new(new TeamTotals(0, 0, 0), new TeamTotals(0, 0, 0));
 }

@@ -32,6 +32,9 @@ public sealed partial class MatchDetailService(
     /// <summary>Results are settled; this only picks up late corrections (e.g. a goal credited to another player).</summary>
     public static readonly TimeSpan FinalRefreshAfter = TimeSpan.FromHours(6);
 
+    /// <summary>Until a match has settled (<see cref="PlayerRatings.SettledAfter"/>) such corrections are to be expected.</summary>
+    public static readonly TimeSpan SettlingRefreshAfter = TimeSpan.FromMinutes(10);
+
     /// <summary>How long a detail is good for in any case, unless the scoreboard has shown something newer since.</summary>
     public static readonly TimeSpan MinRefreshInterval = TimeSpan.FromSeconds(5);
 
@@ -141,6 +144,7 @@ public sealed partial class MatchDetailService(
 
         var maxAge = match.Status switch
         {
+            MatchStatus.Finished when snapshot.FetchedAtUtc - match.KickoffUtc < PlayerRatings.SettledAfter => SettlingRefreshAfter,
             MatchStatus.Finished or MatchStatus.Postponed or MatchStatus.Cancelled => FinalRefreshAfter,
             // Also covers a match past kickoff that isn't flagged live yet.
             _ when PollingIntervalCalculator.IsActive(match, now) => pollingOptions.CurrentValue.LiveInterval,

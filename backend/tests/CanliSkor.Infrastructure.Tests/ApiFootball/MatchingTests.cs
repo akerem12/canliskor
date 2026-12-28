@@ -103,13 +103,20 @@ public class MatchingTests
     [InlineData("PST")]
     [InlineData("CANC")]
     [InlineData("ABD")]
-    [InlineData("NS")]
-    [InlineData("TBD")]
     [InlineData("AWD")]
-    [InlineData("FT")]
+    [InlineData("WO")]
     [InlineData(null)]
-    public void One_that_is_not_in_play_there_is_not_ours(string? status) =>
+    public void One_that_was_called_off_there_is_not_ours(string? status) =>
         Assert.Null(_fixtures.Find(RatingsApp.Match(), [Fixture() with { Status = status }]));
+
+    /// <summary>The day's list may be from the morning, or the match over.</summary>
+    [Theory]
+    [InlineData("NS")]
+    [InlineData("HT")]
+    [InlineData("FT")]
+    [InlineData("PEN")]
+    public void Whether_it_has_begun_there_does_not_matter(string status) =>
+        Assert.NotNull(_fixtures.Find(RatingsApp.Match(), [Fixture() with { Status = status }]));
 
     [Fact]
     public void A_postponed_match_is_found_again_once_both_know_the_new_date()

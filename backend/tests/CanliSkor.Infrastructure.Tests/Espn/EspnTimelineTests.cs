@@ -42,6 +42,30 @@ public class EspnTimelineTests
     }
 
     [Fact]
+    public void A_sentence_counts_where_its_play_is_missing_or_wrong()
+    {
+        static EspnCommentary Line(string text, string clock, double seconds, EspnCommentary? play = null) =>
+            new(play?.Play, text, Time: new EspnClock(clock, seconds));
+
+        var timeline = Map(
+            Line("Corner, Real  Sociédad. Conceded by Hugo Duro.", "45'+4'", 2700),
+            Line("Attempt saved. Luka Sucic (Real Sociedad) right footed shot from the centre of the box is saved.", "45'+5'", 2700,
+                Play("7", "shot-blocked", "45'+5'", 2700, "Valencia", "Luka Sucic", 88, 50)),
+            Line("Attempt blocked. Hugo Duro (Valencia) header from the centre of the box is blocked.", "47'", 2800),
+            Line("Attempt missed. Hugo Duro (Valencia) header is too high.", "105'+1'", 6300),
+            Line("Corner, Somebody Else. Conceded by Hugo Duro.", "50'", 3000),
+            Line("Foul by Hugo Duro (Valencia).", "51'", 3050));
+
+        Assert.Equal(
+        [
+            new MatchAction(MatchActionType.Corner, TeamSide.Away, "45'+4'"),
+            new MatchAction(MatchActionType.ShotOnTarget, TeamSide.Away, "45'+5'", "7", "Luka Sucic", null, 88, 50),
+            new MatchAction(MatchActionType.ShotBlocked, TeamSide.Home, "47'", null, "Hugo Duro"),
+            new MatchAction(MatchActionType.ShotOffTarget, TeamSide.Home, "105'+1'", null, "Hugo Duro"),
+        ], timeline!.Actions);
+    }
+
+    [Fact]
     public void Own_goals_and_the_penalty_shoot_out_are_no_shots_of_the_match()
     {
         var timeline = Map(
@@ -100,22 +124,23 @@ public class EspnTimelineTests
     }
 
     [Theory]
-    [InlineData("in", true)]
-    [InlineData("post", false)]
-    public void The_scoreboard_has_the_part_of_the_season_and_in_play_the_counts(string state, bool hasTotals)
+    [InlineData("in", "61.8", "38.2", true, 61.8)]
+    [InlineData("in", "0", "0", true, null)]
+    [InlineData("post", "61.8", "38.2", false, null)]
+    public void The_scoreboard_has_the_part_of_the_season_and_in_play_the_counts(string state, string home, string away, bool hasTotals, double? ball)
     {
-        static string Team(string side, string id, int shots) => $$"""
+        static string Team(string side, string id, int shots, string ball) => $$"""
             {"homeAway":"{{side}}","score":"0","team":{"id":"{{id}}","displayName":"T{{id}}"},
-             "statistics":[{"name":"wonCorners","displayValue":"4"},{"name":"shotsOnTarget","displayValue":"2"},{"name":"totalShots","displayValue":"{{shots}}"}]}
+             "statistics":[{"name":"possessionPct","displayValue":"{{ball}}"},{"name":"wonCorners","displayValue":"4"},{"name":"shotsOnTarget","displayValue":"2"},{"name":"totalShots","displayValue":"{{shots}}"}]}
             """;
         var scoreboard = EspnScoreboardMapper.Map(FixtureLoader.Deserialize($$$"""
             {"events":[{"id":"1","date":"2026-12-20T17:00Z","season":{"year":2026,"slug":"league-phase"},
               "status":{"displayClock":"30'","type":{"state":"{{{state}}}"}},
-              "competitions":[{"competitors":[{{{Team("home", "1", 7)}}},{{{Team("away", "2", 5)}}}]}]}]}
+              "competitions":[{"competitors":[{{{Team("home", "1", 7, home)}}},{{{Team("away", "2", 5, away)}}}]}]}]}
             """), "tur.1", new DateOnly(2026, 12, 20));
 
         var match = Assert.Single(scoreboard.Matches);
         Assert.Equal("league-phase", match.Stage);
-        Assert.Equal(hasTotals ? new MatchTotals(new TeamTotals(7, 2, 4), new TeamTotals(5, 2, 4)) : null, match.Totals);
+        Assert.Equal(hasTotals ? new MatchTotals(new TeamTotals(7, 2, 4), new TeamTotals(5, 2, 4), ball) : null, match.Totals);
     }
 }

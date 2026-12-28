@@ -3,6 +3,7 @@ using CanliSkor.Api.Hubs;
 using CanliSkor.Api.Workers;
 using CanliSkor.Core.Abstractions;
 using CanliSkor.Core.Domain;
+using CanliSkor.Core.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -31,11 +32,12 @@ public sealed class PlayerRatingsTests : IAsyncLifetime
     [Fact]
     public async Task Switched_off_the_answer_says_there_are_none()
     {
-        await using var server = new MatchEndpointsTests.Factory();
+        await using var server = new MatchEndpointsTests.Factory().WithWebHostBuilder(builder => builder.UseSetting("PlayerRatings:Own", "false"));
 
         var detail = await OpenAsync(server);
 
         Assert.Equal(JsonValueKind.Null, detail.GetProperty("ratings").ValueKind);
+        Assert.Equal(JsonValueKind.Null, detail.GetProperty("noRatings").ValueKind);
         Assert.Equal(JsonValueKind.Null, Striker(detail).GetProperty("statsSource").ValueKind);
     }
 
@@ -60,11 +62,13 @@ public sealed class PlayerRatingsTests : IAsyncLifetime
     [Fact]
     public async Task Our_own_says_what_it_is_and_gives_no_number_without_enough_data()
     {
-        await using var server = new MatchEndpointsTests.Factory().WithWebHostBuilder(builder => builder.UseSetting("PlayerRatings:Own", "true"));
+        await using var server = new MatchEndpointsTests.Factory();
 
-        var ratings = (await OpenAsync(server)).GetProperty("ratings");
+        var detail = await OpenAsync(server);
+        var ratings = detail.GetProperty("ratings");
 
-        Assert.Equal(("CanliSkor", "1"), (ratings.GetProperty("source").GetString(), ratings.GetProperty("version").GetString()));
+        Assert.Equal("NoStatistics", detail.GetProperty("noRatings").GetString());
+        Assert.Equal(("CanliSkor", CanliSkorRating.Version), (ratings.GetProperty("source").GetString(), ratings.GetProperty("version").GetString()));
         var striker = ratings.GetProperty("players").GetProperty("9");
         Assert.Equal(JsonValueKind.Null, striker.GetProperty("value").ValueKind);
         // The goal was a penalty, which the events tell.

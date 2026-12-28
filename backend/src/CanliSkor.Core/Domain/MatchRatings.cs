@@ -5,6 +5,7 @@ namespace CanliSkor.Core.Domain;
 /// <param name="IsFinal">Looked at again some time after the match, so they aren't expected to change any more.</param>
 /// <param name="ByPlayer">By our own player id. Whoever can't be told for certain, or didn't play, is left out.</param>
 /// <param name="BestPlayerId">Man of the match, see <see cref="Services.BestPlayer"/>. Null if there is none.</param>
+/// <param name="IsThin">Too few of those who played are rated for these to go before ratings of our own.</param>
 public sealed record MatchRatings(
     string LeagueCode,
     string MatchId,
@@ -12,7 +13,24 @@ public sealed record MatchRatings(
     DateTimeOffset UpdatedAtUtc,
     bool IsFinal,
     IReadOnlyDictionary<string, PlayerRating> ByPlayer,
-    string? BestPlayerId = null);
+    string? BestPlayerId = null,
+    bool IsThin = false)
+{
+    public bool HasAny => ByPlayer.Values.Any(player => player.Value is not null);
+}
+
+/// <summary>Why nobody in a match that has begun has a rating.</summary>
+public enum NoRatingsReason
+{
+    /// <summary>So early in a match any number would be a guess.</summary>
+    TooEarly,
+
+    /// <summary>The players' statistics are being loaded.</summary>
+    Loading,
+
+    /// <summary>Nobody has the statistics it takes, as yet or at all.</summary>
+    NoStatistics,
+}
 
 public enum RatingSource
 {

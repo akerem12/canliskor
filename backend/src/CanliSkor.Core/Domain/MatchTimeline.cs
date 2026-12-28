@@ -9,7 +9,9 @@ namespace CanliSkor.Core.Domain;
 /// For <see cref="TimelineSource.Observed"/>: the parts of the match in which somebody was looking, in order. Nothing is
 /// known about the time between them. Empty for <see cref="TimelineSource.Commentary"/>, which has the whole match.
 /// </param>
-public sealed record MatchTimeline(TimelineSource Source, IReadOnlyList<MatchAction> Actions, IReadOnlyList<SeenSpan> Seen);
+/// <param name="Possession">What the scoreboard said about the ball while we were looking, one a minute at most. Null if nothing.</param>
+public sealed record MatchTimeline(
+    TimelineSource Source, IReadOnlyList<MatchAction> Actions, IReadOnlyList<SeenSpan> Seen, IReadOnlyList<PossessionPoint>? Possession = null);
 
 public enum TimelineSource
 {
@@ -25,6 +27,9 @@ public enum TimelineSource
 
 /// <summary>From one match clock to another, e.g. "12'" to "45'+2'".</summary>
 public sealed record SeenSpan(string From, string To);
+
+/// <param name="Home">The home team's share of the ball from kickoff until then, in percent.</param>
+public sealed record PossessionPoint(string Clock, double Home);
 
 /// <param name="Clock">Match minute as displayed, e.g. "57'" or "45'+2'".</param>
 /// <param name="Side">The team going forward.</param>
@@ -45,6 +50,12 @@ public sealed record MatchAction(
     double? ExpectedGoals = null)
 {
     public bool IsShot => Type != MatchActionType.Corner;
+
+    /// <summary>
+    /// Whether a shot was taken from inside the penalty area, whose lines are at the same figures in every match. Null if
+    /// its place isn't known.
+    /// </summary>
+    public bool? IsInBox => IsShot && X is { } x && Y is { } y ? x >= 83 && y is >= 21 and <= 79 : null;
 }
 
 public enum MatchActionType

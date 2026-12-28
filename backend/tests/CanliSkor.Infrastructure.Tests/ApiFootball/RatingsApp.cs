@@ -79,7 +79,7 @@ internal sealed class RatingsApp : IAsyncDisposable, ILoggerProvider, ILogger
         Site.Teams[fixture] =
         [
             FakeApiFootball.Team(998,
-                FakeApiFootball.Player(offset + 11, "I. Caglayan", 1, text), FakeApiFootball.Player(offset + 12, "Gokhan Ozturk", 10, text), FakeApiFootball.Player(offset + 13, "U. Şahin", 17, "0")),
+                FakeApiFootball.Player(offset + 11, "I. Caglayan", 1, text), FakeApiFootball.Player(offset + 12, "Gokhan Ozturk", 10, text), FakeApiFootball.Player(offset + 13, "U. Şahin", 17, "0", minutes: null)),
             FakeApiFootball.Team(607,
                 FakeApiFootball.Player(offset + 21, "Joao Exemplo", 1, text), FakeApiFootball.Player(offset + 22, "A. Örnek", 10, text)),
         ];

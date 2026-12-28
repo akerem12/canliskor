@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using CanliSkor.Core.Abstractions;
 using CanliSkor.Core.Domain;
+using CanliSkor.Core.Services;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 
@@ -8,11 +9,13 @@ namespace CanliSkor.Infrastructure;
 
 /// <summary>What was found for one match. Players are known by their id.</summary>
 /// <param name="Stats">Only the detailed (nullable) numbers are used; goals, cards and the like come from the match itself.</param>
+/// <param name="IsPostponed">Whether <paramref name="Stats"/> are missing because the server has asked enough for this minute.</param>
 internal sealed record MatchExtras(
     IReadOnlyDictionary<string, string> Photos,
     IReadOnlyDictionary<string, PlayerMatchStats> Stats,
     CoachInfo? HomeCoach,
-    CoachInfo? AwayCoach);
+    CoachInfo? AwayCoach,
+    bool IsPostponed = false);
 
 internal interface IMatchExtrasLoader
 {
@@ -36,8 +39,23 @@ internal sealed partial class MatchDetailEnricher(
 
     public static readonly TimeSpan FinalRefreshAfter = TimeSpan.FromHours(6);
 
-    /// <summary>After a load that failed or brought no statistics.</summary>
+    /// <summary>In the first hour after a match numbers are still being corrected; the rating made of them is final only then.</summary>
+    public static readonly TimeSpan SettlingRefreshAfter = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// After a load that failed or left out some of the players' statistics. Twice as long after each further one: some
+    /// matches never have them.
+    /// </summary>
     public static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(2);
+
+    /// <summary>After a load for which this minute had no room. That is no failure, and says nothing about the match.</summary>
+    public static readonly TimeSpan PostponedFor = TimeSpan.FromSeconds(10);
+
+    /// <summary>So many of those who played have to have their statistics.</summary>
+    private const double LeastCoverage = 0.9;
+
+    /// <summary>After so many loads in vain nobody is told to wait any more.</summary>
+    private const int MostTries = 3;
 
     /// <summary>How long opening a page waits. What comes later is there for the next request or live push.</summary>
     public static readonly TimeSpan MaxWait = TimeSpan.FromSeconds(5);
@@ -59,12 +77,12 @@ internal sealed partial class MatchDetailEnricher(
         }
 
         var known = Known(detail);
-        if (!IsFresh(known, detail.Match.Status))
+        if (!IsFresh(known, detail.Match))
         {
             var load = StartLoad(detail);
 
             // Old numbers do for a match in play, where new ones follow soon. Those of a match that has ended since don't.
-            if (known is null || (!detail.Match.Status.IsInPlay() && known.Phase != PhaseOf(detail.Match.Status)))
+            if (known is null || known.IsPostponed || (!detail.Match.Status.IsInPlay() && known.Phase != PhaseOf(detail.Match.Status)))
             {
                 try
                 {
@@ -88,13 +106,16 @@ internal sealed partial class MatchDetailEnricher(
         }
 
         var known = Known(detail);
-        if (!IsFresh(known, detail.Match.Status))
+        if (!IsFresh(known, detail.Match))
         {
             _ = StartLoad(detail);
         }
 
         return Add(detail, known?.Extras);
     }
+
+    public bool IsLoading(MatchDetail detail) =>
+        detail.Lineups is not null && (Known(detail) is not { } known || known.IsPostponed || (known.Failures is > 0 and < MostTries));
 
     /// <summary>The returned task never fails.</summary>
     private Task StartLoad(MatchDetail detail)
@@ -110,9 +131,11 @@ internal sealed partial class MatchDetailEnricher(
             await _loads.WaitAsync(_stopping.Token);
             try
             {
-                var before = Known(detail)?.Extras ?? Nothing;
+                var known = Known(detail);
+                var before = known?.Extras ?? Nothing;
                 var extras = before;
                 var complete = false;
+                var postponed = false;
                 try
                 {
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
@@ -125,14 +148,18 @@ internal sealed partial class MatchDetailEnricher(
                         Merge(before.Stats, loaded.Stats),
                         loaded.HomeCoach ?? before.HomeCoach,
                         loaded.AwayCoach ?? before.AwayCoach);
-                    complete = detail.Match.Status == MatchStatus.Scheduled || loaded.Stats.Count > 0;
+                    postponed = loaded.IsPostponed;
+                    complete = detail.Match.Status == MatchStatus.Scheduled
+                        || (loaded.Stats.Count > 0 && loaded.Stats.Count >= detail.Lineups!.All().Count(player => player.MinutesPlayed is not null) * LeastCoverage);
                 }
                 catch (Exception ex) when (!_stopping.IsCancellationRequested)
                 {
                     LogLoadFailed(ex, detail.Match.Id);
                 }
 
-                cache.Set(key, new Entry(extras, PhaseOf(detail.Match.Status), complete, timeProvider.GetUtcNow()), new MemoryCacheEntryOptions
+                var phase = PhaseOf(detail.Match.Status);
+                var failures = complete ? 0 : (known?.Phase == phase ? known.Failures : 0) + (postponed ? 0 : 1);
+                cache.Set(key, new Entry(extras, phase, failures, timeProvider.GetUtcNow(), postponed), new MemoryCacheEntryOptions
                 {
                     AbsoluteExpirationRelativeToNow = TimeSpan.FromDays(1),
                     Size = 2,
@@ -155,9 +182,9 @@ internal sealed partial class MatchDetailEnricher(
 
     private Entry? Known(MatchDetail detail) => cache.Get<Entry>(Key(detail));
 
-    private bool IsFresh(Entry? entry, MatchStatus status)
+    private bool IsFresh(Entry? entry, Match match)
     {
-        var phase = PhaseOf(status);
+        var phase = PhaseOf(match.Status);
         if (entry is null || entry.Phase != phase)
         {
             return false;
@@ -165,9 +192,12 @@ internal sealed partial class MatchDetailEnricher(
 
         var refreshAfter = phase switch
         {
-            _ when !entry.Complete => RetryAfter,
+            _ when entry.IsPostponed => PostponedFor,
+            // In play they may begin to come any time.
+            _ when entry.Failures > 0 => RetryAfter * Math.Pow(2, Math.Min(entry.Failures - 1, phase == Phase.InPlay ? 2 : 6)),
             Phase.Before => ScheduledRefreshAfter,
             Phase.InPlay => LiveRefreshAfter,
+            _ when entry.LoadedAt - match.KickoffUtc < PlayerRatings.SettledAfter => SettlingRefreshAfter,
             _ => FinalRefreshAfter,
         };
         return timeProvider.GetUtcNow() - entry.LoadedAt < refreshAfter;
@@ -225,7 +255,8 @@ internal sealed partial class MatchDetailEnricher(
         Over,
     }
 
-    private sealed record Entry(MatchExtras Extras, Phase Phase, bool Complete, DateTimeOffset LoadedAt);
+    /// <param name="Failures">How many loads in a row were not complete, this one included.</param>
+    private sealed record Entry(MatchExtras Extras, Phase Phase, int Failures, DateTimeOffset LoadedAt, bool IsPostponed);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Loading photos and player statistics of match {MatchId} failed; the page goes without")]
     private partial void LogLoadFailed(Exception exception, string matchId);

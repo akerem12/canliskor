@@ -189,8 +189,32 @@ public class ApiFootballClientTests
         app.Site.Instead = (_, _) => Task.FromResult<HttpResponseMessage?>(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
 
         Assert.Null((await app.Client.GetPlayersAsync(1, keep: 0, default)).Value);
-        Assert.Null((await app.Client.GetLiveFixturesAsync(keep: 0, default)).Value);
+        Assert.Null((await app.Client.GetFixturesAsync(new DateOnly(2026, 12, 27), keep: 0, default)).Value);
         Assert.DoesNotContain(app.Log, line => line.Contains("personal", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Seen in both forms: zeros in the Premier League of 2026, nothing at all in the Süper Lig of 2024.</summary>
+    [Fact]
+    public async Task A_count_left_out_for_some_is_a_zero_and_one_left_out_for_all_is_unknown()
+    {
+        await using var app = await KnowingTheCount();
+        app.Site.Instead = (_, _) => Task.FromResult<HttpResponseMessage?>(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""
+                {"errors":[],"response":[{"team":{"id":1},"players":[
+                  {"player":{"id":1,"name":"Two tackles"},"statistics":[{"games":{"minutes":90,"rating":"6.9"},"tackles":{"total":2,"blocks":null},"passes":{"total":30,"accuracy":"20"}}]},
+                  {"player":{"id":2,"name":"None"},"statistics":[{"games":{"minutes":90,"rating":"6.7"},"tackles":{"total":null,"blocks":null},"passes":{"total":null}}]},
+                  {"player":{"id":3,"name":"On the bench"},"statistics":[{"games":{"minutes":null,"rating":null},"tackles":{"total":null}}]}]}]}
+                """),
+        });
+
+        var players = (await app.Client.GetPlayersAsync(1, keep: 0, default)).Value!.Single().Players;
+
+        Assert.Equal([2, 0, null], players.Select(player => player.Stats.TotalTackles));
+        Assert.All(players, player => Assert.Null(player.Stats.BlockedShots));
+        // Nobody plays without a pass: none told means not known.
+        Assert.Null(players[1].Stats.TotalPasses);
+        Assert.Equal([90, 90, null], players.Select(player => player.Minutes));
     }
 
     [Fact]

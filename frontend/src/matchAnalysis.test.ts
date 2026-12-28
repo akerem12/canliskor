@@ -1,58 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import type { MatchAction, MatchAnalysis, MatchEvent } from './api/types'
-import { depthOf, expectedAt, goalsExpected, minuteAt, nearestShot, placedShots, pressure, pressureOf, stepPath } from './matchAnalysis'
+import type { MatchAction, MatchAnalysis } from './api/types'
+import { depthOf, expectedAt, goalsExpected, nearestShot, placedShots, stepPath } from './matchAnalysis'
 
 const action = (type: MatchAction['type'], side: MatchAction['side'], clock: string, more: Partial<MatchAction> = {}): MatchAction => ({
   type, side, clock, player: null, playerId: null, x: null, y: null, isPenalty: false, expectedGoals: null, ...more,
 })
 const written = (...actions: MatchAction[]): MatchAnalysis => ({ source: 'Commentary', actions, seen: [], lastUpdatedUtc: '' })
-const counted = (seen: MatchAnalysis['seen'], ...actions: MatchAction[]): MatchAnalysis => ({ source: 'Observed', actions, seen, lastUpdatedUtc: '' })
-const goal = (side: MatchEvent['side'], clock: string): MatchEvent => ({ type: 'Goal', side, clock, player: null, relatedPlayer: null, playerId: null, relatedPlayerId: null })
-
-describe('pressure', () => {
-  it('weighs what happened as the page says', () => {
-    expect((['Goal', 'ShotOnTarget', 'ShotOnWoodwork', 'ShotOffTarget', 'ShotBlocked', 'OtherShot', 'Corner'] as const).map(type => pressureOf(action(type, 'Home', "1'"))))
-      .toEqual([3, 3, 3, 2, 2, 2, 1])
-  })
-
-  it('fades over five minutes and adds up', () => {
-    const { minutes } = pressure(written(action('ShotOnTarget', 'Home', "10'"), action('Corner', 'Home', "12'"), action('ShotBlocked', 'Away', "10'")), [], null)
-    expect(minutes[8]).toMatchObject({ at: 9, home: 0, away: 0 })
-    expect(minutes[9].home).toBeCloseTo(3)
-    expect(minutes[9].away).toBeCloseTo(2)
-    expect(minutes[11].home).toBeCloseTo(3 * 0.6 + 1)
-    expect(minutes[13].home).toBeCloseTo(3 * 0.2 + 0.6)
-    expect(minutes[14].home).toBeCloseTo(0.4)
-    expect(minutes[16].home).toBe(0)
-  })
-
-  it('goes as far as the match has got', () => {
-    expect(pressure(written(action('Corner', 'Home', "3'")), [], "20'").minutes).toHaveLength(20)
-    expect(pressure(written(action('Corner', 'Home', "3'")), [], null).minutes).toHaveLength(90)
-    // The clock stands at 45 during the break, whatever was added.
-    expect(pressure(written(action('Corner', 'Home', "45'+2'")), [], "45'").minutes).toHaveLength(47)
-  })
-
-  it('knows nothing about the minutes nobody saw', () => {
-    const { minutes } = pressure(counted([{ from: "20'", to: "45'" }, { from: "46'", to: "60'" }], action('ShotOnTarget', 'Home', "21'")), [], "60'")
-    expect(minutes.filter(minute => !minute.seen).map(minute => minute.at)).toEqual(Array.from({ length: 19 }, (_, i) => i + 1))
-    expect(minutes[20].home).toBeCloseTo(3)
-  })
-
-  it('ends with what was seen last if that is hardly behind the clock', () => {
-    const watched = counted([{ from: "1'", to: "39'" }], action('Corner', 'Home', "3'"))
-    expect(pressure(watched, [], "40'").minutes).toHaveLength(39)
-    expect(pressure(watched, [], "44'").minutes.filter(minute => !minute.seen).map(minute => minute.at)).toEqual([40, 41, 42, 43, 44])
-  })
-
-  it('marks the goals and finds the minute that is pointed at', () => {
-    const chart = pressure(written(action('Corner', 'Home', "3'")), [goal('Away', "45'+1'")], null)
-    expect(chart.goals).toEqual([{ at: 46, event: goal('Away', "45'+1'") }])
-    expect(minuteAt(chart, 0)?.at).toBe(1)
-    expect(minuteAt(chart, 2.5 / 91)).toMatchObject({ at: 3, actions: [{ type: 'Corner' }] })
-    expect(minuteAt(chart, 1)?.at).toBe(91)
-  })
-})
 
 describe('goalsExpected', () => {
   const analysis = written(

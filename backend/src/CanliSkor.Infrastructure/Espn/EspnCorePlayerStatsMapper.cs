@@ -6,6 +6,32 @@ namespace CanliSkor.Infrastructure.Espn;
 /// <summary>Merges rich Opta-level per-player statistics from ESPN's Core API into <see cref="PlayerMatchStats"/>.</summary>
 internal static class EspnCorePlayerStatsMapper
 {
+    private static readonly IReadOnlyList<(Func<PlayerMatchStats, int?> Of, Func<PlayerMatchStats, PlayerMatchStats> WithZero)> Counts =
+    [
+        (stats => stats.KeyPasses, stats => stats with { KeyPasses = 0 }),
+        (stats => stats.TotalDribbles, stats => stats with { TotalDribbles = 0, SuccessfulDribbles = 0 }),
+        (stats => stats.Interceptions, stats => stats with { Interceptions = 0 }),
+        (stats => stats.BlockedShots, stats => stats with { BlockedShots = 0 }),
+        (stats => stats.BallRecoveries, stats => stats with { BallRecoveries = 0 }),
+        (stats => stats.DuelsWon, stats => stats with { DuelsWon = 0 }),
+        (stats => stats.DuelsLost, stats => stats with { DuelsLost = 0 }),
+    ];
+
+    /// <summary>
+    /// ESPN sends a zero both for "none" and for "not counted in this league", so <see cref="Merge"/> takes no zero at its
+    /// word. Seen together the players of a match tell the two apart: what anybody has was counted for everybody.
+    /// </summary>
+    public static IReadOnlyDictionary<string, PlayerMatchStats> WithZeros(IReadOnlyDictionary<string, PlayerMatchStats> players)
+    {
+        var counted = Counts.Where(count => players.Values.Any(stats => count.Of(stats) is not null)).ToList();
+        return players.ToDictionary(
+            player => player.Key,
+            player => player.Value.TotalPasses is null
+                ? player.Value
+                : counted.Aggregate(player.Value, (stats, count) => count.Of(stats) is null ? count.WithZero(stats) : stats),
+            StringComparer.Ordinal);
+    }
+
     public static PlayerMatchStats Merge(PlayerMatchStats existing, JsonElement root)
     {
         if (!root.TryGetProperty("splits", out var splits)
@@ -80,17 +106,11 @@ internal static class EspnCorePlayerStatsMapper
             || Get("effectiveTackles") > 0
             || Get("totalTackles") > 0
             || Get("totalClearance") > 0
-            || Get("outfielderBlock") > 0
-            || Get("blockedShots") > 0;
+            || Get("outfielderBlock") > 0;
 
         int? tacklesWon = hasAnyDefense && map.TryGetValue("effectiveTackles", out var tw) ? (int)Math.Round(tw) : null;
         int? totalTackles = hasAnyDefense && map.TryGetValue("totalTackles", out var tt) ? (int)Math.Round(tt) : null;
         int? clearances = hasAnyDefense && map.TryGetValue("totalClearance", out var cl) ? (int)Math.Round(cl) : null;
-        int? blockedShots = null;
-        if (hasAnyDefense && (map.ContainsKey("outfielderBlock") || map.ContainsKey("blockedShots")))
-        {
-            blockedShots = (int)Math.Round(Math.Max(Get("outfielderBlock"), Get("blockedShots")));
-        }
 
         return existing with
         {
@@ -111,7 +131,8 @@ internal static class EspnCorePlayerStatsMapper
             TotalTackles = totalTackles,
             Interceptions = IntWhenTracked("interceptions"),
             Clearances = clearances,
-            BlockedShots = blockedShots,
+            // Not "blockedShots": listed under defending, but it is the player's own shots that somebody else blocked.
+            BlockedShots = IntWhenTracked("outfielderBlock"),
             BallRecoveries = IntWhenTracked("ballRecovery"),
             DuelsWon = IntWhenTracked("duelsWon", "duels"),
             DuelsLost = IntWhenTracked("duelsLost", "duels"),

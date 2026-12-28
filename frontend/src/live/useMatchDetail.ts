@@ -13,10 +13,14 @@ import type { WatchMatch } from './useLiveScores'
 export function newerDetail(current: MatchDetail | null, incoming: MatchDetail): MatchDetail {
   if (!current) return incoming
 
-  const newer = Date.parse(current.lastUpdatedUtc) > Date.parse(incoming.lastUpdatedUtc) ? current : incoming
-  const ratings = newer.ratings && newerRatings(current.ratings, incoming.ratings)
-  return ratings && ratings !== newer.ratings ? { ...newer, ratings } : newer
+  const [newer, older] = Date.parse(current.lastUpdatedUtc) > Date.parse(incoming.lastUpdatedUtc) ? [current, incoming] : [incoming, current]
+  const ratings = newerRatings(newer.ratings, older.ratings)
+  return ratings !== newer.ratings ? { ...newer, ratings } : newer
 }
+
+/** Of a match that is over nothing may be pushed, so a page opened before the players' statistics were there asks again. */
+const AskAgainAfter = 8_000
+const MostAsked = 15
 
 interface DetailState {
   key: string
@@ -98,6 +102,19 @@ export function useMatchDetail(leagueCode: string, matchId: string, pushed: Matc
     }),
     [leagueCode, matchId, matchKey, watchMatch],
   )
+
+  const detail = state.key === matchKey ? state.detail : null
+  const isWaiting = detail?.noRatings === 'Loading' && detail.match.status === 'Finished'
+  const askedRef = useRef({ key: matchKey, times: 0 })
+  useEffect(() => {
+    if (askedRef.current.key !== matchKey) askedRef.current = { key: matchKey, times: 0 }
+    if (!isWaiting || askedRef.current.times >= MostAsked) return
+    const timer = setTimeout(() => {
+      askedRef.current.times++
+      setRefreshTick(n => n + 1)
+    }, AskAgainAfter)
+    return () => clearTimeout(timer)
+  }, [matchKey, isWaiting, detail])
 
   const retry = useCallback(() => {
     setState({ key: matchKey, detail: null, error: null })

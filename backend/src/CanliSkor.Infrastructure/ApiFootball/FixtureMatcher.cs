@@ -14,7 +14,8 @@ internal sealed class FixtureMatcher
     /// </summary>
     public static readonly TimeSpan Tolerance = TimeSpan.FromHours(3);
 
-    private static readonly HashSet<string> InPlay = new(StringComparer.Ordinal) { "1H", "HT", "2H", "ET", "BT", "P", "INT", "SUSP", "LIVE" };
+    /// <summary>Not played, or not to its end. Any other state will do: the list may be hours older than the match.</summary>
+    private static readonly HashSet<string> CalledOff = new(StringComparer.Ordinal) { "PST", "CANC", "ABD", "AWD", "WO" };
 
     /// <summary>
     /// ESPN's team ids and the API's, seen in answers of both. A team that isn't here is told by its name the first
@@ -37,7 +38,7 @@ internal sealed class FixtureMatcher
     };
 
     /// <summary>Not thread-safe: it learns.</summary>
-    /// <param name="fixtures">Matches in play, as the API lists them.</param>
+    /// <param name="fixtures">The matches of a day, as the API lists them.</param>
     public ApiFixture? Find(Match match, IReadOnlyList<ApiFixture> fixtures)
     {
         if (!ApiFootballOptions.LeagueIds.TryGetValue(match.LeagueCode, out var leagueId))
@@ -48,7 +49,7 @@ internal sealed class FixtureMatcher
         var fitting = fixtures.Where(fixture =>
             fixture.LeagueId == leagueId
             && fixture.Season == SeasonOf(match.KickoffUtc)
-            && fixture.Status is { } status && InPlay.Contains(status)
+            && fixture.Status is { } status && !CalledOff.Contains(status)
             && IsSameTime(match, fixture)
             && IsSameTeam(match.HomeTeam, fixture.Home)
             && IsSameTeam(match.AwayTeam, fixture.Away)).Take(2).ToList();

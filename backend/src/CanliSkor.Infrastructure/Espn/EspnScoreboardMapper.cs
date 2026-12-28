@@ -59,10 +59,21 @@ internal static class EspnScoreboardMapper
             // A season has hundreds of matches and one or a few of these names.
             Stage: string.IsNullOrEmpty(e.Season?.Slug) ? null : string.Intern(e.Season.Slug),
             Totals: status.IsInPlay() && TotalsOf(home) is { } homeTotals && TotalsOf(away) is { } awayTotals
-                ? new MatchTotals(homeTotals, awayTotals)
+                ? new MatchTotals(homeTotals, awayTotals, PossessionOf(home, away))
                 : null,
             // Whatever has begun had a time.
             IsTimeSet: started || competition?.TimeValid != false);
+    }
+
+    /// <returns>The home team's share. Null in the first moments, when both have nothing, and if the two don't make a whole.</returns>
+    private static double? PossessionOf(EspnCompetitor home, EspnCompetitor away)
+    {
+        static double? Of(EspnCompetitor competitor) =>
+            double.TryParse(competitor.Statistics?.FirstOrDefault(s => s.Name == "possessionPct")?.DisplayValue, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value)
+                ? value
+                : null;
+
+        return Of(home) is { } ours && Of(away) is { } theirs && Math.Abs(ours + theirs - 100) <= 1 ? ours : null;
     }
 
     /// <returns>Null unless all of them are there.</returns>

@@ -36,10 +36,12 @@ public class FavoritePlayerTests
         Assert.Equal(["9 []"], await PlayersAsync(phone));
     }
 
-    [PostgresFact]
-    public async Task Names_come_from_the_data_source_and_the_list_does_not_wait_for_them()
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Names_come_from_the_data_source_and_the_list_does_not_wait_for_them(bool hasRatings)
     {
-        await using var site = await AccountSite.StartAsync();
+        await using var site = await AccountSite.StartAsync(("PlayerRatings:Own", hasRatings.ToString()));
         var browser = await site.SignedInAsync(Ada);
         await SetAsync(browser, "9", new { leagueCode = "tur.1", name = "<b>Somebody</b>" });
 
@@ -49,7 +51,8 @@ public class FavoritePlayerTests
         using var asked = await browser.PostAsync("/api/players", new { players = new[] { new { playerId = "9", leagueCode = "tur.1" }, new { playerId = "404", leagueCode = "tur.1" } } });
         var known = await asked.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Icardi", Assert.Single(known.GetProperty("players").EnumerateArray()).GetProperty("name").GetString());
-        Assert.False(known.GetProperty("ratings").GetBoolean());
+        // Without any, the notifications about them can't be chosen.
+        Assert.Equal(hasRatings, known.GetProperty("ratings").GetBoolean());
 
         var after = Assert.Single((await browser.ReadAsync("/api/me/favorites")).GetProperty("players").EnumerateArray());
         Assert.Equal(("Icardi", "Galatasaray"), (after.GetProperty("name").GetString(), after.GetProperty("team").GetProperty("name").GetString()));

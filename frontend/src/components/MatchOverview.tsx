@@ -7,9 +7,11 @@ import { formatDate, formatDateWithWeekday, formatKickoff, isTimeSet } from '../
 import { HiddenScore, TeamLogo } from './common'
 import { CalendarIcon, MapPinIcon, StadiumIcon, UsersIcon, WhistleIcon } from './Icons'
 import { MatchSummary } from './MatchSummary'
+import { Momentum } from './Momentum'
 import { OddsBoard } from './Odds'
+import { BestPlayerCard } from './Ratings'
 
-/** The match at a glance: events, odds, the two teams' earlier meetings, and when and where it is played. */
+/** The match at a glance: who is on top, the man of the match, events, odds, the two teams' earlier meetings, and when and where it is played. */
 export function MatchOverview({ detail, match, events, eventsFirst = false }: {
   detail: MatchDetail
   match: Match
@@ -21,6 +23,8 @@ export function MatchOverview({ detail, match, events, eventsFirst = false }: {
   const summary = <MatchSummary match={match} detail={detail} />
   return (
     <div className="overview">
+      <Momentum match={match} detail={detail} />
+      <BestPlayerCard match={match} detail={detail} />
       {isOver && summary}
       {eventsFirst && events}
       {!isOver && summary}

@@ -33,7 +33,13 @@ internal sealed class MatchExtrasLoader(
             }
         }
 
-        return new MatchExtras(photos, await statsTask, enriched.Lineups?.Home.Coach, enriched.Lineups?.Away.Coach);
+        var stats = await statsTask;
+        return new MatchExtras(
+            photos,
+            stats ?? new Dictionary<string, PlayerMatchStats>(),
+            enriched.Lineups?.Home.Coach,
+            enriched.Lineups?.Away.Coach,
+            IsPostponed: stats is null);
     }
 
     private static IEnumerable<LineupPlayer> Players(TeamLineup lineup) => lineup.Rows.SelectMany(row => row).Concat(lineup.Bench);

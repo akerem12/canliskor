@@ -120,6 +120,49 @@ and the minute a player went off; the substitutes are listed below. If both team
 away team is drawn in white or black. Clicking a player shows their minutes and statistics. Minutes played aren't in the data, so `PlayingTime` works
 them out from when a player came on, went off or was sent off and how far the match is.
 
+### Attack Momentum
+
+Which side is on top, minute by minute: the first card of a match's Overview, and once more at the top of the Statistics tab.
+One bar per minute, the home side's up and the away side's down, in the teams' colours, with goals and red cards at their
+minutes, the breaks set apart, extra time as far as it was played, and the present minute while the match is on. Pointing at
+a bar, touching it or the arrow keys tell the minute, both values and what happened; the same is there as a list.
+
+`AttackMomentum` works it out on the server (`Version` 1), so every page shows the same, and it comes with the match's
+detail over the live connection. Every action counts in the minute it happened and fades over five; each half starts anew:
+
+| Action | Points |
+|---|---|
+| Goal, instead of the shot it came from | 4 |
+| Shot on target, or off the woodwork; a penalty is a shot like any other | 3 |
+| Any other shot, blocked ones included | 1.5 |
+| Corner | 1 |
+| From inside the penalty area, where the place is known | +0.5 |
+| More of the ball than the other side over the last five minutes | up to 1.5 |
+
+Within a minute a side's best action counts in full and the others half: a shot, its rebound and the corner that comes of it
+are one attack. The info button says so in the page's own words. Nobody measured whether it "is right"; it was tried on
+recorded matches of 14 leagues, where it follows the story their events tell.
+
+What it is drawn from (`MatchTimelines`), one or the other and never a mixture:
+
+- **ESPN's commentary**, which has every shot and corner with its minute: every league but the Süper Lig. In matches before
+  June 2026 some of its plays are missing, of the wrong type or the other team's; the sentences beside them are right and are what counts.
+- **What our server saw.** For the Süper Lig ESPN writes no commentary, it only counts. `ObservedTimelines` watches these counts
+  (and the share of the ball) on the scoreboard, which is polled every few seconds anyway, and times each one by when the
+  count went up. That costs no request and needs no visitor. What happened while nobody was looking (a restart, a server
+  that was asleep, more than 90 seconds between two looks) stays unknown and is hatched in the chart. Lost in a restart.
+  A scoreboard that sends nothing but zeros may mean that nobody counts (the English fifth division does so all match
+  long), so there is no chart before the first count or share of the ball; if that comes after the 15th minute, the time
+  before it is unknown.
+
+Goals come from the match's events in either case, so one that VAR takes back is gone from the chart as well; a count that
+goes down and stays down takes its last action with it. **A match without such a timeline has no chart, and the page says
+why.** Totals at the end tell nothing about when, so none is ever made out of them: a Süper Lig match our server didn't watch
+stays without one. Dangerous attacks, entries to the box and big chances with their minute are in none of the sources.
+
+Keeping the observed timelines for good would need a table (about 2 KB a match, under 1 MB for a Süper Lig season): not
+done, as no match data is stored so far.
+
 ### Match analyses
 
 The Statistics tab shows more than the figures, from what is on record and nothing else. `GET .../analysis` and
@@ -127,18 +170,11 @@ The Statistics tab shows more than the figures, from what is on record and nothi
 
 | What | From | Where |
 |---|---|---|
-| Pressure, minute by minute | Shots and corners of the last five minutes: on target or off the woodwork 3 points, other shots 2, corners 1, fading with every minute. The page says so below the chart | Every league |
 | Shot map | The place ESPN gives each shot (0 to 100 both ways; the lines are drawn where its figures have them) | Every league but the Süper Lig |
 | Expected goals, adding up | ESPN's own value of each shot. Shots without one are left out and counted below the chart | Seen in the Premier League, La Liga, Argentina, Brazil, the Libertadores, the Sudamericana and the three European cups. Not in the matches looked at from Chile, Colombia, the Nations League and friendlies |
 | Season comparison | The competition's results before the match: position, record, goals, clean sheets, home or away, last five. From three matches a team on | Every league with a table |
 
 Everything in the charts is also there as a list. Penalty shoot-outs and own goals are in none of them.
-
-**The Süper Lig.** For it ESPN writes no commentary, it only counts shots and corners. `ObservedTimelines` watches these
-counts on the scoreboard, which is polled every few seconds anyway, and times each one by when the count went up. It costs
-no request and needs no visitor. What happened while nobody was looking (a restart, a free-plan server that was asleep,
-more than 90 seconds between two looks) stays unknown: the chart has a grey gap there and says how many of the shots it
-knows. The timeline is in memory only and lost in a restart; there are no places and no expected goals.
 
 **Expected goals** cost a request per shot (`EspnExpectedGoals`): each shot once, 200 requests a minute at most, three
 shots as a sample as long as a match has shown no value, and all of them once more just after the match and three hours
@@ -148,7 +184,7 @@ after its kickoff, because ESPN goes over them. A visitor waits five seconds at 
 told if they add up to the score, red cards if they are as many as the statistics say.
 
 The calculations are in `matchAnalysis.ts` and `matchClock.ts`, the charts in `components/MatchCharts.tsx`: plain SVG in a
-file of its own, fetched when the tab is opened.
+file of its own, fetched when the tab is opened. The momentum chart is `momentum.ts` and `components/Momentum.tsx`.
 
 ### Squads
 
@@ -250,7 +286,7 @@ hear about each:
 | `goal` | A goal, penalties included. An own goal isn't one |
 | `assist` | With the goal if it is known by then, else as soon as it is |
 | `card` | Yellow or red. A card that is gone from the data for two minutes counts as taken back, which is said too |
-| `rating`, `best` | The [ratings](#player-ratings-off) are final, about an hour after the match. While ratings are off the page says so and these two can't be chosen |
+| `rating`, `best` | The [ratings](#player-ratings) are final, about an hour after the match. While ratings are off the page says so and these two can't be chosen |
 
 - **Who it is about** goes by ESPN's id for the person, which stays the same after a transfer, and by who is in a match's
   line-ups (before those are out: in the two squads). So it doesn't matter for which club or national team they play, as
@@ -522,31 +558,41 @@ about 22 each, 400 a minute at most (`EspnPlayerNumbers`), only when somebody op
 boards for 3 hours, the numbers of a match that is six hours old for 2 days. All of it is in memory only: after a restart it is
 fetched again.
 
-**Not here, and why.** A team of the week and players of the day need ratings, and these are [off](#player-ratings-off). They
-also need every match of a round rated and kept: ratings are in memory for two days and can't be fetched again for free, so it
+**Not here, and why.** A team of the week and players of the day need every match
+of a round rated and kept: ratings are in memory for two days and can't be fetched again for free, so it
 would take a permanent table (an estimated 9,500 rows for a Süper Lig season) and a decision against today's rule of storing
 no match data. ESPN's lists of injuries, suspensions and transfers are empty for footballers. Nothing the site has access to
 gives the place of every touch, so there is no heat map.
 
-### Player ratings (off)
+### Player ratings
 
-A match's line-ups can show a rating from 1 to 10 for each player: a number on the pitch and on the bench, and in the
-player's sheet where it comes from, how old it is, whether it may still change and how it moved during the match. There are
-two sources, each with a switch of its own. **Both are off**; `ratings` in a match's detail is then `null` and the page
-looks as it did before.
+A match's line-ups show a rating from 1 to 10 for each player, in seven colours: under the name on the pitch, on the bench for
+whoever came on, and in the player's sheet with where it comes from, how old it is, whether it may still change, how it moved
+during the match and the player's figures. The man of the match has a card in the Overview. There are two sources:
 
 | Source | Switch | What it covers |
 |---|---|---|
-| [API-Football](https://www.api-football.com) | `ApiFootball__Enabled=true` and a key | the leagues in `ApiFootball:Leagues` (the Süper Lig) |
-| CanlıSkor Rating, our own | `PlayerRatings__Own=true` | the leagues ESPN has detailed statistics for: England, Spain, Germany, Italy, France |
+| [API-Football](https://www.api-football.com) | `API_FOOTBALL_KEY` (and `ApiFootball__Enabled`, which is on) | the leagues in `ApiFootball:Leagues` (the Süper Lig) |
+| CanlıSkor Rating, our own | `PlayerRatings__Own`, which is on | matches whose passes and tackles ESPN counts for each player: seen in the Süper Lig, England, Spain, Germany, Italy, France, Argentina and the European and South American cups |
 
-A match has one source at a time and never a mixture (`PlayerRatings`): API-Football's if it has any for the match, else our
-own. Players that source has no rating for have none. With or without ratings nothing else changes: scores, events and their
-notifications come from ESPN alone and never wait for a rating. Only the two kinds of notification about ratings need them, see
-[Following players](#following-players); a match somebody only waits for the end of costs API-Football's two final looks.
+A match has one source at a time and never a mixture (`PlayerRatings`):
 
-New ratings reach whoever has the match open over the live connection, also while the score stays the same and after the
-final whistle. They carry a time of their own, by which the page keeps the newer ones if an older answer arrives late. The
+1. API-Football's ratings, if they cover at least half of those who have played 15 minutes and, while the match is on, are
+   less than 30 minutes old.
+2. Our own, if anybody's figures are enough. Where ESPN has none for a player, API-Football's figures do.
+3. Neither: no numbers, and the page says why (`noRatings`: `TooEarly` in the first 15 minutes, `Loading`, or `NoStatistics`).
+   Our own cost a request a player, 400 a minute for all visitors together. A match for whose players the minute has no room
+   isn't begun but tried again ten seconds later, and the page says `Loading` meanwhile: of 23 finished matches opened in the
+   same moment, 12 had their ratings within 6 seconds and the others when the minute was over.
+   A player's sheet then still shows what goals and cards would count.
+
+Nobody who didn't play, or who can't be told for certain, has a rating, and a missing or zero one is never shown. Nothing else
+depends on ratings: scores, events and their notifications come from ESPN alone and never wait for one. Only the two kinds of
+notification about ratings need them, see [Following players](#following-players); a match somebody only waits for the end
+of costs API-Football's two final looks.
+
+New ratings reach whoever has the match open over the live connection, also while the score stays the same and for four
+hours after kickoff, as long as figures are still being corrected. API-Football's carry a time of their own, by which the page keeps the newer ones if an older answer arrives late. The
 history is what this server saw: it starts when somebody first opens the match, has a point at most every three minutes, and
 is lost in a restart. Once a match is over, `BestPlayer` names the man of the match, but only if at least 80 % of each
 team's players with 45 minutes or more have a rating. Goals and then assists decide between equals; if they don't, nobody is named.
@@ -554,19 +600,23 @@ team's players with 45 minutes or more have a rating. Goals and then assists dec
 #### API-Football
 
 The provider sells access to its data, not a licence to publish it: as we read its terms, whoever runs the site has to have the
-rights that are needed, and those come from their holders (leagues, clubs), not from the provider. Switching it on for
-visitors is therefore the decision and the responsibility of whoever runs the site. The code is in
-`Infrastructure/ApiFootball`; without `ApiFootball__Enabled=true` and a key none of it is even registered.
+rights that are needed, and those come from their holders (leagues, clubs), not from the provider. Giving the site
+a key is therefore the decision and the responsibility of whoever runs it. The code is in `Infrastructure/ApiFootball`; without
+a key, or with `ApiFootball__Enabled=false`, none of it is even registered. It is off while developing.
 
 How a rating comes about is the provider's own business, and the page says no more than that. Where ESPN has only the basic
 statistics, the detailed ones (passes, tackles, duels) are shown as well, named as API-Football's.
 
 The free plan allows 100 requests a day and 10 a minute, and one request brings one match. So:
 
-- `MatchRatingsWorker` asks, never a visitor's request. It only asks about matches in play whose page somebody has open
-  (`MatchViewerRegistry`), once for everybody, one request at a time.
+- `MatchRatingsWorker` asks, never a visitor's request. It only asks about matches whose page somebody has open
+  (`MatchViewerRegistry`), once for everybody, one request at a time. One list a day (`fixtures?date=`) tells the numbers of all
+  its matches.
 - A match is looked at every 5 minutes from the 10th minute on, once during the break, and 10 and 60 minutes after the end:
-  about 23 requests. If the day's requests wouldn't last to the end of the open matches, the rhythm slows down.
+  about 24 requests. If the day's requests wouldn't last to the end of the open matches and of those still to come today, the
+  rhythm slows down.
+- A match of today or yesterday that is over when somebody opens it is looked up once, if today's matches leave a request for it.
+  Older ones the free plan refuses.
 - `ApiFootballQuota` decides about every request. After a start and at midnight UTC it asks the provider how many are used, so
   a restart never counts from zero. 20 a day are never used, and the last two looks at each match are kept aside from the beginning. It
   obeys `Retry-After`, and rests for an hour when the key or the account is refused. With nothing left, the last ratings stay.
@@ -574,7 +624,19 @@ The free plan allows 100 requests a day and 10 a minute, and one request brings 
   shirt number and name together (`PlayerMatcher`). In doubt there is no rating.
 - Ratings are in memory only, never in the database. A restart loses them; those of a match in play come back with the next look.
 
-#### CanlıSkor Rating, version 1 (experimental)
+A day's requests, measured with a made-up provider: all matches at the same time, a hundred visitors at each who keep reloading
+(`The_days_requests_last_to_the_end_of_all_matches_and_some_are_never_used`):
+
+| Matches at once | Requests | Oldest rating in the second half |
+|---|---|---|
+| 1 | 24 | 5 minutes |
+| 3 | 70 | 5 minutes |
+| 5 | 76 | 11 minutes |
+| 10 | 77 | 22 minutes |
+
+More than 80 a day are never sent, whatever happens. A hundred visitors cost what one does.
+
+#### CanlıSkor Rating, version 2 (experimental)
 
 `CanliSkorRating` calculates from the statistics the page has anyway, so it costs no request. Everybody starts at 6.0;
 added and taken off are goals and assists, shots and chances, passing, defending and duels, saves, goals conceded, and cards,
@@ -583,20 +645,24 @@ fouls and offsides, weighted by position. The sheet lists what each part counted
 - What there is much of counts less and less: the tenth tackle isn't worth what the first was.
 - Nothing counts twice: a goal isn't a shot on target as well, an assist no key pass. A goal from the spot counts half.
 - It is calculated anew from the current totals every time, never added up, so a goal the VAR takes back is simply gone.
-- A missing figure is not a zero. Without passes and tackles, a position and 15 minutes there is no rating, and the sheet
-  says so and only shows what goals and cards would count. The Süper Lig never has enough: ESPN has no such figures there.
+- A missing figure is not a zero. Without passes and tackles, a position and 15 minutes there is no rating. A figure that
+  somebody in the match has is a zero for whoever lacks it; one that nobody has wasn't counted. For the Süper Lig ESPN counts no
+  interceptions, blocks, recoveries, duels, key passes or dribbles, so its defending is measured by tackles and clearances alone.
 - Mistakes leading to goals aren't in ESPN's data; own goals and penalties given away or missed are, and count.
 
-The weights were set by hand and tried on eleven finished matches of the five leagues (December 2026), 300 ratings:
+The weights were set by hand and then compared with API-Football's ratings of the same players in three matches, two of the
+Süper Lig's and one of the Premier League's (December 2026; 100 ratings, from the same figures):
 
-| | All | Goalkeepers | Defenders | Midfielders | Forwards |
-|---|---|---|---|---|---|
-| Mean | 6.50 | 6.53 | 6.40 | 6.52 | 6.60 |
+| | Version 1 | Version 2 |
+|---|---|---|
+| Mean, theirs 6.87 | 6.14 | 6.72 |
+| Mean distance | 0.73 | 0.36 |
+| Correlation | | 0.78 |
 
-They spread by 0.68 around the mean, from 4.6 to 8.7. By minutes played the means are 6.26 (15-29), 6.20 (30-59), 6.71 (60-89) and
-6.55 (90 and more). That shows no position is favoured much, not that the ratings are right: there was nothing to compare them
-with like for like, and eleven matches are few. Hence "experimental", on the page too. Change a weight, and `Version` has to
-change with it (`CanliSkorRatingTests.Version_1_is_what_it_was` reminds of it).
+With ESPN's figures the leagues come out alike: means from 6.7 (Süper Lig) to 7.1 (France) over 539 ratings, eight in ten between
+6.1 and 7.7. That is a check of the balance against somebody else's opinion in three matches, not proof. Hence "experimental",
+on the page too. Change a weight, and `Version` has to change with it (`CanliSkorRatingTests.Version_2_is_what_it_was`
+reminds of it).
 
 ### Assists
 
@@ -724,8 +790,8 @@ league, so its page opens with its league table. Names that start with the query
 
 ## Data source
 
-Football comes from ESPN, described here; Formula 1 from Jolpica-F1 ([above](#formula-1)). Player ratings from API-Football are
-prepared but [off](#player-ratings-off); our own ratings are calculated from ESPN's statistics.
+Football comes from ESPN, described here; Formula 1 from Jolpica-F1 ([above](#formula-1)). Player ratings
+come from API-Football if the site has a [key](#player-ratings), else they are calculated from ESPN's statistics.
 
 ESPN's public JSON API (no key required), e.g.
 `https://site.api.espn.com/apis/site/v2/sports/soccer/tur.1/scoreboard?dates=YYYYMMDD`.
@@ -1038,12 +1104,12 @@ Formula 1 needs no key and no setting; these are the defaults:
 }
 ```
 
-Player ratings, [off](#player-ratings-off) unless `Enabled` is `true` and there is a key (`API_FOOTBALL_KEY`, only ever as an environment
+[Player ratings](#player-ratings) from API-Football, only with a key (`API_FOOTBALL_KEY`, only ever as an environment
 variable):
 
 ```json
 "ApiFootball": {
-  "Enabled": false,
+  "Enabled": true,
   "Leagues": [ "tur.1" ],
   "Interval": "00:05:00",
   "KeepUnused": 20
@@ -1052,11 +1118,11 @@ variable):
 
 `Leagues` may name `tur.1` and `eng.1`, the more important one first. They share the day's requests.
 
-Our own ratings, off as well:
+Our own ratings:
 
 ```json
 "PlayerRatings": {
-  "Own": false
+  "Own": true
 }
 ```
 
@@ -1090,9 +1156,9 @@ page, where everybody can read them.
 | `Proxy__KnownNetworks__0`, ... | only if the log asks for it | Networks the host's proxies call from, e.g. `10.0.0.0/8` |
 | `Security__CspReportOnly` | no (`false`) | `true`: the browser only reports what the content security policy would block |
 | `Portraits__SportsDbApiKey` | no (`123`) | TheSportsDB's key. The default is their public key for everybody, not a secret |
-| `API_FOOTBALL_KEY` | no | API-Football's key, for [player ratings](#player-ratings-off). Only read if `ApiFootball__Enabled` is `true`; without it there are no ratings and everything else works. Goes to `v3.football.api-sports.io` in a header and nowhere else. A secret |
-| `ApiFootball__Enabled` | no (`false`) | `true` fetches and shows API-Football's [player ratings](#player-ratings-off). Whoever runs the site answers for having the rights to show them |
-| `PlayerRatings__Own` | no (`false`) | `true` shows our own, experimental ratings where there is enough data |
+| `API_FOOTBALL_KEY` | no | API-Football's key, for [player ratings](#player-ratings). Without it the ratings are our own. Whoever runs the site answers for having the rights to show API-Football's. Goes to `v3.football.api-sports.io` in a header and nowhere else. A secret |
+| `ApiFootball__Enabled` | no (`true`; `false` in development) | `false` asks API-Football nothing, key or not |
+| `PlayerRatings__Own` | no (`true`) | `false` shows no [ratings](#player-ratings) of our own |
 | `KeepAlive__Enabled` | no | `false` lets the free service go to sleep |
 | `TEST_DATABASE_URL` | tests only | A PostgreSQL on this computer for the database tests |
 

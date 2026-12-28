@@ -21,8 +21,8 @@ internal sealed class PlayerMatcher(TimeProvider timeProvider)
     private readonly ExpiringMap<string, int> _theirs = new(2_000, timeProvider);
 
     /// <returns>
-    /// The rated players by our player id; empty if the answer isn't about this match, or if so few players fit that
-    /// it can't be.
+    /// Whoever played, by our player id, rated or not; empty if the answer isn't about this match, or if so few players
+    /// fit that it can't be.
     /// </returns>
     public IReadOnlyDictionary<string, ApiPlayer> Match(MatchLineups lineups, ApiFixture fixture, IReadOnlyList<ApiTeamPlayers> teams)
     {
@@ -33,15 +33,16 @@ internal sealed class PlayerMatcher(TimeProvider timeProvider)
             return found;
         }
 
-        var rated = 0;
+        var played = 0;
         foreach (var team in teams)
         {
             var lineup = ByNumber(team.TeamId == fixture.Home.Id ? lineups.Home : lineups.Away);
             foreach (var sameNumber in team.Players.GroupBy(player => player.Number))
             {
-                rated += sameNumber.Count(player => player.Rating is not null);
+                played += sameNumber.Count(HasPlayed);
                 if (sameNumber.Key is { } number
-                    && sameNumber.ToList() is [{ Rating: not null } theirs]
+                    && sameNumber.ToList() is [var theirs]
+                    && HasPlayed(theirs)
                     && lineup.GetValueOrDefault(number) is { } ours
                     && (NameWords.SamePerson(ours.Name, theirs.Name) || NameWords.SamePerson(ours.ShortName, theirs.Name))
                     && BelongTogether(ours.Id, theirs.Id))
@@ -51,8 +52,10 @@ internal sealed class PlayerMatcher(TimeProvider timeProvider)
             }
         }
 
-        return found.Count * 2 >= rated ? found : new Dictionary<string, ApiPlayer>();
+        return found.Count * 2 >= played ? found : new Dictionary<string, ApiPlayer>();
     }
+
+    private static bool HasPlayed(ApiPlayer player) => player.Rating is not null || player.Minutes is not null;
 
     /// <summary>Without a number that two players wear: one of them has to be wrong.</summary>
     private static Dictionary<int, LineupPlayer> ByNumber(TeamLineup lineup) => lineup.Rows.SelectMany(row => row).Concat(lineup.Bench)

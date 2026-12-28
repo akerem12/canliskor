@@ -15,8 +15,9 @@ internal sealed class RequestBudget(TimeProvider timeProvider, int perMinute, in
     private readonly Queue<DateTimeOffset> _visitors = new();
     private readonly Queue<DateTimeOffset> _live = new();
 
-    /// <returns>False if the request must not be sent now.</returns>
-    public bool TryTake()
+    /// <param name="count">For work that is of no use unless all of its requests are sent.</param>
+    /// <returns>False if none of them must be sent now.</returns>
+    public bool TryTake(int count = 1)
     {
         var isLive = livePerMinute > 0 && LiveWork.IsCurrent;
         var (used, limit) = isLive ? (_live, livePerMinute) : (_visitors, perMinute);
@@ -28,12 +29,16 @@ internal sealed class RequestBudget(TimeProvider timeProvider, int perMinute, in
                 used.Dequeue();
             }
 
-            if (used.Count >= limit)
+            if (used.Count + count > limit)
             {
                 return false;
             }
 
-            used.Enqueue(now);
+            for (; count > 0; count--)
+            {
+                used.Enqueue(now);
+            }
+
             return true;
         }
     }
@@ -42,8 +47,11 @@ internal sealed class RequestBudget(TimeProvider timeProvider, int perMinute, in
 /// <summary>Holds a client's requests to its <see cref="RequestBudget"/>. What is over fails at once, like a site that is down.</summary>
 internal sealed class RequestBudgetHandler(RequestBudget budget) : DelegatingHandler
 {
+    /// <summary>Set on a request that whoever sends it has taken from the budget already.</summary>
+    public static readonly HttpRequestOptionsKey<bool> IsTaken = new("budget-taken");
+
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-        budget.TryTake()
+        (request.Options.TryGetValue(IsTaken, out var isTaken) && isTaken) || budget.TryTake()
             ? base.SendAsync(request, cancellationToken)
             : throw new HttpRequestException(HttpRequestError.ConnectionError, $"The server has sent {request.RequestUri?.Host} enough requests for this minute.");
 }

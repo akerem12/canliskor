@@ -1,5 +1,5 @@
 /*
- * A match's charts. The home side is red and above, the away side grey and below, as in the bars of the statistics;
+ * A match's charts. The home side is red and the away side grey, as in the bars of the statistics;
  * grey a little darker in the light theme than there, where the figures stand beside it.
  */
 .chart, .comparison { --home: var(--accent-line); --away: var(--away-bar); }
@@ -14,12 +14,8 @@
 .chart__key--Away { background: var(--away); }
 
 .chart__plot { position: relative; height: var(--plot-height); cursor: crosshair; touch-action: pan-y; border-radius: 4px; }
-.chart__plot--pressure { --plot-height: 150px; }
 .chart__scaled { --plot-height: 170px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding-right: 24px; }
 .chart__plot > svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.chart__bar--Home { fill: var(--home); }
-.chart__bar--Away { fill: var(--away); }
-.chart__unseen { fill: var(--border); shape-rendering: crispEdges; }
 .chart__zero, .chart__grid { stroke: var(--border-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .chart__grid { stroke: var(--border); }
 .chart__line { fill: none; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
@@ -30,9 +26,7 @@
 .chart__pointer { background: var(--text); }
 
 /* The goals: a ball on a ring of the ground, so that it stands off from what is behind it. */
-.chart__goal, .chart__scored { position: absolute; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; color: var(--text); background: var(--bg); transform: translate(-50%, -50%); pointer-events: none; }
-.chart__goal--Home { top: 2px; }
-.chart__goal--Away { top: calc(100% - 2px); }
+.chart__scored { position: absolute; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; color: var(--text); background: var(--bg); transform: translate(-50%, -50%); pointer-events: none; }
 
 .chart__ticks { position: relative; height: 18px; margin-top: 8px; font-size: 0.72rem; font-variant-numeric: tabular-nums; color: var(--subtle); }
 .chart__ticks span { position: absolute; transform: translateX(-50%); }

@@ -43,6 +43,61 @@ public class PlayerRatingsTests
         Assert.All(ours.ByPlayer.Values, rating => Assert.NotNull(rating.Value));
     }
 
+    /// <summary>Two rated of twenty-two, or the last ones from the first half: ours are better, all of them.</summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 31)]
+    public void Somebody_elses_that_are_few_or_old_give_way_to_ours_as_a_whole(bool isThin, int minutesOld)
+    {
+        var others = new Others { Given = Given(("h2", 9.9m)) with { IsThin = isThin, UpdatedAtUtc = _time.GetUtcNow().AddMinutes(-minutesOld) } };
+
+        var rated = Ratings(own: true, others).AddTo(Snapshot()).Detail;
+
+        Assert.Equal(RatingSource.CanliSkor, rated.Ratings!.Source);
+        Assert.DoesNotContain(rated.Ratings.ByPlayer.Values, rating => rating.Value == 9.9m);
+
+        // Without ours they are still better than nothing.
+        Assert.Equal(RatingSource.ApiFootball, Ratings(own: false, others).AddTo(Snapshot()).Detail.Ratings!.Source);
+        Assert.Equal(RatingSource.ApiFootball, Ratings(own: true, others).AddTo(Snapshot(lineups: Lineups(Outline))).Detail.Ratings!.Source);
+    }
+
+    [Fact]
+    public void Of_a_match_that_is_over_somebody_elses_do_not_get_old()
+    {
+        var others = new Others { Given = Given(("h2", 7.4m)) with { UpdatedAtUtc = Kickoff.AddHours(-9) } };
+
+        Assert.Equal(RatingSource.ApiFootball, Ratings(own: true, others).AddTo(Snapshot(MatchStatus.Finished)).Detail.Ratings!.Source);
+    }
+
+    /// <summary>The other site has counted passes and tackles but hasn't rated anybody.</summary>
+    [Fact]
+    public void Ours_can_be_worked_out_from_statistics_that_came_without_a_rating()
+    {
+        var others = new Others { Given = Given([.. Everybody().Select(id => (id, 0m))]) };
+        others.Given = others.Given with { ByPlayer = others.Given.ByPlayer.ToDictionary(p => p.Key, p => new PlayerRating(null, [], Stats: Quiet)) };
+
+        var rated = Ratings(own: true, others).AddTo(Snapshot(lineups: Lineups(Outline))).Detail;
+
+        Assert.Equal((RatingSource.CanliSkor, true), (rated.Ratings!.Source, rated.Ratings.HasAny));
+        Assert.Null(rated.NoRatings);
+        Assert.All(rated.Lineups!.Home.Rows.SelectMany(row => row), player => Assert.Equal(RatingSource.ApiFootball, player.StatsFrom));
+    }
+
+    [Theory]
+    [InlineData(MatchStatus.Scheduled, null, true, null)]
+    [InlineData(MatchStatus.Live, "7'", true, NoRatingsReason.TooEarly)]
+    [InlineData(MatchStatus.Live, "40'", true, NoRatingsReason.Loading)]
+    [InlineData(MatchStatus.Live, "40'", false, NoRatingsReason.NoStatistics)]
+    [InlineData(MatchStatus.Finished, "FT", false, NoRatingsReason.NoStatistics)]
+    public void Without_any_rating_a_match_says_why(MatchStatus status, string? clock, bool isLoading, NoRatingsReason? reason)
+    {
+        var outline = Snapshot(status, clock ?? "", lineups: Lineups(Outline));
+
+        Assert.Equal(reason, Ratings(own: true).AddTo(outline, isLoading).Detail.NoRatings);
+        Assert.Null(Ratings(own: false).AddTo(outline, isLoading).Detail.NoRatings);
+        Assert.Null(Ratings(own: true).AddTo(Snapshot(status, clock ?? ""), isLoading).Detail.NoRatings);
+    }
+
     [Fact]
     public void Their_statistics_fill_in_for_a_match_known_in_outline_only()
     {
@@ -70,15 +125,15 @@ public class PlayerRatingsTests
             return ratings.AddTo(snapshot).Detail.Ratings!.ByPlayer["h7"].History;
         }
 
-        Assert.Equal([(20, 5.9m)], Points(At(20, 0)));
-        Assert.Equal([(20, 5.9m)], Points(At(30, 0)));
-        Assert.Equal([(20, 5.9m), (40, 7.0m)], Points(At(40, 1)));
+        Assert.Equal([(20, 6.5m)], Points(At(20, 0)));
+        Assert.Equal([(20, 6.5m)], Points(At(30, 0)));
+        Assert.Equal([(20, 6.5m), (40, 7.6m)], Points(At(40, 1)));
 
         // A page that asked at minute 30 and gets its answer now.
-        Assert.Equal([(20, 5.9m), (40, 7.0m)], Points(At(30, 0)));
+        Assert.Equal([(20, 6.5m), (40, 7.6m)], Points(At(30, 0)));
 
         // VAR takes the goal back in the same minute: it never counted.
-        Assert.Equal([(20, 5.9m), (40, 5.9m)], Points(At(40, 0)));
+        Assert.Equal([(20, 6.5m), (40, 6.5m)], Points(At(40, 0)));
     }
 
     [Fact]
@@ -175,7 +230,7 @@ public class PlayerRatingsTests
     private static IEnumerable<(int Minute, decimal Value)> Points(IEnumerable<RatingPoint> history) => history.Select(point => (point.Minute, point.Value));
 
     private static MatchRatings Given(params (string Id, decimal Value)[] ratings) => new(
-        "eng.1", "1", RatingSource.ApiFootball, Kickoff, false, ratings.ToDictionary(r => r.Id, r => new PlayerRating(r.Value, [new RatingPoint(12, r.Value)])));
+        "eng.1", "1", RatingSource.ApiFootball, Kickoff.AddMinutes(55), false, ratings.ToDictionary(r => r.Id, r => new PlayerRating(r.Value, [new RatingPoint(12, r.Value)])));
 
     private PlayerRatings Ratings(bool own, IMatchRatings? others = null) =>
         new(Microsoft.Extensions.Options.Options.Create(new PlayerRatingOptions { Own = own }), _time, others);

@@ -4,8 +4,9 @@ using Microsoft.Extensions.Configuration;
 namespace CanliSkor.Infrastructure.ApiFootball;
 
 /// <summary>
-/// Player ratings from API-Football. Off unless switched on: the provider gives access to its data but no licence to
-/// publish it, so that is up to whoever runs the site.
+/// Player ratings from API-Football. Only with a key, and never while developing, where one lying about in the environment
+/// would cost the site its requests. The provider gives access to its data but no licence to publish it, so whether the
+/// site is given a key is up to whoever runs it.
 /// </summary>
 public sealed class ApiFootballOptions
 {

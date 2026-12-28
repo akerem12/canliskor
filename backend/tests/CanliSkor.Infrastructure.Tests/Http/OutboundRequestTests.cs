@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using CanliSkor.Core;
+using CanliSkor.Core.Domain;
 using CanliSkor.Core.Polling;
 using CanliSkor.Infrastructure.ApiFootball;
 using CanliSkor.Infrastructure.Espn;
@@ -209,6 +210,38 @@ public class OutboundRequestTests
         Assert.False(budget.TryTake());
         time.Advance(TimeSpan.FromMinutes(1));
         Assert.Equal(3, Enumerable.Range(0, 10).Count(_ => budget.TryTake()));
+    }
+
+    [Fact]
+    public void Work_that_needs_several_requests_gets_all_of_them_or_none()
+    {
+        var budget = new RequestBudget(new FakeTimeProvider(), perMinute: 5);
+
+        Assert.True(budget.TryTake(3));
+        Assert.False(budget.TryTake(3));
+        Assert.True(budget.TryTake(2));
+        Assert.False(budget.TryTake());
+    }
+
+    [Fact]
+    public async Task A_matchs_players_are_all_asked_for_or_none_of_them()
+    {
+        var site = new FakeSite(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
+        await using var services = Services(site);
+        var players = services.GetRequiredService<EspnPlayerStatsClient>();
+        LineupPlayer[] eleven = [.. Enumerable.Range(1, 11).Select(n => new LineupPlayer($"{n}", "x", "x", null, PlayerPosition.Defender, null, null, new PlayerMatchStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)))];
+        var match = new Match("1", "tur.1", DateTimeOffset.UnixEpoch, MatchStatus.Finished, null, new Team("1", "a", "a", null), new Team("2", "b", "b", null), null);
+        var detail = new MatchDetail(match, [], [], new MatchLineups(new TeamLineup("", null, [eleven], []), new TeamLineup("", null, [eleven], [])));
+
+        // 400 a minute: 18 matches of 22 players, each request counted once.
+        var answers = new List<bool>();
+        for (var i = 0; i < 20; i++)
+        {
+            answers.Add(await players.GetAsync(detail, CancellationToken.None) is not null);
+        }
+
+        Assert.Equal([.. Enumerable.Repeat(true, 18), false, false], answers);
+        Assert.Equal(18 * 22, site.Calls.Count);
     }
 
     [Fact]

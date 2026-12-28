@@ -1,0 +1,65 @@
+/* Who is on top: the home side red and above, the away side grey and below, as in the statistics. */
+.momentum { --home: var(--accent-line); --away: var(--away-bar); --plot-height: 168px; }
+:root[data-theme='light'] .momentum { --away: #747b8b; }
+
+.momentum .overview__head { flex-wrap: wrap; align-items: center; row-gap: 2px; margin-bottom: 8px; }
+.momentum__title { display: flex; align-items: center; gap: 2px; }
+.momentum__info { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; cursor: pointer; color: var(--muted); border: none; border-radius: 50%; background: none; }
+.momentum__info:hover, .momentum__info[aria-expanded='true'] { color: var(--text); background: var(--hover); }
+.momentum__legend { display: flex; flex-wrap: wrap; gap: 2px 14px; min-width: 0; margin: 0; padding: 0; list-style: none; font-size: 0.8rem; font-weight: 550; color: var(--text); }
+.momentum__legend li { display: inline-flex; align-items: center; gap: 6px; }
+.momentum__key { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.momentum__key--Home { background: var(--home); }
+.momentum__key--Away { background: var(--away); }
+
+.momentum__explanation { margin: 0 0 12px; padding: 10px 12px; font-size: 0.8rem; line-height: 1.5; color: var(--muted); border-radius: 10px; background: var(--surface-alt); }
+.momentum__explanation p { margin: 0; }
+.momentum__explanation p + p { margin-top: 6px; }
+.momentum__missing { margin: 0; font-size: 0.84rem; line-height: 1.5; color: var(--muted); }
+
+.momentum__chart { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; }
+.momentum__sides { display: flex; flex-direction: column; justify-content: space-around; align-items: center; height: var(--plot-height); }
+.momentum__over { position: relative; min-width: 0; }
+.momentum__plot { position: relative; height: var(--plot-height); cursor: crosshair; touch-action: pan-y; border-radius: 4px; }
+.momentum__plot > svg { position: relative; display: block; width: 100%; height: 100%; }
+.momentum__bar--Home { fill: var(--home); }
+.momentum__bar--Away { fill: var(--away); }
+.momentum__plot:has(.momentum__bar--picked) .momentum__bar:not(.momentum__bar--picked) { opacity: 0.45; }
+.momentum__zero { stroke: var(--border-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.momentum__break, .momentum__pointer, .momentum__now { position: absolute; top: 0; bottom: 0; pointer-events: none; }
+.momentum__break { width: 0; border-left: 1px dashed var(--border-strong); }
+.momentum__pointer { width: 1px; background: var(--muted); }
+.momentum__now { width: 2px; margin-left: -1px; background: var(--text); }
+
+/* Nothing is known about these minutes, which must not look like nothing having happened. */
+.momentum__hatch { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: repeating-linear-gradient(135deg, var(--border-strong) 0 1.5px, transparent 1.5px 7px); }
+.momentum__hatch--key { position: static; display: inline-block; width: 18px; height: 11px; margin-right: 6px; vertical-align: -1px; border: 1px solid var(--border-strong); }
+
+.momentum__mark { position: absolute; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; color: var(--text); background: var(--bg); transform: translateX(-50%); pointer-events: none; }
+.momentum__mark .card { width: 8px; height: 11px; margin: 0; }
+
+.momentum__ticks { position: relative; height: 20px; margin-top: 6px; font-size: 0.72rem; font-variant-numeric: tabular-nums; color: var(--subtle); }
+.momentum__ticks span { position: absolute; transform: translateX(-50%); }
+.momentum__ticks span:first-child { transform: none; }
+/* Two hours on a small phone: every other one. */
+@media (max-width: 400px) { .momentum__ticks--many span:nth-child(even):not(.momentum__clock) { display: none; } }
+.momentum__ticks .momentum__clock { padding: 0 5px; font-weight: 700; color: var(--bg); border-radius: 5px; background: var(--text); }
+
+.momentum__tip { position: absolute; bottom: calc(100% + 6px - 20px); z-index: 5; width: max-content; max-width: 100%; margin-bottom: 20px; padding: 8px 11px; font-size: 0.8rem; pointer-events: none; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); }
+.momentum__tip p { display: flex; align-items: center; gap: 6px; margin: 0; }
+.momentum__tip strong { font-variant-numeric: tabular-nums; }
+.momentum__tip ul { display: grid; gap: 2px; margin: 5px 0 0; padding: 5px 0 0; list-style: none; color: var(--muted); border-top: 1px solid var(--hairline); }
+.momentum__tip li { display: flex; align-items: baseline; gap: 6px; }
+.momentum__tip li .momentum__key { width: 8px; height: 8px; }
+.momentum__when { font-variant-numeric: tabular-nums; color: var(--text); }
+.momentum__what { min-width: 0; overflow-wrap: anywhere; }
+.momentum__tip .momentum__none { margin-top: 3px; color: var(--muted); }
+
+.momentum__summary { margin: 6px 0 0; font-size: 0.82rem; color: var(--text); }
+.momentum .overview__note { margin-top: 6px; }
+
+@media (max-width: 720px) {
+  .momentum { --plot-height: 150px; }
+  .momentum__chart { gap: 7px; }
+  .momentum__info { width: 40px; height: 40px; margin: -4px 0; }
+}

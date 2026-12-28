@@ -84,6 +84,7 @@ public sealed class MatchViewerRegistry
     /// Whether the open pages of a match have yet to be sent the detail fetched then; from now on they have been. It
     /// doesn't matter who had it loaded: the poller, the notifications or somebody who opened the page just now. A detail
     /// is some 40 KB for each of them, every five seconds of a match, so one that says the same as the last is left out.
+    /// The same one again is news if statistics or ratings have been added to it since.
     /// </summary>
     /// <param name="content">Something short that is the same exactly if the detail is.</param>
     public bool IsNews(string leagueCode, string matchId, DateTimeOffset fetchedAtUtc, string content)
@@ -91,7 +92,8 @@ public sealed class MatchViewerRegistry
         lock (_lock)
         {
             if (_told.TryGetValue((leagueCode, matchId), out var last)
-                && (last.FetchedAtUtc == fetchedAtUtc || (last.Content == content && fetchedAtUtc - last.FetchedAtUtc < RepeatAfter)))
+                && last.Content == content
+                && fetchedAtUtc - last.FetchedAtUtc < RepeatAfter)
             {
                 return false;
             }
