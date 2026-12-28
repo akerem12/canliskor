@@ -97,7 +97,7 @@ internal static class EspnTeamMapper
 
                 // Same shape as a scoreboard event once the score is flattened, so the same rules apply.
                 return EspnScoreboardMapper.MapEvent(
-                    new EspnEvent(e.Id, e.Date, competition?.Status, [new EspnCompetition(competitors, competition?.Venue)]),
+                    new EspnEvent(e.Id, e.Date, competition?.Status, [new EspnCompetition(competitors, competition?.Venue, TimeValid: competition?.TimeValid)]),
                     e.League?.Slug ?? leagueCode);
             })
             .OfType<Match>();

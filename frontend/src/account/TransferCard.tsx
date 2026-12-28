@@ -23,7 +23,7 @@ export function TransferCard({ always = false }: { always?: boolean }) {
   if (running) return card(<p className="account-text" role="status">{words.running}</p>)
 
   if (outcome) {
-    const added = words.list(outcome.added.teams, outcome.added.leagues, outcome.added.matches)
+    const added = words.list(outcome.added.teams, outcome.added.leagues, outcome.added.matches, outcome.added.players)
     return card(
       <>
         <p className="account-text" role="status">{added ? words.done(added) : words.nothingNew}</p>
@@ -56,7 +56,7 @@ export function TransferCard({ always = false }: { always?: boolean }) {
   }
 
   if (!found || !(asking || always)) return null
-  const list = words.list(found.teams.length, found.leagues.length, found.matches.length)
+  const list = words.list(found.teams.length, found.leagues.length, found.matches.length, found.players.length)
   return card(
     <>
       <p className="account-text"><strong>{asking ? words.question(list) : words.stillHere(list)}</strong></p>

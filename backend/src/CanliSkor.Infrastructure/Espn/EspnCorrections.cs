@@ -25,6 +25,7 @@ internal static class EspnCorrections
     {
         Events = [.. detail.Events.Select(Apply)],
         Lineups = detail.Lineups is { } lineups ? new MatchLineups(Apply(lineups.Home), Apply(lineups.Away)) : null,
+        Timeline = detail.Timeline is { } timeline ? timeline with { Actions = [.. timeline.Actions.Select(Apply)] } : null,
     };
 
     public static Squad Apply(Squad squad) => squad with
@@ -69,6 +70,9 @@ internal static class EspnCorrections
     private static LineupPlayer Apply(LineupPlayer player) => ByPlayerId.TryGetValue(player.Id, out var c)
         ? player with { Name = c.Name, ShortName = c.ShortName }
         : player;
+
+    private static MatchAction Apply(MatchAction action) =>
+        action.PlayerId is { } id && ByPlayerId.TryGetValue(id, out var c) ? action with { Player = c.Name } : action;
 
     private static MatchEvent Apply(MatchEvent matchEvent) => matchEvent with
     {

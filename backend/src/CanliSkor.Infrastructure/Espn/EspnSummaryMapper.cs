@@ -63,7 +63,7 @@ internal static partial class EspnSummaryMapper
         }
 
         var match = EspnScoreboardMapper.MapEvent(
-            new EspnEvent(response.Header!.Id, competition.Date, competition.Status, [new EspnCompetition(competition.Competitors)]),
+            new EspnEvent(response.Header!.Id, competition.Date, competition.Status, [new EspnCompetition(competition.Competitors, TimeValid: response.Header.TimeValid)]),
             leagueCode);
         if (match is null)
         {
@@ -92,7 +92,8 @@ internal static partial class EspnSummaryMapper
             MapStats(response.Boxscore),
             EspnLineupMapper.Map(response.Rosters),
             MapInfo(response.GameInfo),
-            MapPreviousMeetings(response.Seasonseries, match));
+            MapPreviousMeetings(response.Seasonseries, match),
+            Timeline: MapTimeline(response, match, IsGoalkeeper));
     }
 
     private static MatchInfo? MapInfo(EspnGameInfo? gameInfo)
@@ -293,7 +294,9 @@ internal static partial class EspnSummaryMapper
     /// <param name="isGoalkeeper">True for either team's goalkeeper in this match.</param>
     private static MatchEvent? MapMissedPenalty(EspnCommentaryPlay? play, Match match, Func<EspnAthlete?, bool> isGoalkeeper)
     {
+        // A shoot-out comes after the match: its penalties change no score, and only the ones not scored would be listed.
         if (play?.Type?.Type is not ("penalty---saved" or "penalty---missed" or "penalty---hit-woodwork")
+            || play.Period?.Number == PenaltyShootout
             || string.IsNullOrEmpty(play.Clock?.DisplayValue))
         {
             return null;

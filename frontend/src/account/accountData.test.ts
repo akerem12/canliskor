@@ -40,6 +40,30 @@ describe('the data of an account', () => {
   })
 })
 
+describe('the players of an account', () => {
+  const player = { playerId: '9', leagueCode: 'tur.1', name: 'Icardi', team: null, alerts: ['goal' as const], muted: false }
+  const with9 = (entry: object = {}): Bootstrap =>
+    ({ ...answer, favorites: { ...answer.favorites, players: [{ playerId: '9', leagueCode: 'tur.1', alerts: ['card', 'unheard-of', 'goal'], muted: true, name: null, team: null, ...entry }] } })
+
+  it('are none with a server that does not know of any', () => {
+    expect(fromBootstrap(answer, null).favorites.players).toEqual([])
+  })
+
+  it('come with what was chosen, and keep a name the page knows', () => {
+    expect(fromBootstrap(with9(), applyChange(nothingYet, { kind: 'player', player, on: true })).favorites.players)
+      .toEqual([{ ...player, alerts: ['goal', 'card'], muted: true }])
+    expect(fromBootstrap(with9({ name: 'M. Icardi' }), null).favorites.players[0]).toMatchObject({ name: 'M. Icardi', team: null })
+    expect(fromBootstrap(with9(), null).favorites.players[0].name).toBe('')
+  })
+
+  it('stay in their place when something else is chosen for them', () => {
+    const two = [player, { ...player, playerId: '10' }].reduce((data, p) => applyChange(data, { kind: 'player', player: p, on: true }), nothingYet)
+    const muted = applyChange(two, { kind: 'player', player: { ...player, muted: true }, on: true })
+    expect(muted.favorites.players.map(p => [p.playerId, p.muted])).toEqual([['9', true], ['10', false]])
+    expect(applyChange(muted, { kind: 'player', player, on: false }).favorites.players.map(p => p.playerId)).toEqual(['10'])
+  })
+})
+
 describe('the note that somebody is signed in here', () => {
   afterEach(() => vi.unstubAllGlobals())
 

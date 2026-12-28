@@ -123,6 +123,8 @@ public class EncryptedPushSubscriberStoreTests
         var migrator = Migrator(database);
         await migrator.UpAsync();
         await Before(database).SaveAsync(Browser("https://web.push.apple.com/a"));
+        await migrator.DownAsync("0006_device_settings");
+        await migrator.DownAsync("0005_followed_players");
         await migrator.DownAsync("0004_push_subscriptions");
         await migrator.DownAsync("0003_accounts");
         var log = new RecordingLogger<EncryptedPushSubscriberStore>();

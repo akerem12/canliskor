@@ -2,7 +2,7 @@ import type { Match, MatchEvent, Score } from '../api/types'
 import { useI18n } from '../i18n/useI18n'
 import { assistOf, isGoal, withRunningScore } from '../matchEvents'
 import { PlayerName } from '../players/PlayerName'
-import { formatTime } from '../time'
+import { formatTime, isTimeSet } from '../time'
 import { OwnGoalMark } from './common'
 import { BallIcon, CloseIcon, SubArrowsIcon } from './Icons'
 
@@ -18,7 +18,7 @@ export function Events({ events: all, match }: { events: MatchEvent[]; match: Ma
       </header>
       {events.length === 0 ? (
         <p className="detail__empty">
-          {match.status === 'Scheduled' ? t.match.eventsLater(formatTime(match.kickoff)) : t.match.noEvents}
+          {match.status === 'Scheduled' ? t.match.eventsLater(isTimeSet(match) ? formatTime(match.kickoff) : null) : t.match.noEvents}
         </p>
       ) : (
         <ol className="events">

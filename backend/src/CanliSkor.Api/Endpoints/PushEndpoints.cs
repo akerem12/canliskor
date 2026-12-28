@@ -17,6 +17,9 @@ namespace CanliSkor.Api.Endpoints;
 /// <param name="TeamIds">Favourite teams, if alerts for them are on.</param>
 /// <param name="MatchIds">Matches picked with the bell.</param>
 /// <param name="MutedMatchIds">Matches of a favourite team muted with the bell.</param>
+/// <param name="Players">Players followed, except the muted ones, each with what to be told about.</param>
+/// <param name="QuietHours">When the device isn't to be disturbed; left out for never. Its own, also when it is an account's.</param>
+/// <param name="HideScores">The device's notifications mustn't say how a match stands. The device's own, too.</param>
 /// <param name="DeviceId">The browser's or app's own lasting id, a label only; one that doesn't look like one is left out.</param>
 public sealed record PushRegistrationRequest(
     string? Endpoint,
@@ -28,7 +31,17 @@ public sealed record PushRegistrationRequest(
     bool LineupAlerts,
     string? Token = null,
     string? DeviceId = null,
-    IReadOnlyList<string>? MutedMatchIds = null);
+    IReadOnlyList<string>? MutedMatchIds = null,
+    IReadOnlyList<PushPlayerRequest?>? Players = null,
+    QuietHoursRequest? QuietHours = null,
+    bool HideScores = false);
+
+/// <summary>Whole hours from 0 to 23 on Istanbul's clock; across midnight if it ends earlier than it begins.</summary>
+public sealed record QuietHoursRequest(int? From, int? To);
+
+/// <param name="Id">The data source's id for the person.</param>
+/// <param name="Alerts">Names of <see cref="PlayerAlertNames"/>.</param>
+public sealed record PushPlayerRequest(string? Id, IReadOnlyList<string?>? Alerts);
 
 public sealed record PushKeysRequest(string? P256dh, string? Auth);
 
@@ -164,7 +177,7 @@ public static class PushEndpoints
         Guid id, PushRegistrationRequest request, HttpContext context, PushSubscriberRegistry registry,
         IAccountStore store, AccountService accounts, AccountEvents events, TimeProvider time, CancellationToken cancellationToken)
     {
-        if (Read(request with { TeamIds = null, MatchIds = null, MutedMatchIds = null }, out var subscriber) is { } problem)
+        if (Read(request with { TeamIds = null, MatchIds = null, MutedMatchIds = null, Players = null }, out var subscriber) is { } problem)
         {
             return problem;
         }
@@ -253,6 +266,26 @@ public static class PushEndpoints
             return Invalid("ids", $"At most {MaxIds} numeric team and match ids.");
         }
 
+        if (request.Players?.Count > PushSubscriber.MaxPlayers || request.Players?.All(player => IsId(player?.Id)) == false)
+        {
+            return Invalid("players", $"At most {PushSubscriber.MaxPlayers} players with numeric ids.");
+        }
+
+        var players = new Dictionary<string, PlayerAlerts>(StringComparer.Ordinal);
+        foreach (var player in request.Players ?? [])
+        {
+            if (PlayerAlertNames.Parse(player!.Alerts) is not PlayerAlerts.None and var alerts)
+            {
+                players[player.Id!] = alerts;
+            }
+        }
+
+        var quiet = QuietHours.Between(request.QuietHours?.From, request.QuietHours?.To);
+        if (quiet is null && request.QuietHours is not null)
+        {
+            return Invalid("quietHours", "Two different hours from 0 to 23.");
+        }
+
         subscriber = new PushSubscriber(
             fromApp ? request.Token! : request.Endpoint!,
             fromApp ? "" : request.Keys!.P256dh!,
@@ -264,7 +297,12 @@ public static class PushEndpoints
             request.LineupAlerts,
             fromApp ? PushChannel.Fcm : PushChannel.Web,
             PushSubscriber.IsDeviceId(request.DeviceId) ? request.DeviceId : null,
-            mutedMatchIds);
+            mutedMatchIds)
+        {
+            Players = players,
+            Quiet = quiet,
+            HideScores = request.HideScores,
+        };
         return null;
     }
 
@@ -272,8 +310,10 @@ public static class PushEndpoints
     private static HashSet<string>? Ids(IReadOnlyList<string>? ids)
     {
         ids ??= [];
-        return ids.Count <= MaxIds && ids.All(id => id is { Length: > 0 and <= 15 } && id.All(char.IsAsciiDigit)) ? [.. ids] : null;
+        return ids.Count <= MaxIds && ids.All(IsId) ? [.. ids] : null;
     }
+
+    private static bool IsId(string? id) => id is { Length: > 0 and <= 15 } && id.All(char.IsAsciiDigit);
 
     private static IResult Kept(PushStorage storage)
     {

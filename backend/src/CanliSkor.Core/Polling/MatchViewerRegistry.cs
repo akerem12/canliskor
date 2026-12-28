@@ -10,8 +10,15 @@ public sealed class MatchViewerRegistry
     /// <summary>Upper bound per connection, so one client can't make the poller refresh every live match.</summary>
     public const int MaxMatchesPerConnection = 4;
 
+    /// <summary>
+    /// What hasn't changed is sent again after this long: it has the time of the last look, and a page that missed something
+    /// is right again.
+    /// </summary>
+    public static readonly TimeSpan RepeatAfter = TimeSpan.FromSeconds(30);
+
     private readonly Lock _lock = new();
     private readonly Dictionary<string, HashSet<(string LeagueCode, string MatchId)>> _byConnection = new();
+    private readonly Dictionary<(string LeagueCode, string MatchId), (DateTimeOffset FetchedAtUtc, string Content)> _told = new();
 
     /// <returns>False if the connection already watches <see cref="MaxMatchesPerConnection"/> other matches.</returns>
     public bool Watch(string connectionId, string leagueCode, string matchId)
@@ -63,7 +70,34 @@ public sealed class MatchViewerRegistry
     {
         lock (_lock)
         {
-            return _byConnection.Values.SelectMany(matches => matches).Distinct().ToList();
+            var watched = _byConnection.Values.SelectMany(matches => matches).ToHashSet();
+            foreach (var match in _told.Keys.Where(match => !watched.Contains(match)).ToList())
+            {
+                _told.Remove(match);
+            }
+
+            return watched.ToList();
+        }
+    }
+
+    /// <summary>
+    /// Whether the open pages of a match have yet to be sent the detail fetched then; from now on they have been. It
+    /// doesn't matter who had it loaded: the poller, the notifications or somebody who opened the page just now. A detail
+    /// is some 40 KB for each of them, every five seconds of a match, so one that says the same as the last is left out.
+    /// </summary>
+    /// <param name="content">Something short that is the same exactly if the detail is.</param>
+    public bool IsNews(string leagueCode, string matchId, DateTimeOffset fetchedAtUtc, string content)
+    {
+        lock (_lock)
+        {
+            if (_told.TryGetValue((leagueCode, matchId), out var last)
+                && (last.FetchedAtUtc == fetchedAtUtc || (last.Content == content && fetchedAtUtc - last.FetchedAtUtc < RepeatAfter)))
+            {
+                return false;
+            }
+
+            _told[(leagueCode, matchId)] = (fetchedAtUtc, content);
+            return true;
         }
     }
 }

@@ -183,7 +183,7 @@ internal sealed partial class MatchDetailEnricher(
         LineupPlayer AddTo(LineupPlayer player) => player with
         {
             PhotoUrl = extras.Photos.GetValueOrDefault(player.Id) ?? player.PhotoUrl,
-            Stats = extras.Stats.TryGetValue(player.Id, out var detailed) ? WithCounts(detailed, player.Stats) : player.Stats,
+            Stats = extras.Stats.TryGetValue(player.Id, out var detailed) ? detailed.WithCountsOf(player.Stats) : player.Stats,
         };
 
         TeamLineup AddToTeam(TeamLineup lineup, CoachInfo? coach) => lineup with
@@ -195,23 +195,6 @@ internal sealed partial class MatchDetailEnricher(
 
         return detail with { Lineups = new MatchLineups(AddToTeam(lineups.Home, extras.HomeCoach), AddToTeam(lineups.Away, extras.AwayCoach)) };
     }
-
-    /// <summary>The detailed numbers with the match's own counts, which are newer.</summary>
-    private static PlayerMatchStats WithCounts(PlayerMatchStats detailed, PlayerMatchStats counts) => detailed with
-    {
-        Goals = counts.Goals,
-        Assists = counts.Assists,
-        Shots = counts.Shots,
-        ShotsOnTarget = counts.ShotsOnTarget,
-        FoulsCommitted = counts.FoulsCommitted,
-        FoulsSuffered = counts.FoulsSuffered,
-        Offsides = counts.Offsides,
-        YellowCards = counts.YellowCards,
-        RedCards = counts.RedCards,
-        OwnGoals = counts.OwnGoals,
-        Saves = counts.Saves,
-        GoalsConceded = counts.GoalsConceded,
-    };
 
     private static Dictionary<string, T> Merge<T>(IReadOnlyDictionary<string, T> before, IReadOnlyDictionary<string, T> loaded)
     {

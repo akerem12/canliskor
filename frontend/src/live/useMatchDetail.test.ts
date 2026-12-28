@@ -24,4 +24,30 @@ describe('newerDetail', () => {
     const incoming = detail('2026-10-03T12:00:00Z')
     expect(newerDetail(detail('2026-10-03T12:00:00Z'), incoming)).toBe(incoming)
   })
+
+  describe('with ratings, which have a time of their own', () => {
+    const rated = (lastUpdatedUtc: string, updatedUtc: string | null) =>
+      ({ lastUpdatedUtc, ratings: updatedUtc && { updatedUtc } }) as MatchDetail
+
+    it('takes new ratings for a match where nothing else has happened', () => {
+      const incoming = rated('2026-10-03T12:00:00Z', '2026-10-03T12:05:00Z')
+      expect(newerDetail(rated('2026-10-03T12:00:00Z', '2026-10-03T12:00:00Z'), incoming)).toBe(incoming)
+    })
+
+    it('keeps them when an answer from before arrives late', () => {
+      const current = rated('2026-10-03T12:00:00Z', '2026-10-03T12:05:00Z')
+      expect(newerDetail(current, rated('2026-10-03T12:00:00Z', '2026-10-03T12:00:00Z')).ratings).toBe(current.ratings)
+    })
+
+    it('puts the newer ratings to the newer rest', () => {
+      const current = rated('2026-10-03T12:00:20Z', '2026-10-03T12:00:00Z')
+      const incoming = rated('2026-10-03T12:00:10Z', '2026-10-03T12:00:15Z')
+      expect(newerDetail(current, incoming)).toEqual(rated('2026-10-03T12:00:20Z', '2026-10-03T12:00:15Z'))
+      expect(newerDetail(incoming, current)).toEqual(rated('2026-10-03T12:00:20Z', '2026-10-03T12:00:15Z'))
+    })
+
+    it('drops them when the server has none any more', () => {
+      expect(newerDetail(rated('2026-10-03T12:00:00Z', '2026-10-03T12:00:00Z'), rated('2026-10-03T12:01:00Z', null)).ratings).toBeNull()
+    })
+  })
 })

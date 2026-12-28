@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using CanliSkor.Core.Abstractions;
 using CanliSkor.Core.Domain;
 using CanliSkor.Core.Options;
@@ -42,6 +43,9 @@ public sealed partial class LeagueInfoService(
     /// <summary>Who plays in a league changes once a season.</summary>
     public static readonly TimeSpan TeamsRefreshAfter = TimeSpan.FromHours(24);
 
+    /// <summary>Who is in a squad, or at which club a player is, changes with a transfer: the next day is soon enough.</summary>
+    public static readonly TimeSpan RosterRefreshAfter = TimeSpan.FromHours(24);
+
     /// <summary>Followed leagues in display order, with the names the provider gave on today's scoreboards.</summary>
     public async Task<IReadOnlyList<League>> GetLeaguesAsync(CancellationToken cancellationToken = default)
     {
@@ -75,13 +79,16 @@ public sealed partial class LeagueInfoService(
         return TeamSearch.Find(query, [.. leagues.Where(l => l.Teams is not null).Select(l => (l.league, l.Teams!))]);
     }
 
+    /// <returns>Null if the league isn't followed or the provider doesn't know it.</returns>
+    /// <exception cref="FootballDataProviderException">Loading failed and nothing is cached.</exception>
+    public Task<Timestamped<LeagueTeams>?> GetTeamsAsync(string leagueCode, CancellationToken cancellationToken = default) =>
+        GetAsync($"teams:{leagueCode}", leagueCode, TeamsRefreshAfter, ct => provider.GetLeagueTeamsAsync(leagueCode, ct), cancellationToken);
+
     private async Task<IReadOnlyList<Team>?> GetTeamsOrNullAsync(string leagueCode, CancellationToken cancellationToken)
     {
         try
         {
-            var teams = await GetAsync(
-                $"teams:{leagueCode}", leagueCode, TeamsRefreshAfter, ct => provider.GetLeagueTeamsAsync(leagueCode, ct), cancellationToken);
-            return teams?.Value.Teams;
+            return (await GetTeamsAsync(leagueCode, cancellationToken))?.Value.Teams;
         }
         catch (FootballDataProviderException ex)
         {
@@ -193,6 +200,45 @@ public sealed partial class LeagueInfoService(
             : entry with { Value = entry.Value with { Matches = [.. entry.Value.Matches.Select(m => live.GetValueOrDefault(m.Id) ?? m)] } };
     }
 
+    /// <summary>
+    /// The table with today's results in it as they stand. Only looks further, and asks for the season's results, while a
+    /// match of the league is in play or has lately ended.
+    /// </summary>
+    /// <returns>Null if there is nothing to add to the official table: that one is all there is.</returns>
+    /// <exception cref="FootballDataProviderException">Loading failed and nothing is cached.</exception>
+    public async Task<Timestamped<LiveStandings>?> GetLiveStandingsAsync(string leagueCode, CancellationToken cancellationToken = default)
+    {
+        var today = IstanbulTime.Today(timeProvider);
+        var now = timeProvider.GetUtcNow();
+        ScoreboardSnapshot? newest = null;
+        foreach (var day in new[] { today.AddDays(-1), today })
+        {
+            if (await store.GetAsync(leagueCode, day, cancellationToken) is { } snapshot && snapshot.Scoreboard.Matches.Any(match => LiveTable.IsOpen(match, now)))
+            {
+                newest = snapshot;
+            }
+        }
+
+        if (newest is null
+            || await GetStandingsAsync(leagueCode, cancellationToken) is not { Value.Groups.Count: > 0 } standings
+            || await GetSeasonAsync(leagueCode, cancellationToken) is not { } season)
+        {
+            return null;
+        }
+
+        return LiveTable.Calculate(standings.Value, season.Value.Matches, now) is { } live
+            ? new Timestamped<LiveStandings>(live, newest.FetchedAtUtc)
+            : null;
+    }
+
+    /// <summary>How the teams of the league's tables have been doing at home, away and lately. Worked out from what is there anyway.</summary>
+    /// <returns>Null if the league isn't followed or the provider doesn't know it. Without groups if there is no table or no result yet.</returns>
+    /// <exception cref="FootballDataProviderException">Loading failed and nothing is cached.</exception>
+    public async Task<Timestamped<LeagueForm>?> GetFormAsync(string leagueCode, CancellationToken cancellationToken = default) =>
+        await GetStandingsAsync(leagueCode, cancellationToken) is { } standings && await GetSeasonAsync(leagueCode, cancellationToken) is { } season
+            ? new Timestamped<LeagueForm>(TeamForms.Of(standings.Value, season.Value.Matches, timeProvider.GetUtcNow()), season.FetchedAtUtc)
+            : null;
+
     /// <summary>A team's page: its schedule, and what the other sources know of it.</summary>
     /// <returns>Null if the league isn't followed or the provider doesn't know the team in it.</returns>
     /// <exception cref="FootballDataProviderException">Loading failed and nothing is cached.</exception>
@@ -223,7 +269,76 @@ public sealed partial class LeagueInfoService(
     public Task<Timestamped<PlayerProfile>?> GetPlayerAsync(string leagueCode, string playerId, CancellationToken cancellationToken = default) =>
         GetAsync($"player:{playerId}", leagueCode, PlayerRefreshAfter, ct => provider.GetPlayerProfileAsync(leagueCode, playerId, ct), cancellationToken);
 
-    private async Task<Timestamped<T>?> GetAsync<T>(
+    /// <summary>Who may play for a team, by id. Best effort: null if it can't be told.</summary>
+    public async Task<IReadOnlyList<string>?> GetRosterAsync(string leagueCode, string teamId, CancellationToken cancellationToken = default)
+    {
+        var key = $"roster:{leagueCode}:{teamId}";
+        try
+        {
+            var roster = await GetAsync(key, leagueCode, RosterRefreshAfter, ct => provider.GetRosterAsync(leagueCode, teamId, ct), cancellationToken);
+            return roster?.Value.Players.Select(player => player.Id).ToList();
+        }
+        catch (FootballDataProviderException ex)
+        {
+            LogLoadFailed(ex, key);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Who these players are and where they play now, one request each, and a day later at the earliest again while they are asked for. Whoever can't be found within
+    /// <paramref name="patience"/> is left out; what was asked for meanwhile is there the next time.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, PlayerProfile>> FindPlayersAsync(
+        IReadOnlyCollection<(string LeagueCode, string PlayerId)> wanted, TimeSpan patience, CancellationToken cancellationToken = default)
+    {
+        var found = new ConcurrentDictionary<string, PlayerProfile>(StringComparer.Ordinal);
+        using var time = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        time.CancelAfter(patience);
+        await Task.WhenAll(wanted.DistinctBy(player => player.PlayerId).Select(async player =>
+        {
+            var key = PlayerSummaryKey(player.PlayerId);
+            try
+            {
+                if (await GetAsync(
+                    key, player.LeagueCode, RosterRefreshAfter,
+                    ct => provider.GetPlayerSummaryAsync(player.LeagueCode, player.PlayerId, ct), time.Token) is { } summary)
+                {
+                    found[player.PlayerId] = summary.Value;
+                }
+            }
+            catch (FootballDataProviderException ex)
+            {
+                LogLoadFailed(ex, key);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // Out of time.
+            }
+        }));
+        return found;
+    }
+
+    /// <summary>The same from memory alone: whoever hasn't been looked up lately is left out.</summary>
+    public async Task<IReadOnlyDictionary<string, PlayerProfile>> KnownPlayersAsync(IEnumerable<string> playerIds, CancellationToken cancellationToken = default)
+    {
+        var known = new Dictionary<string, PlayerProfile>(StringComparer.Ordinal);
+        foreach (var playerId in playerIds)
+        {
+            if (await store.GetCachedAsync<PlayerProfile>(PlayerSummaryKey(playerId), cancellationToken) is { } summary)
+            {
+                known[playerId] = summary.Value;
+            }
+        }
+
+        return known;
+    }
+
+    private static string PlayerSummaryKey(string playerId) => $"player-summary:{playerId}";
+
+    /// <summary>From the cache, or loaded: once for everybody who asks at the same time.</summary>
+    /// <param name="load">Must not get anything else from here: only a few loads run at a time, and one would wait for the other.</param>
+    internal async Task<Timestamped<T>?> GetAsync<T>(
         string key, string leagueCode, TimeSpan refreshAfter, Func<CancellationToken, Task<T?>> load, CancellationToken cancellationToken)
         where T : class
     {
@@ -233,19 +348,27 @@ public sealed partial class LeagueInfoService(
             return null;
         }
 
-        bool IsFresh(Timestamped<T> entry) => timeProvider.GetUtcNow() - entry.FetchedAtUtc < refreshAfter;
-
         var cached = await store.GetCachedAsync<T>(key, cancellationToken);
-        if (cached is not null && IsFresh(cached))
+        if (cached is not null && IsFresh(cached, refreshAfter))
         {
             return cached;
         }
 
+        return await misses.LoadOrCopyAsync(key, cached, ct => LoadAsync(key, refreshAfter, load, ct), cancellationToken);
+    }
+
+    private bool IsFresh<T>(Timestamped<T> entry, TimeSpan refreshAfter)
+        where T : class => timeProvider.GetUtcNow() - entry.FetchedAtUtc < refreshAfter;
+
+    private async Task<Timestamped<T>?> LoadAsync<T>(
+        string key, TimeSpan refreshAfter, Func<CancellationToken, Task<T?>> load, CancellationToken cancellationToken)
+        where T : class
+    {
         using (await gate.AcquireKeyAsync($"cached:{key}", cancellationToken))
         {
             // Another request for this resource may have loaded it while we waited.
-            cached = await store.GetCachedAsync<T>(key, cancellationToken);
-            if (cached is not null && IsFresh(cached))
+            var cached = await store.GetCachedAsync<T>(key, cancellationToken);
+            if (cached is not null && IsFresh(cached, refreshAfter))
             {
                 return cached;
             }
@@ -277,7 +400,7 @@ public sealed partial class LeagueInfoService(
                 }
                 catch (FootballDataProviderException ex)
                 {
-                    misses.Failed(key);
+                    misses.Failed(key, ex);
                     if (cached is null)
                     {
                         throw;

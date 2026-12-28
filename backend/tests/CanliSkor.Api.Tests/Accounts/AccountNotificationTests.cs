@@ -194,7 +194,7 @@ public class AccountNotificationTests
             "/api/auth/reset-password", new { token = await site.Mails.LinkForAsync(Ada, 2), password = "another good password" });
     }
 
-    private static async Task<Guid> LinkedAsync(Browser browser, string name, params string[] teamIds)
+    internal static async Task<Guid> LinkedAsync(Browser browser, string name, params string[] teamIds)
     {
         var id = await SubscribedAsync(browser, name, teamIds);
         Assert.Equal(HttpStatusCode.OK, (await LinkAsync(browser, id, name, teamIds)).Status);

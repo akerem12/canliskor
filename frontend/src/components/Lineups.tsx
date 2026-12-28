@@ -1,20 +1,26 @@
 import type { CSSProperties } from 'react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useContext, useEffect, useId, useRef, useState } from 'react'
 import { getExpectedLineups } from '../api/http'
-import type { CoachInfo, ExpectedLineup, LineupPlayer, Match, MatchLineups, Team, TeamLineup } from '../api/types'
+import type { CoachInfo, ExpectedLineup, LineupPlayer, Match, MatchLineups, MatchRatings, Team, TeamLineup } from '../api/types'
 import { useFetch } from '../api/useFetch'
+import { DataSaverContext } from '../dataSaver'
 import { useI18n } from '../i18n/useI18n'
 import type { Shirt } from '../lineups'
 import { pitchName, pitchRows, shirtColors } from '../lineups'
 import { usePlayerProfile } from '../players/usePlayerProfile'
-import { formatMatchDate, formatTime } from '../time'
+import { bestPlayer } from '../ratings'
+import { useSpoilers } from '../spoilers'
+import { formatMatchDate, formatTime, isTimeSet } from '../time'
 import { isCutoutPortrait, portraitKind } from './avatarFraming'
 import { OwnGoalMark, PlayerAvatar, Skeleton, TeamLogo } from './common'
-import { BallIcon, CloseIcon } from './Icons'
+import { BallIcon, CloseIcon, StarIcon } from './Icons'
+import { PlayerRatingCard, RatingBadge, RatingsSource } from './Ratings'
 
 interface Props {
   lineups: MatchLineups | null
   match: Match
+  /** Null if the match has none. */
+  ratings: MatchRatings | null
 }
 
 interface SelectedRef {
@@ -37,7 +43,7 @@ function findPlayer(lineup: TeamLineup, playerId: string): LineupPlayer | undefi
 }
 
 /** Both starting elevens on a pitch (home at the top), coaches, and benches below. Clicking a player shows their match. */
-export function Lineups({ lineups, match }: Props) {
+export function Lineups({ lineups, match, ratings }: Props) {
   const { t } = useI18n()
   const [selectedRef, setSelectedRef] = useState<SelectedRef | null>(null)
 
@@ -66,6 +72,8 @@ export function Lineups({ lineups, match }: Props) {
   })()
 
   const hasCoaches = Boolean(lineups.home.coach || lineups.away.coach)
+  const best = bestPlayer(lineups, ratings)
+  const isRated = ratings !== null && Object.values(ratings.players).some(rating => typeof rating?.value === 'number')
 
   return (
     <section aria-label={t.lineups.title}>
@@ -82,6 +90,17 @@ export function Lineups({ lineups, match }: Props) {
         </div>
       </div>
 
+      {best && (
+        <button className="best-player" onClick={() => setSelectedRef({ playerId: best.player.id, side: best.side })}>
+          <LineupAvatar player={best.player} shirt={shirts[best.side]} size={38} className="bench__shirt" />
+          <span className="best-player__who">
+            <span className="best-player__title"><StarIcon size={12} filled />{t.ratings.best}</span>
+            <span className="best-player__name">{best.player.name}</span>
+          </span>
+          <RatingBadge value={best.value} className="rating--large" />
+        </button>
+      )}
+
       <div className="pitch">
         {sides.map(({ side, lineup, team, shirt }) => (
           <div key={side} className={`pitch__half pitch__half--${side}`} aria-label={t.lineups.startingEleven(team.name)}>
@@ -94,6 +113,8 @@ export function Lineups({ lineups, match }: Props) {
                     key={player.id}
                     player={player}
                     shirt={shirt}
+                    rating={ratings?.players[player.id]?.value}
+                    isBest={best?.player.id === player.id}
                     onSelect={() => setSelectedRef({ playerId: player.id, side })}
                   />
                 ))}
@@ -102,6 +123,7 @@ export function Lineups({ lineups, match }: Props) {
           </div>
         ))}
       </div>
+      {isRated && <RatingsSource ratings={ratings} />}
 
       {hasCoaches && (
         <div className="lineup-coaches-wrap">
@@ -121,19 +143,30 @@ export function Lineups({ lineups, match }: Props) {
             lineup={lineup}
             team={team}
             shirt={shirt}
+            ratings={ratings}
+            bestId={best?.player.id}
             onSelect={player => setSelectedRef({ playerId: player.id, side })}
           />
         ))}
       </div>
 
-      {selected && <PlayerSheet {...selected} leagueCode={match.leagueCode} onClose={() => setSelectedRef(null)} />}
+      {selected && (
+        <PlayerSheet
+          {...selected}
+          ratings={ratings}
+          isBest={best?.player.id === selected.player.id}
+          leagueCode={match.leagueCode}
+          onClose={() => setSelectedRef(null)}
+        />
+      )}
     </section>
   )
 }
 
 function LineupAvatar({ player, shirt, size, className }: { player: LineupPlayer; shirt: Shirt; size?: number; className: string }) {
+  const isSaving = useContext(DataSaverContext)
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
-  const hasPhoto = Boolean(player.photoUrl && failedUrl !== player.photoUrl)
+  const hasPhoto = Boolean(player.photoUrl && failedUrl !== player.photoUrl && !isSaving)
   const kind = portraitKind(player.photoUrl)
   const cutout = isCutoutPortrait(kind)
   const sizeStyle = size ? ({ '--shirt-size': `${size}px` } as CSSProperties) : undefined
@@ -196,9 +229,10 @@ function CoachCard({ coach, team }: { coach: CoachInfo | null; team: Team }) {
  */
 function PossibleLineups({ match }: { match: Match }) {
   const { t } = useI18n()
+  const { isHidden } = useSpoilers()
   const openPlayer = usePlayerProfile()
   const expected = useFetch(`expected-lineups/${match.leagueCode}/${match.id}`, signal => getExpectedLineups(match.leagueCode, match.id, signal))
-  const announcedLater = <p className="detail__empty">{t.lineups.announcedLater(formatTime(match.kickoff))}</p>
+  const announcedLater = <p className="detail__empty">{t.lineups.announcedLater(isTimeSet(match) ? formatTime(match.kickoff) : null)}</p>
 
   if (expected.loading) return <Skeleton rows={8} height={26} />
   const { home, away } = expected.data ?? { home: null, away: null }
@@ -210,7 +244,7 @@ function PossibleLineups({ match }: { match: Match }) {
     { side: 'away', expected: away, team: match.awayTeam, shirt: shirts.away },
   ] as const
   const source = ({ basedOn }: ExpectedLineup) => t.lineups.basedOn(
-    `${basedOn.homeTeam.shortName} ${basedOn.score ? `${basedOn.score.home}-${basedOn.score.away}` : '-'} ${basedOn.awayTeam.shortName}`,
+    `${basedOn.homeTeam.shortName} ${basedOn.score && !isHidden(basedOn) ? `${basedOn.score.home}-${basedOn.score.away}` : '-'} ${basedOn.awayTeam.shortName}`,
     formatMatchDate(basedOn.kickoff, t))
 
   return (
@@ -241,9 +275,11 @@ function PossibleLineups({ match }: { match: Match }) {
   )
 }
 
-function PitchPlayer({ player, shirt, onSelect }: {
+function PitchPlayer({ player, shirt, rating, isBest = false, onSelect }: {
   player: LineupPlayer
   shirt: Shirt
+  rating?: number | null
+  isBest?: boolean
   onSelect: () => void
 }) {
   return (
@@ -251,6 +287,7 @@ function PitchPlayer({ player, shirt, onSelect }: {
       <span className="player__token">
         <LineupAvatar player={player} shirt={shirt} className="player__shirt" />
         <PlayerMarks player={player} className="player__marks" />
+        {typeof rating === 'number' && <RatingBadge value={rating} best={isBest} className="player__rating" />}
       </span>
       <span className="player__name">{pitchName(player)}</span>
       {player.wentOffAt && <span className="player__off"><span aria-hidden>▼</span> {player.wentOffAt}</span>}
@@ -258,10 +295,12 @@ function PitchPlayer({ player, shirt, onSelect }: {
   )
 }
 
-function Bench({ lineup, team, shirt, onSelect }: {
+function Bench({ lineup, team, shirt, ratings, bestId, onSelect }: {
   lineup: TeamLineup
   team: Team
   shirt: Shirt
+  ratings: MatchRatings | null
+  bestId: string | undefined
   onSelect: (player: LineupPlayer) => void
 }) {
   const { t } = useI18n()
@@ -270,7 +309,7 @@ function Bench({ lineup, team, shirt, onSelect }: {
     <div className="bench">
       <h4 className="bench__team">{team.name}</h4>
       <ul aria-label={t.lineups.substitutesOf(team.name)}>
-      {lineup.bench.map(player => (
+      {lineup.bench.map(player => ({ player, rating: ratings?.players[player.id]?.value })).map(({ player, rating }) => (
         <li key={player.id}>
           <button className={player.cameOnAt ? 'bench__player' : 'bench__player bench__player--unused'} onClick={() => onSelect(player)}>
             <LineupAvatar player={player} shirt={shirt} size={34} className="bench__shirt" />
@@ -279,6 +318,7 @@ function Bench({ lineup, team, shirt, onSelect }: {
               <PlayerMarks player={player} />
             </span>
             {player.cameOnAt && <span className="bench__on"><span aria-hidden>▲</span> {player.cameOnAt}</span>}
+            {typeof rating === 'number' && <RatingBadge value={rating} best={bestId === player.id} />}
           </button>
         </li>
       ))}
@@ -347,6 +387,9 @@ function playerStatRows(player: LineupPlayer, t: ReturnType<typeof useI18n>['t']
 
   if (s.tacklesWon && s.tacklesWon > 0) {
     rows.push([labels.tackles, s.totalTackles && s.totalTackles > s.tacklesWon ? `${s.tacklesWon}/${s.totalTackles}` : s.tacklesWon])
+  } else if ((s.tacklesWon === null || s.tacklesWon === undefined) && s.totalTackles) {
+    // How many of them were won isn't known.
+    rows.push([labels.allTackles, s.totalTackles])
   }
   if (s.interceptions && s.interceptions > 0) rows.push([labels.interceptions, s.interceptions])
   if (s.clearances && s.clearances > 0) rows.push([labels.clearances, s.clearances])
@@ -367,7 +410,12 @@ function playerStatRows(player: LineupPlayer, t: ReturnType<typeof useI18n>['t']
 }
 
 /** One player's match: minutes and statistics. A modal dialog: Esc or a click outside closes it. */
-function PlayerSheet({ player, team, shirt, leagueCode, onClose }: Selected & { leagueCode: string; onClose: () => void }) {
+function PlayerSheet({ player, team, shirt, ratings, isBest, leagueCode, onClose }: Selected & {
+  ratings: MatchRatings | null
+  isBest: boolean
+  leagueCode: string
+  onClose: () => void
+}) {
   const { t } = useI18n()
   const titleId = useId()
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -418,6 +466,8 @@ function PlayerSheet({ player, team, shirt, leagueCode, onClose }: Selected & { 
               </span>
             </div>
 
+            {ratings && <PlayerRatingCard ratings={ratings} rating={ratings.players[player.id]} isBest={isBest} />}
+
             {rows.length > 0 ? (
               <dl className="sheet__stats">
                 {rows.map(([label, value]) => (
@@ -430,6 +480,7 @@ function PlayerSheet({ player, team, shirt, leagueCode, onClose }: Selected & { 
             ) : (
               <p className="sheet__empty">{t.lineups.nothingRecorded}</p>
             )}
+            {player.statsSource && <p className="ratings-source">{t.ratings.statsSource(t.ratings.sources[player.statsSource])}</p>}
           </>
         ) : (
           <p className="sheet__empty">{player.position ? t.lineups.notStarted : t.lineups.notPlayed}</p>

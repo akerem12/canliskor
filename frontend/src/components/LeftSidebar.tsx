@@ -54,7 +54,7 @@ export function LeftSidebar({ leagues, route, onSearch, onNavigate }: Props) {
         <button className="card-foot card-foot--quiet" onClick={() => onNavigate({ view: 'leagues' })}>{t.leagues.all} <ChevronRightIcon size={16} /></button>
       </section>
 
-      <section className="rail-card" aria-label={t.sidebar.myTeams}>
+      <section className="rail-card" aria-label={t.nav.favourites}>
         <header className="rail-card__head">
           <h2>{t.sidebar.myTeams}</h2>
           <button className="iconbutton iconbutton--small" aria-label={t.sidebar.addTeam} title={t.sidebar.addTeam} onClick={onSearch}><PlusIcon size={18} /></button>

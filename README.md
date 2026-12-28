@@ -48,7 +48,8 @@ changed are pushed, and only to clients subscribed to that league.
 | A match is live / at half time (or past kickoff but not yet flagged live) | `LiveInterval` (5 s; asked past ESPN's 7-second cache) |
 | Next kickoff is soon | 5 minutes before kickoff (`KickoffLeadTime`), then at `LiveInterval` |
 | Nothing happening | `IdleInterval` (15 min) |
-| A fetch failed | at most `ErrorRetryInterval` (1 min); last good data keeps being served |
+| A fetch failed | `LiveInterval` while a match is live, else at most `ErrorRetryInterval` (1 min); last good data keeps being served |
+| ESPN turned us away (401, 403, 429) | `ErrorRetryInterval`, also while a match is live |
 
 A few leagues are fetched side by side (`PollSchedule.MaxParallelFetches`), and one that is slow is not waited for: its
 answer is taken in when it comes, while the next rounds go on without it. One league is never fetched twice at once.
@@ -90,16 +91,18 @@ a cached detail is used depends on the match:
 | Scheduled | 30 minutes |
 | Finished, postponed, cancelled | 6 hours (only late corrections can change) |
 
-A cached detail is also stale as soon as the poller's scoreboard shows a different score or status for the match
-(after a 5 s minimum, as ESPN's summary can lag its scoreboard), so a pushed goal is followed by a detail that has
-the scorer. Detail fetches share the one-at-a-time gate with browsing. Only followed leagues and numeric ids are
+A cached detail is also stale as soon as the poller's scoreboard shows a different score or status for the match,
+however young it is, so a pushed goal is followed by a detail that has the scorer. ESPN's summary can lag its
+scoreboard; it is then asked once more with every poll. Detail fetches share the one-at-a-time gate with browsing. Only followed leagues and numeric ids are
 accepted, and ESPN's summary is checked to belong to the requested league (ESPN serves any match under any league's URL).
 
 An open match page is kept current by the server. The page subscribes to its match on the SignalR hub;
 `MatchViewerRegistry` remembers which matches have viewers, and after each scoreboard poll `LiveDetailRefresher`
 reloads the detail of every watched match that is in play and pushes it to that match's group. So cards,
 substitutions and statistics arrive within one poll interval without the page asking, any number of viewers
-cost one ESPN call per match per poll, and matches nobody is looking at cost none. The page also reloads its detail
+cost one ESPN call per match per poll, and matches nobody is looking at cost none. A detail is some 40 KB, so one that
+says the same as the last is only sent again after 30 s (`MatchViewerRegistry.RepeatAfter`); one that somebody else had
+loaded, such as the notifications, is sent like any other. The page also reloads its detail
 when a score or status change is pushed, which covers kickoff and full time. The open match and tab are kept in the
 URL (`/?league=esp.1&match=401882858&tab=squads`); Back returns to the match list.
 
@@ -116,6 +119,36 @@ The frontend draws both elevens on a vertical pitch, home team at the top, with 
 and the minute a player went off; the substitutes are listed below. If both teams' shirt colours are too alike, the
 away team is drawn in white or black. Clicking a player shows their minutes and statistics. Minutes played aren't in the data, so `PlayingTime` works
 them out from when a player came on, went off or was sent off and how far the match is.
+
+### Match analyses
+
+The Statistics tab shows more than the figures, from what is on record and nothing else. `GET .../analysis` and
+`.../comparison` are only asked for when somebody opens it, the first every 30 seconds while the match is in play.
+
+| What | From | Where |
+|---|---|---|
+| Pressure, minute by minute | Shots and corners of the last five minutes: on target or off the woodwork 3 points, other shots 2, corners 1, fading with every minute. The page says so below the chart | Every league |
+| Shot map | The place ESPN gives each shot (0 to 100 both ways; the lines are drawn where its figures have them) | Every league but the Süper Lig |
+| Expected goals, adding up | ESPN's own value of each shot. Shots without one are left out and counted below the chart | Seen in the Premier League, La Liga, Argentina, Brazil, the Libertadores, the Sudamericana and the three European cups. Not in the matches looked at from Chile, Colombia, the Nations League and friendlies |
+| Season comparison | The competition's results before the match: position, record, goals, clean sheets, home or away, last five. From three matches a team on | Every league with a table |
+
+Everything in the charts is also there as a list. Penalty shoot-outs and own goals are in none of them.
+
+**The Süper Lig.** For it ESPN writes no commentary, it only counts shots and corners. `ObservedTimelines` watches these
+counts on the scoreboard, which is polled every few seconds anyway, and times each one by when the count went up. It costs
+no request and needs no visitor. What happened while nobody was looking (a restart, a free-plan server that was asleep,
+more than 90 seconds between two looks) stays unknown: the chart has a grey gap there and says how many of the shots it
+knows. The timeline is in memory only and lost in a restart; there are no places and no expected goals.
+
+**Expected goals** cost a request per shot (`EspnExpectedGoals`): each shot once, 200 requests a minute at most, three
+shots as a sample as long as a match has shown no value, and all of them once more just after the match and three hours
+after its kickoff, because ESPN goes over them. A visitor waits five seconds at most.
+
+**The summary** on the Overview tab is put together from the events (`matchSummary.ts`), in both languages. Goals are only
+told if they add up to the score, red cards if they are as many as the statistics say.
+
+The calculations are in `matchAnalysis.ts` and `matchClock.ts`, the charts in `components/MatchCharts.tsx`: plain SVG in a
+file of its own, fetched when the tab is opened.
 
 ### Squads
 
@@ -138,8 +171,36 @@ it; league names lead to the table. Results, fixtures and stadium come from ESPN
 one-at-a-time gate and followed-leagues rule as match details. The stadium is the venue of most of the team's home
 matches; national teams have none. ESPN has no founding year for clubs, so the site doesn't show one.
 
+The tables of home and away matches and of the last five, and the team's form, are added up from the season's results
+(`TeamForms`); see [Player form and leaders](#player-form-and-leaders). They cost no request where the season is loaded already.
+
 Every page has a link: `/?league=tur.1` (table), `/?league=tur.1&team=1895` (team), `/?view=leagues`. While data is
 on its way pages show skeleton placeholders; a failed load shows what went wrong with a retry button.
+
+### Live table
+
+While a league's matches are on, its table can be seen as it would be if they ended now, with places gained and lost; the
+official one is a press away. It is on the league's page, the match's and the team's; the small table at the side stays
+official. `GET .../standings/live` calculates it when asked, from data that is there already.
+
+The official table may take a result in at any moment and doesn't say so. So `LiveTable` never just adds to it: a row is first
+explained by the season's results, and only where it is exactly their sum, with or without the match in question, is it
+worked out anew. A result that is in already can't get in twice. If a row can't be explained, the match is named as not
+counted. Point deductions stay, and before anything is shown the same rules have to give the official order for the
+official points.
+
+| Level on points | Leagues | Rule from |
+|---|---|---|
+| Goal difference, goals | Premier League, Champions, Europa and Conference League, Argentina, Chile, Colombia | [Premier League](https://www.premierleague.com/en/news/4183163), [UEFA, Article 18](https://documents.uefa.com/r/Regulations-of-the-UEFA-Champions-League-2026/27/Article-18-Equality-of-points-league-phase-Online), [LPF](https://www.ligaprofesional.ar/wp-content/uploads/2026/01/Reglamento-Torneos-LPF-Primera-2026.pdf) |
+| Between the teams once they have played all their matches against each other, until then goal difference | Süper Lig, La Liga | [RFEF, Article 10](https://rfef.es/sites/default/files/2026-06/1._CNL_Primera_y_Segunda_Division.pdf); the Süper Lig's [regulations](https://www.tff.org/Resources/TFF/Documents/STATULER/2026-2027/2026-2027-sezonu-super-lig-musabakalari-statusu.pdf) don't say, the [press](https://www.goal.com/tr/haber/sueper-ligde-hangi-averaj-var-ikili-averaj-mi-genel-averaj/kngqblq6jcju1rndxvwibnsxd) does |
+| Between the teams at once | Nations League, Libertadores, Sudamericana | [UEFA, Article 15](https://documents.uefa.com/r/Regulations-of-the-UEFA-Nations-League-2026/27/Article-15-Equality-of-points-league-phase-Online), [press](https://www.lance.com.br/libertadores/conmebol-faz-mudanca-de-regulamento-na-libertadores-e-sul-americana.html) for CONMEBOL |
+| Wins, goal difference, goals | Brazil | [press](https://trivela.com.br/brasil/campeonato-brasileiro/brasileirao-criterios-desempate/) |
+
+What comes after these (fair play, a play-off, drawing lots) isn't known here; such teams keep the official order. For Colombia
+no rule was looked up: goal difference reproduces its table. In Chile the number of wins comes before the goals, by the
+[press](https://www.alairelibre.cl/futbol/campeonato-nacional/liga-de-primera-criterios-desempate-sudamericana-descenso/); that isn't done here yet. Checked on
+2026-12-28 with the recorded season of all 13 competitions: the last 1, 4, 9 and 18 matches taken out of the official table and
+calculated in again gave the official table every time.
 
 ### Favourites
 
@@ -155,12 +216,74 @@ both teams with crests, the stadium, and links to the match and to both teams. A
 favourite, narrows the list to that team or league. Without favourites the page explains how to pick some; if one
 favourite fails to load, the others are still shown and the page says which one is missing, with a retry.
 
-On the day's match list the matches of favourite teams are collected in a "Your teams" section on top, and
-favourite leagues come before the others (`pinned.ts`).
+The page has a second tab for the players somebody follows, see [Following players](#following-players), and a third
+with the [notifications this device got](#past-notifications).
+
+#### The personal part of the day's list
+
+Above the leagues of a day stand, in this order and only if there are any (`personalMatches` in `pinned.ts`):
+
+1. **Pinned matches**, whoever plays. "Pin" on a match's page keeps it there until a day after kick-off. Pins are only on
+   this device (`canliskor.pinned.v1`, 50 at most), and only show on the match's own day.
+2. **My teams:** the matches of favourite teams.
+3. **My players:** the matches of the clubs of players somebody follows, with their names. The clubs come with
+   `POST /api/players`, asked for once the scores are there. It is the club's match, not a promise that they play, and
+   a national team's match isn't recognised.
+
+A match is there once, in the first of the three it belongs to, and always in its league as well. Favourite leagues come
+before the others.
 
 The code is in `frontend/src/favorites`: `favorites.ts` (data and pure operations), `FavoritesProvider.tsx` and
 `useFavorites.ts` (state and storage), `FavoriteButton.tsx` (the star), `feed.ts` (merging and filtering matches)
 and `FavoritesPage.tsx`.
+
+### Following players
+
+The star in a player's profile (which opens wherever a player's name is) follows them, up to 100. The tab "Players" on the
+Favourites page lists them with their present club, a bell that mutes one without forgetting what was chosen, and what to
+hear about each:
+
+| Kind | Sent when |
+|---|---|
+| `start`, `bench` | The line-ups are out, all of a match's players in one notification |
+| `on`, `off` | A substitution |
+| `goal` | A goal, penalties included. An own goal isn't one |
+| `assist` | With the goal if it is known by then, else as soon as it is |
+| `card` | Yellow or red. A card that is gone from the data for two minutes counts as taken back, which is said too |
+| `rating`, `best` | The [ratings](#player-ratings-off) are final, about an hour after the match. While ratings are off the page says so and these two can't be chosen |
+
+- **Who it is about** goes by ESPN's id for the person, which stays the same after a transfer, and by who is in a match's
+  line-ups (before those are out: in the two squads). So it doesn't matter for which club or national team they play, as
+  long as the site follows the competition. Name and club shown on the page come from ESPN (`POST /api/players`), at
+  most a day old; until they are there, the page shows what was known when the player was starred.
+- **One thing that happened is one notification** for each subscriber, however many reasons they have for it: a goal of a
+  followed player for a followed team is the team's notification, with the scorer in it. If ESPN corrects the scorer later,
+  whoever follows one of the two hears of it once. A goal that is ruled out is said like any other.
+- **Goals never wait** for an assist, a rating or anything about players: they go by the score, like a team's. Matches
+  followed only for their players are looked at when the score or state changes and otherwise every 30 seconds.
+- **Muting:** the bell on a match silences its players as well; the bell on a player silences that player in every match.
+- **After a restart** what happened before counts as known: it isn't sent again, and what happened meanwhile isn't made up
+  for. A rating goes out only if it can't have been final before the restart.
+- A browser that can notify only from an open page (no push) gets nothing about players, and the tab says so.
+
+A guest's players are in the browser with the other favourites, and with the push subscription on the server, so that it can
+send anything. An account's are in the table `user_favorite_players` and hold for all of its devices.
+
+The code: `FollowerIndex` (who follows whom, the other way round), `MatchNotifier.Players.cs`, `PlayerRatingNotifier` and
+`MatchNotificationText.Players.cs` in `CanliSkor.Core/Notifications`; `followedPlayers.ts`, `PlayersTab.tsx`,
+`PlayerAlertSettings.tsx` and `usePlayerDetails.ts` in `frontend/src/favorites`.
+
+### Hidden scores
+
+"Hide scores" in the settings is for whoever watches a match later (`frontend/src/spoilers.ts`). On this device the scores
+of the last seven days, of matches in play as well, are then a question mark: in the lists, on team pages, in the
+favourites, in earlier meetings, in a player's form and in the page's title. A match's page shows neither events nor
+line-ups nor statistics until "Show score" is pressed, which holds for that match until the page is closed. The server
+writes this device's notifications without a score or scorer; every goal, assist, penalty and red card reads "Something
+happened in the match" with one and the same tag, so nobody can count along, not even for a followed player. Line-ups,
+substitutions, yellow cards, half time and full time are still told, without the score.
+
+Not covered: tables, team totals and leaders, which can give a result away (the switch says so), and Formula 1.
 
 ### Match alerts
 
@@ -203,7 +326,7 @@ How it works:
   somebody's push address is worth nothing. The server keeps the secret's hash only. A browser that lost its secret, or
   subscribed before there were secrets, gets a new one with `POST`: its push address and the address's two keys,
   which never leave the browser otherwise, prove that it is the same browser.
-- **Server:** `MatchNotificationWorker` runs `MatchNotifier` every 15 seconds and wakes immediately whenever a scoreboard poll detects a change (`NotificationSignal`). It reads the scoreboards the poller already holds, delivers reminders, line-ups, and live match events (kick-off, goals, disallowed goals, penalties, red cards, half-time, second half, full-time) with bounded parallel push delivery, and remembers what was sent in `NotificationLog`. `WebPushSender` (`Lib.Net.Http.WebPush`) encrypts and delivers to browser vendor push services only.
+- **Server:** `MatchNotificationWorker` runs `MatchNotifier` every 15 seconds and wakes immediately whenever a scoreboard poll detects a change or somebody follows something new (`NotificationSignal`). While the scoreboard has a goal that the match's events don't have yet, it looks again every 5 seconds, for a minute at most. It reads the scoreboards the poller already holds, delivers reminders, line-ups, and live match events (kick-off, goals, disallowed goals, penalties, red cards, half-time, second half, full-time) with bounded parallel push delivery, and remembers what was sent in `NotificationLog`. `WebPushSender` (`Lib.Net.Http.WebPush`) encrypts and delivers to browser vendor push services only.
 - **Keys:** the server's key pair (VAPID) is derived from the setting `Push:Secret` (`Push__Secret` on Render,
   generated by `render.yaml`). Without a secret a random pair is made at startup, which is fine locally.
 - **Storage:** subscribers are kept in a Postgres database (see [Database](#database-and-migrations)), their addresses
@@ -216,9 +339,26 @@ How it works:
 
 Limits to know about:
 
+- Nothing promises that a notification arrives: it takes the data source, this server, the push service and the device.
 - What was already sent is remembered **in memory** only. A restart between a notification and its kick-off sends
   it once more; on the device it replaces the first one (same tag) instead of adding a second.
 - iPhone and iPad only allow notifications for a site added to the Home Screen and opened from there.
+
+#### Quiet hours
+
+A device can have hours without notifications, chosen in the settings: whole hours in Istanbul time, across midnight if
+need be (`canliskor.quietHours.v1`). The server doesn't send that device anything then and doesn't make up for it
+afterwards; what happened counts as told. They belong to the device, so a phone can be quiet while a computer isn't,
+also with the same account. `PUT /api/push/subscriptions/{id}` carries them as `quietHours: { from, to }`, and an open page that
+shows its own notifications goes by them, too. Code: `QuietHours.cs`, `frontend/src/alerts/quietHours.ts`.
+
+#### Past notifications
+
+The tab "Notifications" on the Favourites page lists what this device was shown in the last seven days, 50 at most. The
+list never leaves the device: `sw.js` writes what it shows into the browser's IndexedDB (`canliskor`, store
+`notifications`), and `frontend/src/alerts/history.ts` reads it; a correction takes the place of what it corrects. Signing out clears it.
+The Android app only knows of those that came while it was open, were tapped, or still stood among the phone's
+notifications when it was opened; the tab says so.
 
 #### Notifications in the Android app
 
@@ -304,11 +444,11 @@ the password.
 
 #### Carrying over what is on a device
 
-After signing in, a card asks whether the teams, leagues and matches a guest saved on this device shall go into the account;
+After signing in, a card asks whether the teams, leagues, players and matches a guest saved on this device shall go into the account;
 nothing is carried over by itself, as a device may be shared. "Later" asks at the next visit, "no" only when there is
 something new; the account page keeps offering it.
 
-- What the account has stays, only what is missing is added; a muted match wins over a picked one; preferences fill gaps
+- What the account has stays, only what is missing is added; a player keeps what the account chose; a muted match wins over a picked one; preferences fill gaps
   only (the "dark" and "off" that older versions stored by themselves don't count as chosen).
 - Damaged entries cost none of the others. What the account can't take (no room, a league the site no longer has) is
   named and stays on the device.
@@ -342,11 +482,121 @@ Any player's name (in the squads, the line-up sheet, the match events) opens a p
 position, nationality with flag, age, height, club, and this season's numbers: a Total tab first (everything
 added up, club and country), then one tab per competition
 (league, cups, internationals). `GET /api/leagues/{code}/players/{id}` answers from ESPN's athlete page and its
-overview, cached for 30 minutes. What ESPN doesn't have is left out rather than made up: there are no minutes
-played and no passing figures for footballers, and substitute appearances are only known for the player's main
-league. ESPN has a portrait for very few footballers, so photos come from other sites, as do coaches and market values.
+overview, cached for 30 minutes. What isn't there is left out rather than made up: substitute appearances are only
+known for the player's main league. Minutes and passes come from another part of ESPN, see
+[Player form and leaders](#player-form-and-leaders). ESPN has a portrait for very few footballers, so photos come from other sites, as do coaches and market values.
 These and the detailed player statistics are loaded beside the match, never with it: scores and notifications don't wait
 for them, and Transfermarkt is left alone for a while when it keeps failing.
+
+### Player form and leaders
+
+What players and teams have been doing, from ESPN alone: no rating, no other source, nothing stored for good.
+
+| What | Where | How |
+|---|---|---|
+| Form | Tab in the player's window | Season, last ten and last five matches of one competition side by side, per 90 minutes, per match or in all; below them the ten matches |
+| Comparison | Tab in the player's window | Another player of the same competition and season, chosen by team. Goalkeepers only with goalkeepers |
+| Leaders | A league's Leaders tab | Goals and assists per 90 minutes, shots, shots on target, accurate passes, saves, yellow cards, fouls: the first ten each |
+| Tables | A league's and a team's table | The same table at home, away, and of everybody's last five matches |
+| Team form | A team's page | Season, home, away, last ten and last five with points per match, clean sheets, matches without a goal |
+
+**Enough to go by.** A number per 90 minutes needs 450 minutes in a season, 300 in the last ten matches and 180 in the last
+five; one per match needs three matches. With less there is a dash and a line that says why. The leaders per 90 minutes need a
+third of the season's minutes so far and never less than 450.
+
+**Counted or not.** For the Süper Lig, Argentina and part of Colombia, ESPN has a zero for key passes, interceptions,
+recoveries and duels where nobody counted. `EspnPlayerNumbersMapper` tells these from real zeros (whoever is counted has at
+least as many touches as passes) and makes them `null`; the page leaves them out. A comparison only has what is known of both.
+
+**Leaders per 90 minutes.** ESPN orders players by how many goals they have, not by how many in 90 minutes, and each one's
+minutes cost a request. `RateLeaders` goes down the list until nobody further down could still be among the best, so the
+list is right and not just the best of those looked at. If the list ends before that is certain, it is shorter than ten.
+
+**ESPN's traps**, all seen in real answers: a season has several entries for a player, one per club and stage, and its
+"total" is the latest club's only, so they are added up; a match between the present and the former club is listed for both, so
+the matches around it decide; a player who moved is in the leaders twice with the same numbers, so whoever's appearances don't
+fit is left out.
+
+**Cost.** A player's form takes about 14 requests the first time, a league's boards per 90 minutes about 65 and the others
+about 22 each, 400 a minute at most (`EspnPlayerNumbers`), only when somebody opens them. Form is kept for 30 minutes, the
+boards for 3 hours, the numbers of a match that is six hours old for 2 days. All of it is in memory only: after a restart it is
+fetched again.
+
+**Not here, and why.** A team of the week and players of the day need ratings, and these are [off](#player-ratings-off). They
+also need every match of a round rated and kept: ratings are in memory for two days and can't be fetched again for free, so it
+would take a permanent table (an estimated 9,500 rows for a Süper Lig season) and a decision against today's rule of storing
+no match data. ESPN's lists of injuries, suspensions and transfers are empty for footballers. Nothing the site has access to
+gives the place of every touch, so there is no heat map.
+
+### Player ratings (off)
+
+A match's line-ups can show a rating from 1 to 10 for each player: a number on the pitch and on the bench, and in the
+player's sheet where it comes from, how old it is, whether it may still change and how it moved during the match. There are
+two sources, each with a switch of its own. **Both are off**; `ratings` in a match's detail is then `null` and the page
+looks as it did before.
+
+| Source | Switch | What it covers |
+|---|---|---|
+| [API-Football](https://www.api-football.com) | `ApiFootball__Enabled=true` and a key | the leagues in `ApiFootball:Leagues` (the Süper Lig) |
+| CanlıSkor Rating, our own | `PlayerRatings__Own=true` | the leagues ESPN has detailed statistics for: England, Spain, Germany, Italy, France |
+
+A match has one source at a time and never a mixture (`PlayerRatings`): API-Football's if it has any for the match, else our
+own. Players that source has no rating for have none. With or without ratings nothing else changes: scores, events and their
+notifications come from ESPN alone and never wait for a rating. Only the two kinds of notification about ratings need them, see
+[Following players](#following-players); a match somebody only waits for the end of costs API-Football's two final looks.
+
+New ratings reach whoever has the match open over the live connection, also while the score stays the same and after the
+final whistle. They carry a time of their own, by which the page keeps the newer ones if an older answer arrives late. The
+history is what this server saw: it starts when somebody first opens the match, has a point at most every three minutes, and
+is lost in a restart. Once a match is over, `BestPlayer` names the man of the match, but only if at least 80 % of each
+team's players with 45 minutes or more have a rating. Goals and then assists decide between equals; if they don't, nobody is named.
+
+#### API-Football
+
+The provider sells access to its data, not a licence to publish it: as we read its terms, whoever runs the site has to have the
+rights that are needed, and those come from their holders (leagues, clubs), not from the provider. Switching it on for
+visitors is therefore the decision and the responsibility of whoever runs the site. The code is in
+`Infrastructure/ApiFootball`; without `ApiFootball__Enabled=true` and a key none of it is even registered.
+
+How a rating comes about is the provider's own business, and the page says no more than that. Where ESPN has only the basic
+statistics, the detailed ones (passes, tackles, duels) are shown as well, named as API-Football's.
+
+The free plan allows 100 requests a day and 10 a minute, and one request brings one match. So:
+
+- `MatchRatingsWorker` asks, never a visitor's request. It only asks about matches in play whose page somebody has open
+  (`MatchViewerRegistry`), once for everybody, one request at a time.
+- A match is looked at every 5 minutes from the 10th minute on, once during the break, and 10 and 60 minutes after the end:
+  about 23 requests. If the day's requests wouldn't last to the end of the open matches, the rhythm slows down.
+- `ApiFootballQuota` decides about every request. After a start and at midnight UTC it asks the provider how many are used, so
+  a restart never counts from zero. 20 a day are never used, and the last two looks at each match are kept aside from the beginning. It
+  obeys `Retry-After`, and rests for an hour when the key or the account is refused. With nothing left, the last ratings stay.
+- Matches are told by league, season, both teams' ids and the kickoff (`FixtureMatcher`); players by team, place in the line-up,
+  shirt number and name together (`PlayerMatcher`). In doubt there is no rating.
+- Ratings are in memory only, never in the database. A restart loses them; those of a match in play come back with the next look.
+
+#### CanlıSkor Rating, version 1 (experimental)
+
+`CanliSkorRating` calculates from the statistics the page has anyway, so it costs no request. Everybody starts at 6.0;
+added and taken off are goals and assists, shots and chances, passing, defending and duels, saves, goals conceded, and cards,
+fouls and offsides, weighted by position. The sheet lists what each part counted.
+
+- What there is much of counts less and less: the tenth tackle isn't worth what the first was.
+- Nothing counts twice: a goal isn't a shot on target as well, an assist no key pass. A goal from the spot counts half.
+- It is calculated anew from the current totals every time, never added up, so a goal the VAR takes back is simply gone.
+- A missing figure is not a zero. Without passes and tackles, a position and 15 minutes there is no rating, and the sheet
+  says so and only shows what goals and cards would count. The Süper Lig never has enough: ESPN has no such figures there.
+- Mistakes leading to goals aren't in ESPN's data; own goals and penalties given away or missed are, and count.
+
+The weights were set by hand and tried on eleven finished matches of the five leagues (December 2026), 300 ratings:
+
+| | All | Goalkeepers | Defenders | Midfielders | Forwards |
+|---|---|---|---|---|---|
+| Mean | 6.50 | 6.53 | 6.40 | 6.52 | 6.60 |
+
+They spread by 0.68 around the mean, from 4.6 to 8.7. By minutes played the means are 6.26 (15-29), 6.20 (30-59), 6.71 (60-89) and
+6.55 (90 and more). That shows no position is favoured much, not that the ratings are right: there was nothing to compare them
+with like for like, and eleven matches are few. Hence "experimental", on the page too. Change a weight, and `Version` has to
+change with it (`CanliSkorRatingTests.Version_1_is_what_it_was` reminds of it).
 
 ### Assists
 
@@ -423,10 +673,28 @@ $env:F1_LIVE_TESTS = '1'; dotnet test tests/CanliSkor.Infrastructure.Tests --fil
 On a running server, `/api/f1/seasons` answers `200` with the years if the source can be reached and `503` if not. Check
 that after deploying too: some sites answer a home connection but not a hosting provider's.
 
+### What can be done with a match
+
+Three buttons at the head of a match's page (`MatchActions.tsx`):
+
+- **Pin**, see [the personal part of the list](#the-personal-part-of-the-days-list).
+- **Add to calendar**, for a match to come whose time is set: a link to `GET /api/leagues/{code}/matches/{id}/calendar.ics`, which
+  phones and computers open with their own calendar. The entry is two hours long and never holds a score. Added again
+  after the match was moved, it takes the old entry's place where the calendar supports that; it doesn't move by itself.
+- **Share:** a picture of the match (teams, score or time, scorers), drawn in the browser (`shareCard.ts`), and the link to its page.
+  It has no crests or photos: they belong to others. With hidden scores the picture has none either. Phones get their own
+  share sheet, other browsers save the picture or copy the link; the Android app can only copy the link.
+
+### Using little data
+
+"Use less data" in the settings (`frontend/src/dataSaver.ts`; on by itself where the browser says so, which only
+Chromium does) leaves out every crest, logo and photo, loads no page or answer ahead, and asks a third as often for what
+is asked for regularly. Live scores and notifications stay as they are.
+
 ### Languages and themes
 
-The settings menu in the header has the language, the theme and whether odds are shown; the theme also has a button of
-its own. **Language:** English or Turkish; a browser set to Turkish starts in Turkish. Every word the site itself says
+The settings menu in the header has the language, whether odds are shown, hidden scores, little data and the quiet hours;
+the theme has a button of its own. **Language:** English or Turkish; a browser set to Turkish starts in Turkish. Every word the site itself says
 lives in `frontend/src/i18n` (`en.ts`, and `tr.ts` typed to have exactly the same keys), dates follow the language, and
 so do the match alerts. Names come from ESPN in English; `names.ts` has the Turkish ones for leagues, countries and
 Turkish clubs, and what it doesn't know is shown as it arrives. **Theme:** matte anthracite (the default) or light, with
@@ -441,6 +709,8 @@ localStorage, or in the account of somebody who is signed in.
 - **Choosing a match** opens its page. Coming back restores the day, the filter and the place in the list. Only the match
   whose page is open is followed in detail (`SubscribeToMatch`); the list itself asks for no match's detail.
 - **The column on the right** has what is on now, or else what comes next, and a league's table.
+- **A time that isn't set:** ESPN gives such a match a kick-off that only fills the gap. It is marked (`isTimeSet: false`)
+  and shown as "Time TBC", and has no calendar entry.
 - **Widths:** three columns, two from 1120px down, one from 955px, and the navigation at the bottom from 740px.
 
 ### Search
@@ -454,7 +724,8 @@ league, so its page opens with its league table. Names that start with the query
 
 ## Data source
 
-Football comes from ESPN, described here; Formula 1 from Jolpica-F1 ([above](#formula-1)).
+Football comes from ESPN, described here; Formula 1 from Jolpica-F1 ([above](#formula-1)). Player ratings from API-Football are
+prepared but [off](#player-ratings-off); our own ratings are calculated from ESPN's statistics.
 
 ESPN's public JSON API (no key required), e.g.
 `https://site.api.espn.com/apis/site/v2/sports/soccer/tur.1/scoreboard?dates=YYYYMMDD`.
@@ -481,6 +752,17 @@ cached, at most a few requests run at a time) and will be taken down on request.
 | Colombian Primera A | `col.1` |
 | Chilean Primera División | `chi.1` |
 | International friendlies | `fifa.friendly` |
+
+### When ESPN fails
+
+- **What is known stays.** The list, the open pages and the live connection go on with the last good data. An error that
+  comes with status 200, or an answer without a list of matches, counts as a failure, never as a day without matches.
+- **Slow or silent:** whoever can be shown an older copy waits 4 seconds for a new one (`ProviderMisses.PatienceWithCopy`),
+  and for the next 20 seconds nobody waits at all. Without a copy the request takes as long as ESPN's timeouts and retries.
+- **Turned away (401, 403, 429):** the same isn't asked again for a minute, not even for live scores
+  (`FootballDataProviderException.IsRefusal`), and a 429 isn't retried within the request.
+- **A penalty shoot-out** isn't part of the events: ESPN's commentary has its penalties, and only the ones not scored
+  would look like misses in the match. Who won it isn't shown yet; the score stays that after extra time.
 
 ## Prerequisites
 
@@ -642,14 +924,22 @@ The Docker job only runs once both test jobs pass. The image is built but not pu
 | `GET /api/matches/live` | Matches currently in play |
 | `POST /api/matches/feed` | The season's matches of several teams and leagues in one list. Asks and changes nothing; a `POST` only because the question can be long: `{ teams: [{ leagueCode, teamId }], leagues: ["tur.1"] }`. The answer: `{ matches, competitions, missingTeams, missingLeagues }`, the last two for what couldn't be had |
 | `GET /api/leagues/{code}/matches/{id}` | One match with its events, statistics and line-ups (`404` if unknown, `503` if ESPN is down and nothing is cached) |
+| `GET /api/leagues/{code}/matches/{id}/analysis` | Shots and corners with their minutes: `{ source, actions, seen, lastUpdatedUtc }`. `source` is `Commentary` (the whole match), `Observed` (timed by our server; `seen` has the parts it saw, `[{ from, to }]`) or `null` if nothing is known. Each action `{ type, side, clock, player, playerId, x, y, isPenalty, expectedGoals }` with `type` one of `Goal`, `ShotOnTarget`, `ShotOffTarget`, `ShotOnWoodwork`, `ShotBlocked`, `OtherShot`, `Corner`; `x` is 100 at the opponent's goal line, `y` 0 at the shooting team's right touchline |
+| `GET /api/leagues/{code}/matches/{id}/calendar.ics` | The match as a calendar entry (`text/calendar`), without its score; `404` for one that is postponed, cancelled or has no time yet |
+| `GET /api/leagues/{code}/matches/{id}/comparison` | Both teams' season before the match: `{ home, away }`, each `{ rank, all, atVenue, cleanSheets, scoreless, last }`; both `null` with fewer than three matches or without a table |
 | `GET /api/leagues/{code}/matches/{id}/expected-lineups` | Possible line-ups for a match without announced ones: `{ home, away }`, each `{ lineup, basedOn }` (the eleven as in the match detail's line-up, and the earlier match it is from) or `null` if nothing is known; both `null` once the real line-ups are out |
 | `GET /api/competitions` | Followed leagues with their names: `[{ code, name }]` |
 | `GET /api/leagues/{code}/standings` | The league table: `{ leagueCode, leagueName, groups, lastUpdatedUtc }`; each group `{ name, rows }`, each row `{ rank, team, played, wins, draws, losses, goalsFor, goalsAgainst, goalDifference, points, note, noteColor }`. No groups if the competition has no table |
+| `GET /api/leagues/{code}/standings/live` | The [live table](#live-table): `{ groups, counted, notCounted, lastUpdatedUtc }`, each group `{ name, rows }`, each row `{ row, change, isLive }` with `row` as above and `change` the places gained; `204` if there is nothing to add to the official one |
+| `GET /api/leagues/{code}/standings/form` | The same teams by the season's results: `{ leagueCode, groups, lastUpdatedUtc }`, each group `{ name, teams }`, each team `{ team, all, home, away, lastTen, lastFive, cleanSheets, scoreless, last }` (`404` if the league isn't followed) |
+| `GET /api/leagues/{code}/leaders/{group}` | [Leaders](#player-form-and-leaders), `group` one of `rates`, `shooting`, `play`, `discipline`: `{ leagueCode, boards, lastUpdatedUtc }`, each board `{ kind, entries, minMinutes }`, each entry `{ playerId, playerName, team, position, value, total, minutes, photoUrl }` (cached 3 hours) |
 | `GET /api/teams/search?q=gala` | Teams whose name contains the query (two characters or more): `[{ league: { code, name }, team }]` |
 | `GET /api/leagues/{code}/fixtures` | The league's matches still to be played, this month and next, soonest first: `{ leagueCode, leagueName, matches, lastUpdatedUtc }` (cached 30 minutes) |
 | `GET /api/leagues/{code}/season` | The league's full current season (results, in-play and upcoming matches) in kickoff order (cached 30 minutes, overlaid with live scoreboards) |
 | `GET /api/leagues/{code}/teams/{teamId}` | A team: `{ team, isNationalTeam, standingSummary, stadium, stadiumCity, recentMatches, upcomingMatches, competitions, lastUpdatedUtc }`. Matches have the same shape as in `/api/matches` and cover every competition the team plays in; `competitions` names them (`[{ code, name }]`) |
 | `GET /api/leagues/{code}/players/{playerId}` | A player: `{ id, name, jersey, position, nationality, flagUrl, age, heightCm, team, competitions, lastUpdatedUtc }`; each competition `{ name, leagueCode, teamName, starts, substituteAppearances, goals, assists, shots, shotsOnTarget, yellowCards, redCards, foulsCommitted, foulsSuffered, offsides, cleanSheets, saves, goalsConceded }` (the last three for goalkeepers only; `404` if unknown) |
+| `GET /api/leagues/{code}/players/{playerId}/form` | A player's [form](#player-form-and-leaders) in one competition: `{ leagueCode, playerId, season, lastTen, lastFive, matches, lastUpdatedUtc }`. The three are totals with `matches`, `starts` and `minutes`; what isn't counted there is `null`. Each match `{ match, teamId, numbers }` (cached 30 minutes, `404` if unknown) |
+| `POST /api/players` | Who a few players (10 at most) are and play for now. Asks and changes nothing: `{ players: [{ playerId, leagueCode }] }` gives `{ players: [{ playerId, name, jersey, position, team }], ratings }`, without those who couldn't be found in time; `ratings` says whether there are any here |
 | `GET /api/leagues/{code}/teams/{teamId}/squad` | A team's squad: `{ teamId, teamName, players, lastUpdatedUtc }`, each player `{ id, name, jersey, position, age, nationality }` (`404` if unknown, `503` if ESPN is down and nothing is cached) |
 | `GET /api/f1/seasons` | Formula 1 seasons, newest first: `{ seasons }`. This and the other `/api/f1` answers also have `lastUpdatedUtc` and `outdated` (`503` if the source is down and nothing is cached) |
 | `GET /api/f1/seasons/{year}/races` | The season's races: `{ season, races }`, each `{ round, raceName, circuit, locality, country, date, start, status, sessions, winners }` with `status` one of `Upcoming`, `InProgress`, `Finished`; `start` is `null` before 2005 |
@@ -667,7 +957,7 @@ The Docker job only runs once both test jobs pass. The image is built but not pu
 | `POST /api/auth/reset-password`, `.../change-password`, `.../logout`, `.../logout-all` | See [Accounts](#accounts) |
 | `GET /api/me`, `GET /api/me/bootstrap` | The account; and everything a page needs after signing in, in one answer |
 | `PATCH /api/me/preferences` | Language, theme, odds; only what is sent changes. With an old `version`: `409`, code `changed_elsewhere` |
-| `GET /api/me/favorites`, `PUT`/`DELETE .../teams/{teamId}`, `.../leagues/{code}` | The account's favourites. Repeating one changes nothing |
+| `GET /api/me/favorites`, `PUT`/`DELETE .../teams/{teamId}`, `.../leagues/{code}`, `.../players/{playerId}` | The account's favourites. Repeating one changes nothing. A player's `PUT` has `{ leagueCode, alerts, muted }`; without `alerts` it is all of them |
 | `PUT`/`DELETE /api/me/matches/{matchId}/preference` | A match picked or muted, until a day after its kickoff |
 | `GET /api/me/sessions`, `GET /api/me/devices`, `DELETE .../{id}` | Where the account is signed in or notified, and ending that |
 | `PUT /api/me/push/{id}` | Makes a subscription the account's; needs `X-Push-Secret` too. `404` if the two don't belong together or it is another account's |
@@ -676,7 +966,7 @@ The Docker job only runs once both test jobs pass. The image is built but not pu
 | `GET /api/me/export`, `DELETE /api/me` | All of the account's data as a file; deleting it (needs the password) |
 | `GET /api/push/key` | Server's VAPID public key (`{ publicKey }`) for Web Push subscriptions |
 | `POST /api/push/subscriptions` | Registers a browser: `{ status: "active", id, secret, storage }`. For the app's Firebase `token`: `202 { status: "verify" }`, id and secret come as a silent message. `409` if the address belongs to another subscription |
-| `PUT /api/push/subscriptions/{id}` | Changes it: address, teams, matches, muted matches, language. Needs the header `X-Push-Secret`; answers `{ storage }`, or `404` if id and secret don't belong together |
+| `PUT /api/push/subscriptions/{id}` | Changes it: address, teams, matches, muted matches, players (`[{ id, alerts }]`, 100 at most), language, `quietHours` (`{ from, to }`, two different hours from 0 to 23, else `400`; left out for none), `hideScores`. Needs the header `X-Push-Secret`; answers `{ storage }`, or `404` if id and secret don't belong together |
 | `DELETE /api/push/subscriptions/{id}` | Ends it (`204`); needs the header `X-Push-Secret` |
 
 `storage` is `stored` (in the database), `pending` (in effect, the database couldn't be reached; status `202`) or
@@ -690,7 +980,7 @@ their requests are capped at 8 KB (import: 64 KB).
 
 Kickoff times are returned in Istanbul time (`2026-10-09T20:00:00+03:00`), statuses as strings
 (`Scheduled`, `Live`, `HalfTime`, `Finished`, `Postponed`, `Cancelled`), `score` is `null` before kickoff, and
-`venue` is the stadium (`null` if ESPN has none).
+`venue` is the stadium (`null` if ESPN has none). `isTimeSet` is `false` while only the day is certain.
 Each league includes `lastUpdatedUtc` so clients can detect stale data.
 
 A match detail is `{ match, events, stats, lineups, lastUpdatedUtc }`. Events are in match order:
@@ -719,7 +1009,7 @@ saves, goalsConceded }`, where `goalsConceded` counts goals conceded while the p
 | client → server | `SubscribeToMatch(leagueCode, matchId)` | The client has this match's page open (at most 4 per connection) |
 | client → server | `UnsubscribeFromMatch(leagueCode, matchId)` | |
 | server → client | `AccountChanged` | Nothing. Only to connections of the account that was changed, see [Accounts](#accounts) |
-| server → client | `MatchDetailUpdated` | The full match detail, same shape as `GET /api/leagues/{code}/matches/{id}`; sent after each poll while the match is in play |
+| server → client | `MatchDetailUpdated` | The full match detail, same shape as `GET /api/leagues/{code}/matches/{id}`; sent while the match is in play, after each poll that brought something new and at least every 30 seconds |
 
 `match` has the same shape as in the REST API. Both flags `false` means only the clock moved.
 Recommended client flow: load `GET /api/matches`; connect, subscribe, load it again and apply updates on top.
@@ -745,6 +1035,28 @@ Formula 1 needs no key and no setting; these are the defaults:
   "BaseUrl": "https://api.jolpi.ca/ergast/f1/",
   "UserAgent": "LiveScoresApp/1.0",
   "MaxRequestsPerHour": 400
+}
+```
+
+Player ratings, [off](#player-ratings-off) unless `Enabled` is `true` and there is a key (`API_FOOTBALL_KEY`, only ever as an environment
+variable):
+
+```json
+"ApiFootball": {
+  "Enabled": false,
+  "Leagues": [ "tur.1" ],
+  "Interval": "00:05:00",
+  "KeepUnused": 20
+}
+```
+
+`Leagues` may name `tur.1` and `eng.1`, the more important one first. They share the day's requests.
+
+Our own ratings, off as well:
+
+```json
+"PlayerRatings": {
+  "Own": false
 }
 ```
 
@@ -778,6 +1090,9 @@ page, where everybody can read them.
 | `Proxy__KnownNetworks__0`, ... | only if the log asks for it | Networks the host's proxies call from, e.g. `10.0.0.0/8` |
 | `Security__CspReportOnly` | no (`false`) | `true`: the browser only reports what the content security policy would block |
 | `Portraits__SportsDbApiKey` | no (`123`) | TheSportsDB's key. The default is their public key for everybody, not a secret |
+| `API_FOOTBALL_KEY` | no | API-Football's key, for [player ratings](#player-ratings-off). Only read if `ApiFootball__Enabled` is `true`; without it there are no ratings and everything else works. Goes to `v3.football.api-sports.io` in a header and nowhere else. A secret |
+| `ApiFootball__Enabled` | no (`false`) | `true` fetches and shows API-Football's [player ratings](#player-ratings-off). Whoever runs the site answers for having the rights to show them |
+| `PlayerRatings__Own` | no (`false`) | `true` shows our own, experimental ratings where there is enough data |
 | `KeepAlive__Enabled` | no | `false` lets the free service go to sleep |
 | `TEST_DATABASE_URL` | tests only | A PostgreSQL on this computer for the database tests |
 
@@ -793,13 +1108,15 @@ remembers which ones a database has had.
 | `0002_push_ownership` | Adds `id` (filled in for everybody) and `secret_hash`. Nothing existing is changed or removed |
 | `0003_accounts` | New tables: `users`, `user_preferences`, `devices`, `user_sessions`, `auth_tokens`, `user_favorite_teams`, `user_favorite_leagues`, `user_match_preferences`, `data_imports` |
 | `0004_push_subscriptions` | New table for subscribers with encrypted addresses. `push_subscribers` stays: with an `Encryption__Key` the server copies its rows over at each start, and the old ones are left alone |
+| `0005_followed_players` | A column with followed players on both tables of subscribers, and the new table `user_favorite_players`. Nothing existing is changed or removed |
+| `0006_device_settings` | Three columns on both tables of subscribers: the quiet hours and whether scores are hidden. Nothing existing is changed or removed |
 
 ```bash
 export DATABASE_URL=postgresql://user:password@host/database
 cd backend/src/CanliSkor.Api
 dotnet run -- migrate status                         # which ones are missing
 dotnet run -- migrate up                             # apply them
-dotnet run -- migrate down 0004_push_subscriptions   # take the latest one back
+dotnet run -- migrate down 0006_device_settings      # take the latest one back
 ```
 
 - `up` can be repeated safely. Each migration runs in one transaction, so it applies as a whole or not at all, and two
@@ -811,7 +1128,13 @@ dotnet run -- migrate down 0004_push_subscriptions   # take the latest one back
 - **Going back to an older version** needs no migration: it doesn't look at the new tables, and accounts stay where they
   are until the newer version is back. It uses `push_subscribers`, so it doesn't know who subscribed or changed something
   while the encrypted table was in use; those browsers register again when they next open the site.
-- `down` refuses to take `0003` or `0004` back while there are accounts or subscriptions in them, as that would delete them.
+- Without `0005` alone everything but players is stored as ever, and the log says what is missing: a guest's players are
+  then only in memory, until each browser sends them again, and an account can't follow any (`503`). It can be applied
+  before or after the deploy; the version before it works with it too.
+- Without `0006` alone the same holds for quiet hours and hidden scores: they work, but after a restart the server only knows
+  them again once the device opens the site.
+- `down` refuses to take `0003` or `0004` back while there are accounts or subscriptions in them, and `0005` while accounts
+  follow players, as that would delete them.
 - The server's certificate and name are always checked (`verify-full`), whatever `sslmode` the address asks for; an
   address asking for an unencrypted connection stops the server. The one exception is a database on this computer while developing.
 
@@ -852,6 +1175,8 @@ depends on its plan, see its console.
 | Sessions and mailed links that are over | 7 days after |
 | A picked or muted match | 24 hours after kickoff |
 | Notification address | Switched off, signed out (if it was the account's), refused by the push service, or not seen for a year |
+| Quiet hours and hidden scores of a device | With its notification address |
+| Pins, settings and past notifications (7 days, 50 at most) | On the visitor's device only |
 | Visitors' IP addresses | In memory only, for the limits; never in the database or the server's own log |
 
 `CleanUpWorker` deletes these two minutes after each start and then daily, in small portions. A start makes up for days
@@ -879,7 +1204,7 @@ register. That the site earns nothing is no exemption by itself.
 |---|---|---|
 | Who may change a subscription | Id and secret, see [above](#notifications-with-the-site-closed-kick-off-reminder-and-line-ups) | `PushSubscriberRegistry`, `OpaqueToken` |
 | Which visitor a request is from | Render's `CF-Connecting-IP`, believed only on Render and only from a proxy; `X-Forwarded-Proto` likewise. A header a visitor made up counts for nothing | `Security/VisitorAddress.cs` |
-| Rate limits | Per visitor (IPv6: per /64 network) and minute: reading 300, pages that may ask a provider 120, notifications 30, new subscriptions 10. 100 live connections at once, and a limit on what each may ask | `Security/RateLimits.cs`, `HubCallLimit` |
+| Rate limits | Per visitor (IPv6: per /64 network) and minute: reading 300, pages that may ask a provider 120, players 30, notifications 30, new subscriptions 10. 100 live connections at once, and a limit on what each may ask | `Security/RateLimits.cs`, `HubCallLimit` |
 | Names | The site answers to its own names only (`400`); `/health` to any | `Security/SiteAccess.cs` |
 | Other sites | May not read the API (CORS: the Android app only), change anything or open a live connection (`Origin` is checked, `403`) | `Security/SiteAccess.cs` |
 | Cross-site request forgery | `SameSite=Lax`, the `Origin` check above, and a token per session in `X-CSRF-Token` for every change made with the cookie | `Security/CsrfProtection.cs` |
@@ -893,7 +1218,7 @@ register. That the site earns nothing is no exemption by itself.
 | Browser rules | Content security policy (own scripts only, named picture hosts), HSTS, no framing, no camera and so on. A new picture host must be added to `ImageHosts` | `Security/SecurityHeaders.cs` |
 | Size of a request | 64 KB, 8 KB for accounts, checked before anything is read | `ApiHardening.cs` |
 | Where the server itself calls | Every client has a list of hosts, https only; redirects are checked against it; answers have a size limit | `Http/AllowedHosts*.cs` |
-| How often it calls | A budget per provider and minute, with a share of its own for the live scores | `Http/RequestBudget.cs` |
+| How often it calls | A budget per provider and minute, with a share of its own for the live scores; API-Football's by the day as well | `Http/RequestBudget.cs`, `ApiFootballQuota` |
 | Logs | No e-mail address, password, session, push address, token, secret, connection address or provider answer; a repeated problem is logged a few times only | `WebPushSender`, `FcmPushSender`, `RepeatedLogSampler` |
 
 To change the content security policy, start with `Security__CspReportOnly=true`, open every kind of page and look at

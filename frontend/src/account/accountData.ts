@@ -1,7 +1,11 @@
 // What an account keeps, as the page holds it, and the changes to it. Pure, so it can be tested without a page.
 
 import type { AlertSettings, WatchedMatch } from '../alerts/alerts'
+import type { Team } from '../api/types'
 import type { FavoriteLeague, Favorites, FavoriteTeam } from '../favorites/favorites'
+import { withoutPlayer, withPlayer } from '../favorites/favorites'
+import type { FavoritePlayer } from '../favorites/followedPlayers'
+import { readAlerts } from '../favorites/followedPlayers'
 import type { Language } from '../i18n/language'
 import type { Theme } from '../theme/theme'
 
@@ -23,6 +27,8 @@ export interface AccountData {
 export type AccountChange =
   | { kind: 'team'; team: FavoriteTeam; on: boolean }
   | { kind: 'league'; league: FavoriteLeague; on: boolean }
+  /** Followed with exactly these choices, or not any more. */
+  | { kind: 'player'; player: FavoritePlayer; on: boolean }
   /** Null: neither picked nor muted any more. */
   | { kind: 'match'; match: WatchedMatch; preference: 'watch' | 'mute' | null }
   | { kind: 'preferences'; set: Partial<Omit<AccountPreferences, 'version'>> }
@@ -35,6 +41,8 @@ export interface Bootstrap {
     /** Without a name while the data source can't be asked. */
     teams: { teamId: string; leagueCode: string; name: string | null; logoUrl: string | null }[]
     leagues: FavoriteLeague[]
+    /** Missing from a server that doesn't know of any yet. */
+    players?: { playerId: string; leagueCode: string; alerts: string[]; muted: boolean; name?: string | null; team?: Team | null }[]
   }
   matches: { matchId: string; leagueCode: string; kickoff: string; preference: 'watch' | 'mute' }[]
 }
@@ -42,6 +50,7 @@ export interface Bootstrap {
 /** @param known What the page had before: it may still know a name that the server can't tell right now. */
 export function fromBootstrap({ preferences, favorites, matches }: Bootstrap, known: AccountData | null): AccountData {
   const names = new Map(known?.favorites.teams.map(team => [team.teamId, team]))
+  const people = new Map(known?.favorites.players.map(player => [player.playerId, player]))
   const chosen = (kind: 'watch' | 'mute'): WatchedMatch[] => matches
     .filter(match => match.preference === kind)
     .map(match => ({ id: match.matchId, leagueCode: match.leagueCode, kickoff: match.kickoff }))
@@ -54,6 +63,12 @@ export function fromBootstrap({ preferences, favorites, matches }: Bootstrap, kn
         logoUrl: logoUrl ?? names.get(teamId)?.logoUrl ?? null,
       })),
       leagues: favorites.leagues,
+      players: (favorites.players ?? []).map(({ playerId, leagueCode, alerts, muted, name, team }) => ({
+        playerId, leagueCode, muted,
+        alerts: readAlerts(alerts),
+        name: name ?? people.get(playerId)?.name ?? '',
+        team: team ?? people.get(playerId)?.team ?? null,
+      })),
     },
     alerts: { matches: chosen('watch'), muted: chosen('mute') },
   }
@@ -73,6 +88,10 @@ export function applyChange(data: AccountData, change: AccountChange): AccountDa
       const others = without(favorites.leagues, league => league.code === change.league.code)
       return { ...data, favorites: { ...favorites, leagues: change.on ? [...others, change.league] : others } }
     }
+    case 'player': {
+      const { player, on } = change
+      return { ...data, favorites: { ...favorites, players: on ? withPlayer(favorites.players, player) : withoutPlayer(favorites.players, player.playerId) } }
+    }
     case 'match': {
       const { match, preference } = change
       const [watched, muted] = [alerts.matches, alerts.muted].map(list => without(list, entry => entry.id === match.id))
@@ -91,6 +110,6 @@ export function applyChange(data: AccountData, change: AccountChange): AccountDa
 
 export const nothingYet: AccountData = {
   preferences: { language: null, theme: null, showOdds: null, version: 0 },
-  favorites: { teams: [], leagues: [] },
+  favorites: { teams: [], leagues: [], players: [] },
   alerts: { matches: [], muted: [] },
 }

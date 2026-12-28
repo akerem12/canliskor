@@ -70,6 +70,12 @@ internal sealed class EspnFootballDataProvider(
         var url = Fresh($"{Uri.EscapeDataString(leagueCode)}/summary?event={Uri.EscapeDataString(matchId)}");
         var response = await GetOrNullAsync<EspnSummaryResponse>(url, $"summary for match '{matchId}' in '{leagueCode}'", cancellationToken);
 
+        // An unknown match is a 404. An answer about no match at all is a failure: what is known of the match stays.
+        if (response is { Header: null })
+        {
+            throw new FootballDataProviderException($"ESPN returned a summary without the match for '{matchId}' in '{leagueCode}'.");
+        }
+
         return response is null || EspnSummaryMapper.Map(response, leagueCode) is not { } detail ? null : EspnCorrections.Apply(detail);
     }
 
@@ -362,9 +368,18 @@ internal sealed class EspnFootballDataProvider(
         return EspnTeamMapper.MapProfile(results, fixtures ?? new EspnScheduleResponse(results.Team, []), leagueCode);
     }
 
+    public async Task<PlayerProfile?> GetPlayerSummaryAsync(string leagueCode, string playerId, CancellationToken cancellationToken = default)
+    {
+        var athlete = await GetOrNullAsync<EspnAthleteResponse>(AthleteUrl(leagueCode, playerId), $"player '{playerId}'", cancellationToken);
+        return athlete is null || EspnAthleteMapper.Map(athlete, overview: null) is not { } player ? null : EspnCorrections.Apply(player);
+    }
+
+    private static string AthleteUrl(string leagueCode, string playerId) =>
+        AthletesPath + $"{Uri.EscapeDataString(leagueCode)}/athletes/{Uri.EscapeDataString(playerId)}";
+
     public async Task<PlayerProfile?> GetPlayerProfileAsync(string leagueCode, string playerId, CancellationToken cancellationToken = default)
     {
-        var url = AthletesPath + $"{Uri.EscapeDataString(leagueCode)}/athletes/{Uri.EscapeDataString(playerId)}";
+        var url = AthleteUrl(leagueCode, playerId);
         // The season's numbers per competition and previous seasons' logs load in parallel.
         var athleteTask = GetOrNullAsync<EspnAthleteResponse>(url, $"player '{playerId}'", cancellationToken);
         var overviewTask = GetOrNullAsync<EspnAthleteOverviewResponse>(url + "/overview", $"statistics of player '{playerId}'", cancellationToken);
@@ -621,9 +636,11 @@ internal sealed class EspnFootballDataProvider(
             throw new FootballDataProviderException($"Failed to fetch ESPN scoreboard for '{leagueCode}' on ESPN date {espnDate:yyyy-MM-dd}.", ex);
         }
 
-        if (response is null)
+        // A day without matches has an empty list. An answer without one, such as an error sent with status 200, isn't a
+        // day: taken for one, it would take all matches off the site, the ones in play included.
+        if (response?.Events is null)
         {
-            throw new FootballDataProviderException($"ESPN returned an empty scoreboard for '{leagueCode}' on ESPN date {espnDate:yyyy-MM-dd}.");
+            throw new FootballDataProviderException($"ESPN returned no list of matches for '{leagueCode}' on ESPN date {espnDate:yyyy-MM-dd}.");
         }
 
         return EspnScoreboardMapper.Map(response, leagueCode, espnDate);

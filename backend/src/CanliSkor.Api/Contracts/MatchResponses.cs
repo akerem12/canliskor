@@ -30,6 +30,7 @@ public sealed record LeagueMatchesResponse(
 /// <param name="Venue">The stadium, or null if unknown.</param>
 /// <param name="Kickoff">Kickoff in Istanbul time, e.g. "2026-10-09T20:00:00+03:00" — an exact instant, ready to display.</param>
 /// <param name="Odds">Null if no odds are posted for the match.</param>
+/// <param name="IsTimeSet">False while <paramref name="Kickoff"/> is only a placeholder, weeks ahead: its hour means nothing then.</param>
 public sealed record MatchResponse(
     string Id,
     string LeagueCode,
@@ -40,7 +41,8 @@ public sealed record MatchResponse(
     TeamResponse AwayTeam,
     ScoreResponse? Score,
     string? Venue,
-    OddsResponse? Odds);
+    OddsResponse? Odds,
+    bool IsTimeSet = true);
 
 /// <summary>Decimal 1X2 odds, e.g. 1.22 / 6.00 / 10.50.</summary>
 /// <param name="Favorite">"Home" or "Away": the team the market favours; null if both are priced the same.</param>
@@ -56,6 +58,7 @@ public sealed record ScoreResponse(int Home, int Away);
 /// <param name="Info">Stadium, referee and crowd; null if none of it is known.</param>
 /// <param name="PreviousMeetings">The two teams' latest finished matches against each other (five at most), newest first.</param>
 /// <param name="LastUpdatedUtc">When the detail was fetched from the data source.</param>
+/// <param name="Ratings">Null if there are none for the match, and always while player ratings are switched off.</param>
 public sealed record MatchDetailResponse(
     MatchResponse Match,
     IReadOnlyList<MatchEventResponse> Events,
@@ -63,7 +66,34 @@ public sealed record MatchDetailResponse(
     MatchLineupsResponse? Lineups,
     MatchInfoResponse? Info,
     IReadOnlyList<PreviousMeetingResponse> PreviousMeetings,
-    DateTimeOffset LastUpdatedUtc);
+    DateTimeOffset LastUpdatedUtc,
+    MatchRatingsResponse? Ratings = null);
+
+/// <summary>The players' ratings in one match, all by the same source.</summary>
+/// <param name="Source">"ApiFootball", or "CanliSkor" for our own.</param>
+/// <param name="Version">Of our own rating, which is experimental; null for somebody else's.</param>
+/// <param name="UpdatedUtc">When we got them, or worked them out.</param>
+/// <param name="IsFinal">False as long as they may still change: during the match and for a while after it.</param>
+/// <param name="BestPlayerId">Man of the match; null until it is over, and if too few players are rated to tell.</param>
+/// <param name="Players">By player id. Whoever didn't play, or can't be told for certain, is missing.</param>
+public sealed record MatchRatingsResponse(
+    RatingSource Source,
+    string? Version,
+    DateTimeOffset UpdatedUtc,
+    bool IsFinal,
+    string? BestPlayerId,
+    IReadOnlyDictionary<string, PlayerRatingResponse> Players);
+
+/// <param name="Value">1 to 10, or null if too little is known about the player.</param>
+/// <param name="History">
+/// Pairs of match minute and rating, oldest first, the present one last: [[12, 6.7], [31, 7.2]]. In pairs because it goes
+/// along with every live update, for thirty players. Empty if it isn't known.
+/// </param>
+/// <param name="Parts">What our own rating is made of; without a rating, what the player's goals and cards would count. Null for somebody else's.</param>
+public sealed record PlayerRatingResponse(decimal? Value, IReadOnlyList<IReadOnlyList<decimal>> History, IReadOnlyList<RatingPartResponse>? Parts);
+
+/// <param name="Value">What it adds to the rating (from 6), or takes from it.</param>
+public sealed record RatingPartResponse(RatingPartKind Kind, decimal Value);
 
 /// <summary>Each part is null when unknown.</summary>
 public sealed record MatchInfoResponse(string? Venue, string? City, string? Country, string? Referee, int? Attendance);
@@ -119,6 +149,7 @@ public sealed record TeamLineupResponse(
 /// <param name="WentOffAt">Match minute the player was substituted off, else null.</param>
 /// <param name="SentOffAt">Match minute of the player's red card, else null.</param>
 /// <param name="MinutesPlayed">Null for a substitute who hasn't come on, and before kickoff.</param>
+/// <param name="StatsSource">Where the detailed statistics are from if they came along with a rating; null if from the usual source.</param>
 public sealed record LineupPlayerResponse(
     string Id,
     string Name,
@@ -130,7 +161,8 @@ public sealed record LineupPlayerResponse(
     string? SentOffAt,
     int? MinutesPlayed,
     PlayerStatsResponse Stats,
-    string? PhotoUrl = null);
+    string? PhotoUrl = null,
+    RatingSource? StatsSource = null);
 
 /// <param name="GoalsConceded">Goals the team conceded while the player was on the pitch.</param>
 public sealed record PlayerStatsResponse(
@@ -218,6 +250,128 @@ public sealed record StandingsRowResponse(
     int Points,
     string? Note,
     string? NoteColor);
+
+/// <summary>The table as it would be if the matches in play ended now, worked out by us. The official one is <see cref="StandingsResponse"/>.</summary>
+/// <param name="Groups">Only those that are different from the official table.</param>
+/// <param name="Counted">In play, or over and not in the official table yet.</param>
+/// <param name="NotCounted">Matches it can't be told about whether the official table has them already.</param>
+/// <param name="LastUpdatedUtc">When the scores were fetched from the data source.</param>
+public sealed record LiveStandingsResponse(
+    IReadOnlyList<LiveStandingsGroupResponse> Groups,
+    IReadOnlyList<MatchResponse> Counted,
+    IReadOnlyList<MatchResponse> NotCounted,
+    DateTimeOffset LastUpdatedUtc);
+
+public sealed record LiveStandingsGroupResponse(string Name, IReadOnlyList<LiveStandingsRowResponse> Rows);
+
+/// <param name="Row">Like a row of the official table.</param>
+/// <param name="Change">Places gained on the official table; negative if lost.</param>
+/// <param name="IsLive">The team is playing now.</param>
+public sealed record LiveStandingsRowResponse(StandingsRowResponse Row, int Change, bool IsLive);
+
+/// <summary>Shots and corners of a match with their minutes. What isn't known is null or missing, never estimated.</summary>
+/// <param name="Source">
+/// "Commentary": the whole match, as the data source wrote it down. "Observed": the source only counts, so each is timed by
+/// when the count went up while the server was looking. Null if it isn't known when anything happened.
+/// </param>
+/// <param name="Actions">In match order.</param>
+/// <param name="Seen">For "Observed": the parts of the match in which the server was looking.</param>
+/// <param name="LastUpdatedUtc">When the match was fetched from the data source.</param>
+public sealed record MatchAnalysisResponse(
+    TimelineSource? Source,
+    IReadOnlyList<MatchActionResponse> Actions,
+    IReadOnlyList<SeenSpanResponse> Seen,
+    DateTimeOffset LastUpdatedUtc);
+
+/// <param name="X">How far up the pitch, seen by the shooting team: 100 is the opponent's goal line. Null if unknown.</param>
+/// <param name="Y">Across the pitch: 0 is the shooting team's right touchline, 100 its left.</param>
+/// <param name="ExpectedGoals">0 to 1; null if the source gives none.</param>
+public sealed record MatchActionResponse(
+    MatchActionType Type,
+    TeamSide Side,
+    string Clock,
+    string? Player,
+    string? PlayerId,
+    double? X,
+    double? Y,
+    bool IsPenalty,
+    double? ExpectedGoals);
+
+public sealed record SeenSpanResponse(string From, string To);
+
+/// <summary>Both teams this season in this competition, before this match.</summary>
+/// <param name="Home">Null, like <paramref name="Away"/>, if either has played too little or the competition has no table.</param>
+public sealed record TeamComparisonResponse(TeamSeasonResponse? Home, TeamSeasonResponse? Away);
+
+/// <param name="Rank">In the official table; null once the match has started, and if the teams aren't in the same table.</param>
+/// <param name="AtVenue">At home for the home team, away for the away team.</param>
+/// <param name="CleanSheets">Matches without conceding.</param>
+/// <param name="Scoreless">Matches without scoring.</param>
+/// <param name="Last">The latest five results, the newest last.</param>
+public sealed record TeamSeasonResponse(
+    int? Rank,
+    TeamRecordResponse All,
+    TeamRecordResponse AtVenue,
+    int CleanSheets,
+    int Scoreless,
+    IReadOnlyList<MatchResult> Last);
+
+/// <summary>How the teams of the league's tables have been doing, by the season's results.</summary>
+/// <param name="Groups">None if there is no table or no result yet.</param>
+public sealed record LeagueFormResponse(string LeagueCode, IReadOnlyList<LeagueFormGroupResponse> Groups, DateTimeOffset LastUpdatedUtc);
+
+/// <param name="Teams">In the order of the official table.</param>
+public sealed record LeagueFormGroupResponse(string Name, IReadOnlyList<TeamFormResponse> Teams);
+
+/// <param name="LastTen">Fewer if there haven't been so many, like <paramref name="LastFive"/>.</param>
+/// <param name="CleanSheets">Matches without conceding.</param>
+/// <param name="Scoreless">Matches without scoring.</param>
+/// <param name="Last">The latest five results, the newest last.</param>
+public sealed record TeamFormResponse(
+    TeamResponse Team,
+    TeamRecordResponse All,
+    TeamRecordResponse Home,
+    TeamRecordResponse Away,
+    TeamRecordResponse LastTen,
+    TeamRecordResponse LastFive,
+    int CleanSheets,
+    int Scoreless,
+    IReadOnlyList<MatchResult> Last);
+
+/// <summary>A player's season in one competition, and the latest matches of it they played in.</summary>
+/// <param name="Season">Nothing but zeros for whoever hasn't played in it this season.</param>
+/// <param name="LastTen">Added up; fewer if there haven't been so many, like <paramref name="LastFive"/>.</param>
+/// <param name="Matches">The matches of <paramref name="LastTen"/>, newest first.</param>
+public sealed record PlayerFormResponse(
+    string LeagueCode,
+    string PlayerId,
+    PlayerNumbers Season,
+    PlayerNumbers LastTen,
+    PlayerNumbers LastFive,
+    IReadOnlyList<PlayedMatchResponse> Matches,
+    DateTimeOffset LastUpdatedUtc);
+
+/// <param name="TeamId">Whom the player played for.</param>
+public sealed record PlayedMatchResponse(MatchResponse Match, string TeamId, PlayerNumbers Numbers);
+
+public sealed record LeaderBoardsResponse(string LeagueCode, IReadOnlyList<LeaderBoardResponse> Boards, DateTimeOffset LastUpdatedUtc);
+
+/// <param name="MinMinutes">Whoever has played less isn't on it. Null where minutes don't matter.</param>
+public sealed record LeaderBoardResponse(BoardKind Kind, IReadOnlyList<BoardEntryResponse> Entries, int? MinMinutes);
+
+/// <param name="Value">What the board is ordered by.</param>
+/// <param name="Total">On a board per 90 minutes, how many there are in all.</param>
+public sealed record BoardEntryResponse(
+    string PlayerId,
+    string PlayerName,
+    TeamResponse Team,
+    PlayerPosition? Position,
+    double Value,
+    int? Total,
+    int? Minutes,
+    string? PhotoUrl);
+
+public sealed record TeamRecordResponse(int Played, int Wins, int Draws, int Losses, int GoalsFor, int GoalsAgainst);
 
 /// <param name="Matches">Matches still to be played this month and next, soonest first.</param>
 public sealed record LeagueFixturesResponse(string LeagueCode, string LeagueName, IReadOnlyList<MatchResponse> Matches, DateTimeOffset LastUpdatedUtc);
@@ -382,7 +536,8 @@ public static class ContractMappings
         ToResponse(match.AwayTeam),
         match.Score is { } s ? new ScoreResponse(s.Home, s.Away) : null,
         match.Venue,
-        match.Odds is { } o ? new OddsResponse(o.Home, o.Draw, o.Away, o.Favorite, o.Provider) : null);
+        match.Odds is { } o ? new OddsResponse(o.Home, o.Draw, o.Away, o.Favorite, o.Provider) : null,
+        match.IsTimeSet);
 
     public static MatchDetailResponse ToResponse(this MatchDetailSnapshot snapshot) => new(
         snapshot.Detail.Match.ToResponse(),
@@ -393,7 +548,19 @@ public static class ContractMappings
         (snapshot.Detail.PreviousMeetings ?? []).Select(m => new PreviousMeetingResponse(
             m.Id, IstanbulTime.ToIstanbul(m.KickoffUtc), m.Competition, ToResponse(m.HomeTeam), ToResponse(m.AwayTeam),
             new ScoreResponse(m.Score.Home, m.Score.Away))).ToList(),
-        snapshot.FetchedAtUtc);
+        snapshot.FetchedAtUtc,
+        snapshot.Detail.Ratings is { } ratings ? ToResponse(ratings) : null);
+
+    private static MatchRatingsResponse ToResponse(MatchRatings ratings) => new(
+        ratings.Source,
+        ratings.Source == RatingSource.CanliSkor ? CanliSkorRating.Version : null,
+        ratings.UpdatedAtUtc,
+        ratings.IsFinal,
+        ratings.BestPlayerId,
+        ratings.ByPlayer.ToDictionary(player => player.Key, player => new PlayerRatingResponse(
+            player.Value.Value,
+            player.Value.History.Select(point => (IReadOnlyList<decimal>)[point.Minute, point.Value]).ToList(),
+            player.Value.Parts?.Select(part => new RatingPartResponse(part.Kind, part.Value)).ToList())));
 
     public static ExpectedLineupsResponse ToResponse(this ExpectedLineups expected) => new(
         expected.Home is { } home ? new ExpectedLineupResponse(ToResponse(home.Lineup), home.BasedOn.ToResponse()) : null,
@@ -414,9 +581,60 @@ public static class ContractMappings
         entry.Value.LeagueName,
         entry.Value.Groups.Select(g => new StandingsGroupResponse(
             g.Name,
-            g.Rows.Select(r => new StandingsRowResponse(
-                r.Rank, ToResponse(r.Team), r.Played, r.Wins, r.Draws, r.Losses,
-                r.GoalsFor, r.GoalsAgainst, r.GoalDifference, r.Points, r.Note, r.NoteColor)).ToList())).ToList(),
+            g.Rows.Select(ToResponse).ToList())).ToList(),
+        entry.FetchedAtUtc);
+
+    private static StandingsRowResponse ToResponse(StandingsRow r) => new(
+        r.Rank, ToResponse(r.Team), r.Played, r.Wins, r.Draws, r.Losses,
+        r.GoalsFor, r.GoalsAgainst, r.GoalDifference, r.Points, r.Note, r.NoteColor);
+
+    public static LiveStandingsResponse ToResponse(this Timestamped<LiveStandings> entry) => new(
+        entry.Value.Groups.Select(g => new LiveStandingsGroupResponse(
+            g.Name,
+            g.Rows.Select(r => new LiveStandingsRowResponse(ToResponse(r.Row), r.Change, r.IsLive)).ToList())).ToList(),
+        entry.Value.Counted.Select(ToResponse).ToList(),
+        entry.Value.NotCounted.Select(ToResponse).ToList(),
+        entry.FetchedAtUtc);
+
+    public static MatchAnalysisResponse ToResponse(this MatchAnalysis analysis) => new(
+        analysis.Timeline?.Source,
+        analysis.Timeline?.Actions
+            .Select(a => new MatchActionResponse(a.Type, a.Side, a.Clock, a.Player, a.PlayerId, a.X, a.Y, a.IsPenalty, a.ExpectedGoals))
+            .ToList() ?? [],
+        analysis.Timeline?.Seen.Select(s => new SeenSpanResponse(s.From, s.To)).ToList() ?? [],
+        analysis.UpdatedUtc);
+
+    public static TeamComparisonResponse ToResponse(this TeamComparison? comparison)
+    {
+        static TeamSeasonResponse Of(TeamSeason s) => new(s.Rank, ToResponse(s.All), ToResponse(s.AtVenue), s.CleanSheets, s.Scoreless, s.Last);
+
+        return comparison is null ? new(null, null) : new(Of(comparison.Home), Of(comparison.Away));
+    }
+
+    private static TeamRecordResponse ToResponse(TeamRecord r) => new(r.Played, r.Wins, r.Draws, r.Losses, r.GoalsFor, r.GoalsAgainst);
+
+    public static LeagueFormResponse ToResponse(this Timestamped<LeagueForm> entry) => new(
+        entry.Value.LeagueCode,
+        [.. entry.Value.Groups.Select(group => new LeagueFormGroupResponse(group.Name, [.. group.Teams.Select(t => new TeamFormResponse(
+            ToResponse(t.Team), ToResponse(t.All), ToResponse(t.Home), ToResponse(t.Away), ToResponse(t.LastTen), ToResponse(t.LastFive),
+            t.CleanSheets, t.Scoreless, t.Last))]))],
+        entry.FetchedAtUtc);
+
+    public static PlayerFormResponse ToResponse(this Timestamped<PlayerForm> entry) => new(
+        entry.Value.LeagueCode,
+        entry.Value.PlayerId,
+        entry.Value.Season,
+        entry.Value.LastTen,
+        entry.Value.LastFive,
+        [.. entry.Value.Matches.Select(played => new PlayedMatchResponse(ToResponse(played.Match), played.TeamId, played.Numbers))],
+        entry.FetchedAtUtc);
+
+    public static LeaderBoardsResponse ToResponse(this Timestamped<LeaderBoards> entry) => new(
+        entry.Value.LeagueCode,
+        [.. entry.Value.Boards.Select(board => new LeaderBoardResponse(
+            board.Kind,
+            [.. board.Entries.Select(e => new BoardEntryResponse(e.PlayerId, e.PlayerName, ToResponse(e.Team), e.Position, e.Value, e.Total, e.Minutes, e.PhotoUrl))],
+            board.MinMinutes))],
         entry.FetchedAtUtc);
 
     public static TeamSearchResultResponse ToResponse(this TeamSearchResult result) => new(
@@ -490,7 +708,7 @@ public static class ContractMappings
         change.Kinds.HasFlag(MatchChangeKind.Score),
         change.Kinds.HasFlag(MatchChangeKind.Status));
 
-    private static TeamResponse ToResponse(Team team) => new(team.Id, team.Name, team.ShortName, team.LogoUrl);
+    public static TeamResponse ToResponse(this Team team) => new(team.Id, team.Name, team.ShortName, team.LogoUrl);
 
     private static TeamLineupResponse ToResponse(TeamLineup lineup) => new(
         lineup.Formation,
@@ -510,7 +728,8 @@ public static class ContractMappings
         player.SentOffAt,
         player.MinutesPlayed,
         ToResponse(player.Stats),
-        player.PhotoUrl);
+        player.PhotoUrl,
+        player.StatsFrom);
 
     private static PlayerStatsResponse ToResponse(PlayerMatchStats s) => new(
         s.Goals, s.Assists, s.Shots, s.ShotsOnTarget, s.FoulsCommitted, s.FoulsSuffered,

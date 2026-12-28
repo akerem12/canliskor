@@ -62,6 +62,37 @@ public class LeagueInfoServiceTests
     }
 
     [Fact]
+    public async Task Whoever_can_be_found_is_and_a_day_later_the_club_is_asked_for_again()
+    {
+        _provider.Returns(Striker);
+        var service = CreateService();
+        (string, string)[] wanted = [("tur.1", "9"), ("eng.1", "9"), ("tur.1", "404"), ("mars.1", "9000")];
+
+        Assert.Empty(await service.KnownPlayersAsync(["9"]));
+        Assert.Same(Striker, Assert.Single(await service.FindPlayersAsync(wanted, TimeSpan.FromSeconds(5))).Value);
+        Assert.Same(Striker, Assert.Single(await service.FindPlayersAsync([("eng.1", "9")], TimeSpan.FromSeconds(5))).Value);
+        Assert.Same(Striker, Assert.Single(await service.KnownPlayersAsync(["9", "404"])).Value);
+        Assert.Equal(["summary:tur.1:404", "summary:tur.1:9"], _provider.InfoRequests.Order(StringComparer.Ordinal));
+
+        _provider.Returns(Striker with { Team = new Team("432", "Galatasaray", "GS", null) });
+        _time.Advance(LeagueInfoService.RosterRefreshAfter);
+        Assert.Equal("432", (await service.FindPlayersAsync([("tur.1", "9")], TimeSpan.FromSeconds(5)))["9"].Team!.Id);
+    }
+
+    [Fact]
+    public async Task A_club_that_cannot_be_asked_for_stays_the_last_one_known()
+    {
+        _provider.Returns(Striker);
+        var service = CreateService();
+        await service.FindPlayersAsync([("tur.1", "9")], TimeSpan.FromSeconds(5));
+
+        _provider.FailInfo = true;
+        _time.Advance(LeagueInfoService.RosterRefreshAfter);
+
+        Assert.Same(Striker, Assert.Single(await service.FindPlayersAsync([("tur.1", "9"), ("tur.1", "10")], TimeSpan.FromSeconds(5))).Value);
+    }
+
+    [Fact]
     public async Task Player_is_null_when_unknown_or_asked_for_under_a_league_that_is_not_followed()
     {
         _provider.Returns(Striker);

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CanliSkor.Core.Accounts;
+using CanliSkor.Core.Notifications;
 using CanliSkor.Infrastructure.Storage;
 using Npgsql;
 using NpgsqlTypes;
@@ -20,8 +21,21 @@ internal sealed class PostgresUserDataStore(NpgsqlDataSource dataSource, TimePro
 
     private static readonly UserPreferences NothingChosen = new(null, null, null, 0);
 
-    /// <summary>All of it in one trip to the database.</summary>
     public Task<UserData> LoadAsync(Guid userId, DateTimeOffset kickedOffSince, CancellationToken cancellationToken = default) => StorageCall.RunAsync(async () =>
+    {
+        try
+        {
+            return await LoadAsync(userId, kickedOffSince, withPlayers: true, cancellationToken);
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UndefinedTable)
+        {
+            // Migration 0005 isn't in: nobody can have followed a player, and the rest is as good as ever.
+            return await LoadAsync(userId, kickedOffSince, withPlayers: false, cancellationToken);
+        }
+    });
+
+    /// <summary>All of it in one trip to the database.</summary>
+    private async Task<UserData> LoadAsync(Guid userId, DateTimeOffset kickedOffSince, bool withPlayers, CancellationToken cancellationToken)
     {
         await using var batch = dataSource.CreateBatch();
         Add("select language, theme, show_odds, version from user_preferences where user_id = $1", userId);
@@ -29,6 +43,10 @@ internal sealed class PostgresUserDataStore(NpgsqlDataSource dataSource, TimePro
         Add("select league_code from user_favorite_leagues where user_id = $1 order by created_at, league_code", userId);
         Add("select match_id, league_code, kickoff_at, preference from user_match_preferences where user_id = $1 and kickoff_at >= $2 order by kickoff_at, match_id",
             userId, kickedOffSince);
+        if (withPlayers)
+        {
+            Add("select player_id, league_code, alerts, muted from user_favorite_players where user_id = $1 order by created_at, player_id", userId);
+        }
 
         await using var reader = await batch.ExecuteReaderAsync(cancellationToken);
         var preferences = await reader.ReadAsync(cancellationToken) ? ReadPreferences(reader) : NothingChosen;
@@ -36,7 +54,10 @@ internal sealed class PostgresUserDataStore(NpgsqlDataSource dataSource, TimePro
         var leagues = await NextAsync(() => reader.GetString(0));
         var matches = await NextAsync(() => new MatchPreference(
             reader.GetString(0), reader.GetString(1), reader.GetFieldValue<DateTimeOffset>(2), reader.GetString(3)));
-        return new UserData(preferences, teams, leagues, matches);
+        var players = withPlayers
+            ? await NextAsync(() => new FavoritePlayer(reader.GetString(0), reader.GetString(1), (PlayerAlerts)reader.GetInt32(2), reader.GetBoolean(3)))
+            : [];
+        return new UserData(preferences, teams, leagues, matches, players);
 
         void Add(string sql, params object[] values)
         {
@@ -60,7 +81,7 @@ internal sealed class PostgresUserDataStore(NpgsqlDataSource dataSource, TimePro
 
             return rows;
         }
-    });
+    }
 
     public Task<UserPreferences?> ChangePreferencesAsync(Guid userId, PreferenceChange change, CancellationToken cancellationToken = default) =>
         StorageCall.RunAsync(async () =>
@@ -114,6 +135,19 @@ internal sealed class PostgresUserDataStore(NpgsqlDataSource dataSource, TimePro
 
     public Task RemoveTeamAsync(Guid userId, string teamId, CancellationToken cancellationToken = default) =>
         RemoveAsync("delete from user_favorite_teams where user_id = $1 and team_id = $2", cancellationToken, userId, teamId);
+
+    public Task<bool> SetPlayerAsync(Guid userId, FavoritePlayer player, int max, CancellationToken cancellationToken = default) =>
+        AddAsync("""
+            insert into user_favorite_players (user_id, player_id, league_code, alerts, muted, created_at)
+            select $1, $2, $3, $4, $5, $6
+            where exists (select 1 from user_favorite_players where user_id = $1 and player_id = $2)
+               or (select count(*) from user_favorite_players where user_id = $1) < $7
+            on conflict (user_id, player_id) do update set
+                league_code = excluded.league_code, alerts = excluded.alerts, muted = excluded.muted
+            """, cancellationToken, userId, player.PlayerId, player.LeagueCode, (int)player.Alerts, player.Muted, timeProvider.GetUtcNow(), (long)max);
+
+    public Task RemovePlayerAsync(Guid userId, string playerId, CancellationToken cancellationToken = default) =>
+        RemoveAsync("delete from user_favorite_players where user_id = $1 and player_id = $2", cancellationToken, userId, playerId);
 
     public Task<bool> AddLeagueAsync(Guid userId, string leagueCode, int max, CancellationToken cancellationToken = default) =>
         AddAsync("""
@@ -187,6 +221,16 @@ internal sealed class PostgresUserDataStore(NpgsqlDataSource dataSource, TimePro
                 where user_id = $1 and preference = 'watch' and match_id = any($2)
                 """, userId, data.Matches.Where(m => m.Kind == MatchPreference.Mute).Select(m => m.MatchId).ToArray(), now);
 
+            // Without any this works before migration 0005, too.
+            var players = data.Players.Count == 0 ? 0 : await RunAsync("""
+                insert into user_favorite_players (user_id, player_id, league_code, alerts, muted, created_at)
+                select $1, player, league, wanted, silent, $6
+                from unnest($2::text[], $3::text[], $4::int[], $5::boolean[]) with ordinality as sent (player, league, wanted, silent, place)
+                where not exists (select 1 from user_favorite_players where user_id = $1 and player_id = player)
+                order by place limit greatest(0, $7 - (select count(*) from user_favorite_players where user_id = $1))
+                """, userId, data.Players.Select(p => p.PlayerId).ToArray(), data.Players.Select(p => p.LeagueCode).ToArray(),
+                data.Players.Select(p => (int)p.Alerts).ToArray(), data.Players.Select(p => p.Muted).ToArray(), now, (long)limits.MaxFavoritePlayers);
+
             await using (var preferences = new NpgsqlCommand("""
                 insert into user_preferences (user_id, language, theme, show_odds, updated_at) select $1, $2, $3, $4, $5
                 where num_nonnulls($2::text, $3::text, $4::boolean) > 0
@@ -203,7 +247,7 @@ internal sealed class PostgresUserDataStore(NpgsqlDataSource dataSource, TimePro
                 await preferences.ExecuteNonQueryAsync(cancellationToken);
             }
 
-            var result = new ImportResult(new ImportCounts(teams, leagues, matches), [.. rejected, .. await MissingAsync()]);
+            var result = new ImportResult(new ImportCounts(teams, leagues, matches, players), [.. rejected, .. await MissingAsync()]);
             await RunAsync(
                 "insert into data_imports (user_id, import_id, payload_hash, completed_at, result) values ($1, $2, $3, $4, $5)",
                 userId, importId, payloadHash, now, new NpgsqlParameter { Value = JsonSerializer.Serialize(result), NpgsqlDbType = NpgsqlDbType.Jsonb });
@@ -215,14 +259,26 @@ internal sealed class PostgresUserDataStore(NpgsqlDataSource dataSource, TimePro
             // What was sent and still isn't there: it was beyond the limits.
             async Task<List<RejectedEntry>> MissingAsync()
             {
-                await using var command = new NpgsqlCommand("""
+                var sql = """
                     select 'team', id from unnest($2::text[]) id where not exists (select 1 from user_favorite_teams where user_id = $1 and team_id = id)
                     union all
                     select 'league', id from unnest($3::text[]) id where not exists (select 1 from user_favorite_leagues where user_id = $1 and league_code = id)
                     union all
                     select 'match', id from unnest($4::text[]) id where not exists (select 1 from user_match_preferences where user_id = $1 and match_id = id)
-                    """, connection, transaction);
+                    """;
+                await using var command = new NpgsqlCommand("", connection, transaction);
                 Fill(command.Parameters, userId, data.Teams.Select(t => t.TeamId).ToArray(), data.Leagues.ToArray(), Of(m => m.MatchId));
+                if (data.Players.Count > 0)
+                {
+                    sql += """
+
+                        union all
+                        select 'player', id from unnest($5::text[]) id where not exists (select 1 from user_favorite_players where user_id = $1 and player_id = id)
+                        """;
+                    command.Parameters.Add(new() { Value = data.Players.Select(p => p.PlayerId).ToArray() });
+                }
+
+                command.CommandText = sql;
                 await using var reader = await command.ExecuteReaderAsync(cancellationToken);
                 var missing = new List<RejectedEntry>();
                 while (await reader.ReadAsync(cancellationToken))

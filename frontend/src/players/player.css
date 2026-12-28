@@ -14,8 +14,15 @@
 .profile__bio-item--accent { border-color: var(--border-strong); }
 .profile__bio-item--accent dd { font-weight: 700; }
 
-.profile__main-tabs { display: flex; width: 100%; margin: 0 0 12px; }
-.profile__main-tabs .tab { flex: 1; justify-content: center; }
+.profile__follow { align-self: flex-start; margin-left: auto; }
+.profile__alerts { margin: 0 0 12px; padding: 0 4px 0 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--surface-alt); }
+.profile__alerts-row { display: flex; align-items: center; gap: 4px; }
+.profile__alerts-toggle { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 4px 0 0; font: inherit; font-size: 0.82rem; font-weight: 600; color: inherit; text-align: left; cursor: pointer; border: none; background: none; }
+.profile__alerts .player-alerts { padding: 4px 8px 12px 0; }
+.profile__alerts .alerts { margin: 0; padding: 0 8px 12px 0; border: none; background: none; }
+
+.profile__main-tabs { display: flex; gap: 14px; width: 100%; margin: 0 0 12px; }
+.profile__main-tabs .tab { flex: 1 0 auto; justify-content: center; }
 
 .profile__kpis {
   display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px;
@@ -133,3 +140,35 @@
   font-size: 0.75rem; color: var(--subtle); font-variant-numeric: tabular-nums;
 }
 .injury--current .injury__meta, .injury--current-yellow .injury__meta { color: var(--muted); }
+
+/* Form and comparison: numbers per 90 minutes, per match or in all */
+.numbers { display: grid; gap: 10px; }
+.numbers > * { min-width: 0; }
+.numbers .profile__note { margin: 0; }
+.numbers__measures { flex-wrap: wrap; }
+.numbers__table { width: 100%; border-collapse: collapse; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+.numbers__table th, .numbers__table td { padding: 7px 6px; text-align: right; }
+.numbers__table thead th { font-size: 0.78rem; font-weight: 600; color: var(--subtle); white-space: nowrap; }
+.numbers__table tbody tr { border-top: 1px solid var(--hairline); }
+.numbers__table tbody th { font-weight: 400; color: var(--muted); text-align: left; }
+.numbers__table td { font-weight: 650; }
+.numbers__base td { font-weight: 400; color: var(--muted); }
+.numbers__table--two { table-layout: fixed; }
+.numbers__table--two th, .numbers__table--two td { text-align: center; }
+.numbers__table--two tr > :first-child { width: 30%; text-align: left; }
+.numbers__table--two tr > :last-child { width: 30%; text-align: right; }
+.numbers__table--two thead th { font-size: 0.84rem; font-weight: 650; color: var(--text); white-space: normal; }
+.numbers__table--two tbody th { text-align: center; }
+.numbers__table--two td { font-weight: 400; }
+.numbers__table .numbers__better { font-weight: 750; }
+.numbers__heading { margin: 6px 0 0; }
+.numbers__opponent { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.numbers__opponent small { display: block; font-size: 0.75rem; font-weight: 400; color: var(--subtle); }
+.numbers__pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.numbers__pick label { display: grid; gap: 4px; min-width: 0; font-size: 0.75rem; font-weight: 600; color: var(--subtle); }
+.numbers__pick select {
+  width: 100%; min-height: 44px; padding: 7px 10px; font: inherit; font-size: 1rem; font-weight: 500; cursor: pointer;
+  color: var(--text); border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface);
+}
+.numbers__pick select:disabled { color: var(--subtle); cursor: default; }
+.numbers__pick option { color: var(--text); background: var(--surface); }

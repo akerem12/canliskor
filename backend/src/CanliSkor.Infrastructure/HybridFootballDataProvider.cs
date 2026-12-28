@@ -42,6 +42,12 @@ internal sealed class HybridFootballDataProvider(
         return await portraits.EnrichSquadAsync(enrichedSquad, await cutoutsTask, meta, cancellationToken);
     }
 
+    public Task<Squad?> GetRosterAsync(string leagueCode, string teamId, CancellationToken cancellationToken = default) =>
+        espn.GetSquadAsync(leagueCode, teamId, cancellationToken);
+
+    public Task<PlayerProfile?> GetPlayerSummaryAsync(string leagueCode, string playerId, CancellationToken cancellationToken = default) =>
+        espn.GetPlayerSummaryAsync(leagueCode, playerId, cancellationToken);
+
     public Task<LeagueStandings?> GetStandingsAsync(string leagueCode, CancellationToken cancellationToken = default) =>
         espn.GetStandingsAsync(leagueCode, cancellationToken);
 

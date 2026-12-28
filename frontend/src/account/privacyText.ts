@@ -21,7 +21,7 @@ export interface PrivacyText {
 export const privacyText: Record<Language, PrivacyText> = {
   tr: {
     title: 'Aydınlatma metni',
-    updated: 'Son güncelleme: 27 Aralık 2026',
+    updated: 'Son güncelleme: 28 Aralık 2026',
     intro: 'CanlıSkor, kişisel bir hobi projesidir. Bu metin, 6698 sayılı Kişisel Verilerin Korunması Kanunu (KVKK) kapsamında hangi verilerin neden işlendiğini anlatır. Sitede reklam, izleme veya istatistik aracı yoktur.',
     contact: email => `Veri sorumlusu bu siteyi işleten kişidir. Verilerinle ilgili her konuda şu adrese yazabilirsin: ${email}`,
     noContact: 'Veri sorumlusu bu siteyi işleten kişidir. İletişim adresi henüz eklenmedi.',
@@ -29,7 +29,8 @@ export const privacyText: Record<Language, PrivacyText> = {
       {
         title: 'Hesap açmadan kullanırsan',
         body: [
-          'Favorilerin, dil, tema ve oran tercihlerin yalnızca kendi cihazında, tarayıcının deposunda durur. Bildirimleri açmadıkça veya bir hesaba aktarılmasını istemedikçe sunucuya gönderilmez.',
+          'Favorilerin, takip ettiğin oyuncular, dil, tema ve oran tercihlerin yalnızca kendi cihazında, tarayıcının deposunda durur. Bildirimleri açmadıkça veya bir hesaba aktarılmasını istemedikçe sunucuya gönderilmez.',
+          'Sabitlediğin maçlar, skor gizleme, az veri ve sessiz saat ayarların ile son yedi günde gösterilen en çok 50 bildirimin listesi, hesabın olsa bile kendi cihazında durur. Bildirim listesi hesaptan çıktığında silinir; istediğin zaman kendin de silebilirsin.',
           'Sunucu, aşırı isteği ve kötüye kullanımı engellemek için IP adresini kısa bir süre bellekte tutar; veritabanına yazmaz.',
           'Takım armaları ve fotoğraflar doğrudan kaynak sitelerden (ESPN, Wikipedia, Formula1.com ve benzerleri) yüklenir. Bu siteler, her web sayfasında olduğu gibi IP adresini görür.',
         ],
@@ -40,7 +41,8 @@ export const privacyText: Record<Language, PrivacyText> = {
           'Bildirim gönderebilmek için şunlar sunucuda saklanır:',
           [
             'tarayıcının veya telefonun bildirim adresi,',
-            'hangi takım ve maçlar için bildirim istediğin,',
+            'hangi takım, maç ve oyuncular için hangi bildirimleri istediğin,',
+            'seçtiysen bu cihazın sessiz saatleri ve bildirimlerde skorların gizlenmesi,',
             'bildirimlerin dili ve cihaza verilen rastgele bir numara.',
           ],
           'Hesabın yoksa veya giriş yapmadıysan bunlar adınla veya e-posta adresinle ilişkilendirilmez. Giriş yaptığında bu cihazın bildirim kaydı hesabına bağlanır ve hangi maçların bildirileceğini hesabın belirler; çıkış yaptığında o kayıt silinir.',
@@ -55,7 +57,7 @@ export const privacyText: Record<Language, PrivacyText> = {
             'e-posta adresin: giriş, adres doğrulama ve şifre yenileme için,',
             'şifrenin geri çevrilemeyen bir özeti; şifrenin kendisi saklanmaz,',
             'açık oturumların: "iPhone · Safari" gibi kaba bir cihaz adı, açılış ve son kullanım zamanı. IP adresi kaydedilmez,',
-            'giriş yapmışken seçtiğin favori takım ve ligler, tek tek açtığın veya kapattığın maç bildirimleri, dil, tema ve oran tercihin,',
+            'giriş yapmışken seçtiğin favori takım ve ligler, takip ettiğin oyuncular ve onlar için seçtiğin bildirimler, tek tek açtığın veya kapattığın maç bildirimleri, dil, tema ve oran tercihin,',
             'hangi cihazlarında hesabın için bildirim açık olduğu.',
           ],
           'Hesapsızken bu cihaza kaydettiklerin kendiliğinden hesaba geçmez. Giriş yaptığında sorulur; yalnızca onaylarsan aktarılır ve aktarımın zamanı ile sonucu hesabında tutulur. Cihazında ise hesabının dili ve teması ile bu soruya verdiğin yanıt durur.',
@@ -103,7 +105,7 @@ export const privacyText: Record<Language, PrivacyText> = {
   },
   en: {
     title: 'Privacy notice',
-    updated: 'Last updated: 27 December 2026',
+    updated: 'Last updated: 28 December 2026',
     intro: 'CanlıSkor is a personal hobby project. This notice says which data is processed and why, as Turkey’s Personal Data Protection Law (no. 6698, KVKK) asks for. There are no advertisements, trackers or statistics tools on this site.',
     contact: email => `The person who runs this site is responsible for your data. Write to this address about anything that concerns it: ${email}`,
     noContact: 'The person who runs this site is responsible for your data. A contact address hasn’t been added yet.',
@@ -111,7 +113,8 @@ export const privacyText: Record<Language, PrivacyText> = {
       {
         title: 'Without an account',
         body: [
-          'Your favourites, language, theme and odds setting stay on your own device, in the browser’s storage. They aren’t sent to the server unless you switch notifications on or ask for them to be moved into an account.',
+          'Your favourites, the players you follow, language, theme and odds setting stay on your own device, in the browser’s storage. They aren’t sent to the server unless you switch notifications on or ask for them to be moved into an account.',
+          'The matches you pin, your settings for hidden scores, little data and quiet hours, and a list of the notifications of the last seven days (50 at most) stay on your own device, even if you have an account. The list is deleted when you sign out, and by you at any time.',
           'To hold back floods of requests and abuse, the server keeps your IP address in memory for a short time; it doesn’t write it to the database.',
           'Crests and photos are loaded straight from their sources (ESPN, Wikipedia, Formula1.com and the like). As with any web page, those sites see your IP address.',
         ],
@@ -122,7 +125,8 @@ export const privacyText: Record<Language, PrivacyText> = {
           'To be able to notify you, the server keeps:',
           [
             'the notification address of your browser or phone,',
-            'the teams and matches you want to hear about,',
+            'the teams, matches and players you want to hear about, and what about each player,',
+            'this device’s quiet hours and that scores are to be hidden in notifications, if you chose that,',
             'the language of the notifications and a random number for the device.',
           ],
           'Without an account, or while you aren’t signed in, none of it is linked to your name or e-mail address. When you sign in, this device’s notification record is linked to your account, which then decides which matches you hear about; when you sign out, that record is deleted.',
@@ -137,7 +141,7 @@ export const privacyText: Record<Language, PrivacyText> = {
             'your e-mail address: for signing in, confirming the address and choosing a new password,',
             'a digest of your password that can’t be turned back; the password itself is not kept,',
             'your sessions: a rough device name such as “iPhone · Safari”, when each began and was last used. No IP address,',
-            'the favourite teams and leagues you choose while signed in, the matches you switched notifications on or off for, and your language, theme and odds setting,',
+            'the favourite teams and leagues you choose while signed in, the players you follow and what you want to hear about each, the matches you switched notifications on or off for, and your language, theme and odds setting,',
             'which of your devices get notifications for the account.',
           ],
           'What you saved on this device without an account doesn’t move into it by itself. You are asked after signing in; it is carried over only if you agree, and the account keeps when that was and how it went. Your device keeps the account’s language and theme and your answer to that question.',

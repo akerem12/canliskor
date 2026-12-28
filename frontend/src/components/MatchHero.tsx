@@ -1,10 +1,12 @@
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { Match, Team } from '../api/types'
+import type { Match, Score, Team } from '../api/types'
 import { isInPlay } from '../api/types'
 import { useI18n } from '../i18n/useI18n'
-import { formatMatchDate, formatTime } from '../time'
+import { useSpoilers } from '../spoilers'
+import { formatKickoff, formatMatchDate, isTimeSet } from '../time'
 import { LeagueLogo, TeamLogo } from './common'
-import { ChevronRightIcon, MapPinIcon } from './Icons'
+import { ChevronRightIcon, EyeIcon, MapPinIcon } from './Icons'
 
 /** The stands of a stadium seen from the pitch: rims, rows of seats and the lights along the roof. Only decoration. */
 function Stands() {
@@ -51,6 +53,7 @@ export function MatchHero({ match, leagueName, venue, before, actions, onOpenLea
 
   return (
     <div className="stadium">
+      <h2 className="visually-hidden">{t.match.versus(match.homeTeam.name, match.awayTeam.name)}</h2>
       <Stands />
       <div className="stadium__top">
         {before}
@@ -63,8 +66,8 @@ export function MatchHero({ match, leagueName, venue, before, actions, onOpenLea
         <HeroTeam team={match.homeTeam} onOpen={onOpenTeam} />
         <div className="stadium__center">
           {match.score
-            ? <span className="stadium__score">{match.score.home}<i>-</i>{match.score.away}</span>
-            : <span className="stadium__score stadium__score--time">{formatTime(match.kickoff)}</span>}
+            ? <HeroScore match={match} score={match.score} />
+            : <span className={isTimeSet(match) ? 'stadium__score stadium__score--time' : 'stadium__score stadium__score--open'}>{formatKickoff(match, t)}</span>}
           <span className="stadium__status">
             {live && <span className="pulse" aria-hidden />}
             {status}
@@ -77,6 +80,24 @@ export function MatchHero({ match, leagueName, venue, before, actions, onOpenLea
       </p>
       {children}
     </div>
+  )
+}
+
+/** The score, or for whoever hides scores a button that shows this one. */
+function HeroScore({ match, score }: { match: Match; score: Score }) {
+  const { t } = useI18n()
+  const { isHidden, reveal } = useSpoilers()
+  const [isAsked, setIsAsked] = useState(false)
+  const scoreRef = useRef<HTMLSpanElement>(null)
+  // The button is gone then; whoever pressed it with the keyboard or listens would be left at the top of the page.
+  useEffect(() => {
+    if (isAsked) scoreRef.current?.focus({ preventScroll: true })
+  }, [isAsked])
+
+  return isHidden(match) ? (
+    <button className="stadium__reveal" onClick={() => { reveal(match.id); setIsAsked(true) }}><EyeIcon size={16} />{t.spoilers.show}</button>
+  ) : (
+    <span className="stadium__score" ref={scoreRef} tabIndex={isAsked ? -1 : undefined}>{score.home}<i>-</i>{score.away}</span>
   )
 }
 

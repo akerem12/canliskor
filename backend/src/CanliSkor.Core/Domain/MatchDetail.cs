@@ -7,13 +7,17 @@ namespace CanliSkor.Core.Domain;
 /// <param name="Lineups">Null until the line-ups are announced (about an hour before kickoff).</param>
 /// <param name="Info">Where the match is played and who referees it. Null if the provider says nothing at all.</param>
 /// <param name="PreviousMeetings">Earlier matches between the two teams, newest first. Null means none are known.</param>
+/// <param name="Ratings">Only on the way to a page (<see cref="Services.PlayerRatings"/>). Null if there are none.</param>
+/// <param name="Timeline">Shots and corners with their minutes. Null if nothing is known about when they happened.</param>
 public sealed record MatchDetail(
     Match Match,
     IReadOnlyList<MatchEvent> Events,
     IReadOnlyList<MatchStat> Stats,
     MatchLineups? Lineups = null,
     MatchInfo? Info = null,
-    IReadOnlyList<PreviousMeeting>? PreviousMeetings = null);
+    IReadOnlyList<PreviousMeeting>? PreviousMeetings = null,
+    MatchRatings? Ratings = null,
+    MatchTimeline? Timeline = null);
 
 /// <summary>What surrounds a match. Every part is null when the provider doesn't say.</summary>
 /// <param name="Attendance">The official crowd; null until it is reported.</param>

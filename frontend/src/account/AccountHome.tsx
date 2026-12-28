@@ -104,7 +104,7 @@ function NotificationsPanel() {
           <>
             <p className="account-text">{t.account.notifications.ask}</p>
             {/* Says why not, or has the button to allow them. */}
-            <TeamAlertsNotice teamCount={1} />
+            <TeamAlertsNotice count={1} />
           </>
         )}
     </section>

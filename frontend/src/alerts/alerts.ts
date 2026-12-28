@@ -4,8 +4,11 @@
 // Pure and free of the browser's Notification API and storage, so it can be unit-tested; useAlertsController adds both.
 
 import type { Match, MatchUpdatedMessage } from '../api/types'
+import type { FavoritePlayer } from '../favorites/followedPlayers'
+import { isSilent } from '../favorites/followedPlayers'
 import type { Dictionary } from '../i18n/en'
 import { en } from '../i18n/en'
+import type { QuietHours } from './quietHours'
 
 /** What a notification shows. */
 export interface Alert {
@@ -107,30 +110,53 @@ export interface PushWishes {
   matchIds: string[]
   /** Matches of a favourite team that send nothing. */
   mutedMatchIds: string[]
+  /** Which news of which players. Those that send nothing aren't in it. */
+  players: { id: string; alerts: string[] }[]
   kickoffReminder: boolean
   lineupAlerts: boolean
+  /** The hours in which nothing is sent; left out if there are none. */
+  quietHours?: QuietHours
+  /** The notifications mustn't say how a match stands. */
+  hideScores?: true
 }
+
+/** What this device is set to, whoever uses it. */
+export interface DeviceWishes {
+  quietHours: QuietHours | null
+  hideScores: boolean
+}
+
+const plainDevice: DeviceWishes = { quietHours: null, hideScores: false }
+
+/** Only what is switched on: a server that doesn't know of it yet is told nothing new by everybody else. */
+const ofDevice = ({ quietHours, hideScores }: DeviceWishes): Pick<PushWishes, 'quietHours' | 'hideScores'> =>
+  ({ ...(quietHours && { quietHours }), ...(hideScores && { hideScores }) })
 
 /**
  * What to ask the server for: everything it sends (reminder, line-ups, kick-off, goals, missed penalties, red
- * cards, half time, full time), for the favourite teams and the watched matches. Null if there are neither, so the browser needn't be
- * subscribed at all.
+ * cards, half time, full time), for the favourite teams and the watched matches, and of the players followed what was
+ * chosen. Null if there is nothing of all that, so the browser needn't be subscribed at all.
  */
-export function pushWishes(settings: AlertSettings, favoriteTeamIds: ReadonlySet<string>, language: string): PushWishes | null {
+export function pushWishes(
+  settings: AlertSettings, favoriteTeamIds: ReadonlySet<string>, followed: readonly FavoritePlayer[], language: string, device = plainDevice,
+): PushWishes | null {
   const teamIds = [...favoriteTeamIds].sort()
   const matchIds = settings.matches.map(m => m.id)
-  if (teamIds.length + matchIds.length === 0) return null
+  const players = followed.filter(player => !isSilent(player))
+    .map(({ playerId, alerts }) => ({ id: playerId, alerts: [...alerts] }))
+    .sort((a, b) => a.id.localeCompare(b.id))
+  if (teamIds.length + matchIds.length + players.length === 0) return null
 
   const mutedMatchIds = settings.muted.map(m => m.id)
-  return { language, teamIds, matchIds, mutedMatchIds, kickoffReminder: true, lineupAlerts: true }
+  return { language, teamIds, matchIds, mutedMatchIds, players, kickoffReminder: true, lineupAlerts: true, ...ofDevice(device) }
 }
 
 /**
- * The same for somebody who is signed in. Which teams and matches it is about, the server takes from the account, so
+ * The same for somebody who is signed in. Which teams, matches and players it is about, the server takes from the account, so
  * nothing of that is sent. There is always something to ask for: a team may be starred on another device any time.
  */
-export const accountWishes = (language: string): PushWishes =>
-  ({ language, teamIds: [], matchIds: [], mutedMatchIds: [], kickoffReminder: true, lineupAlerts: true })
+export const accountWishes = (language: string, device = plainDevice): PushWishes =>
+  ({ language, teamIds: [], matchIds: [], mutedMatchIds: [], players: [], kickoffReminder: true, lineupAlerts: true, ...ofDevice(device) })
 
 const minuteOf = (clock: string | null) => {
   const minute = parseInt(clock ?? '', 10)
@@ -186,4 +212,15 @@ export function describeUpdate(previous: Match | undefined, message: MatchUpdate
     default:
       return null
   }
+}
+
+/**
+ * The same for whoever hides scores. Of a goal it doesn't say what happened, nor to whom: that would be the score, too.
+ * Its tag is always the same, so that nobody can count along.
+ */
+export function withoutScore(alert: Alert, match: Match, t: Dictionary = en): Alert {
+  const teams = t.match.versus(match.homeTeam.shortName, match.awayTeam.shortName)
+  return alert.tag.startsWith(`${match.id}:score:`)
+    ? { title: teams, body: t.alerts.news, tag: `${match.id}:news` }
+    : { ...alert, body: teams }
 }

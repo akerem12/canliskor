@@ -1,27 +1,30 @@
 import { useEffect, useId, useState } from 'react'
 import { MatchAlertButton } from '../alerts/AlertControls'
-import { getExpectedLineups, getSquad, getStandings } from '../api/http'
+import { getCompetitions, getExpectedLineups, getSquad, getStandings } from '../api/http'
 import type { Match, MatchEvent } from '../api/types'
 import { prefetch, useFetch } from '../api/useFetch'
 import type { Dictionary } from '../i18n/en'
 import { useI18n } from '../i18n/useI18n'
+import { lazyPage } from '../lazyPage'
 import type { WatchMatch } from '../live/useLiveScores'
 import { useMatchDetail } from '../live/useMatchDetail'
 import type { Scorer } from '../matchEvents'
 import { scorersBySide, shortPlayerName } from '../matchEvents'
 import { PlayerName } from '../players/PlayerName'
 import type { Route } from '../route'
+import { useSpoilers } from '../spoilers'
 import { formatTime } from '../time'
 import { tabFromUrl, writeTabToUrl } from '../urlTab'
 import { EmptyState, Skeleton } from './common'
-import { AlertTriangleIcon, BallIcon, BarChartIcon } from './Icons'
+import { AlertTriangleIcon, BallIcon, BarChartIcon, EyeIcon } from './Icons'
 import { Lineups } from './Lineups'
+import { LiveStandings } from './LiveStandings'
+import { MatchActions } from './MatchActions'
 import { Events } from './MatchEvents'
 import { MatchHero } from './MatchHero'
 import { MatchOverview } from './MatchOverview'
 import { Stats } from './MatchStats'
 import { Squads } from './Squads'
-import { StandingsTable } from './StandingsTable'
 import { TabBar } from './TabBar'
 
 interface Props {
@@ -34,6 +37,11 @@ interface Props {
   onNavigate: (route: Route) => void
   onClose: () => void
 }
+
+/** Only fetched when the statistics are opened. */
+const analysis = () => import('./matchAnalysisCards')
+const MatchCharts = lazyPage(() => analysis().then(file => file.MatchCharts), message => message)
+const SeasonComparison = lazyPage(() => analysis().then(file => file.SeasonComparison), message => message)
 
 const tabs = ['details', 'lineups', 'stats', 'standings', 'squads'] as const
 type Tab = typeof tabs[number]
@@ -58,6 +66,9 @@ export function MatchPage({ leagueCode, matchId, leagueName, pushed, watchMatch,
   const { t } = useI18n()
   const tabIdPrefix = useId()
   const { detail, error, retry } = useMatchDetail(leagueCode, matchId, pushed, watchMatch)
+  // The day's list only knows the leagues that play on that day.
+  const competitions = useFetch('competitions', getCompetitions)
+  const league = leagueName ?? competitions.data?.find(({ code }) => code === leagueCode)?.name ?? leagueCode
   const [pickedTab, setPickedTab] = useState<Tab>(() => matchTabFromUrl() ?? 'details')
   // Keep opened tabs mounted so switching back doesn't re-fetch standings, squads or possible line-ups.
   const [opened, setOpened] = useState<ReadonlySet<Tab>>(() => new Set([pickedTab]))
@@ -84,12 +95,15 @@ export function MatchPage({ leagueCode, matchId, leagueName, pushed, watchMatch,
   // The pushed match has the live clock; the detail's copy may be up to one refresh behind.
   const match = pushed ?? detail?.match
   const tab = pickedTab
+  const spoilers = useSpoilers()
+  // Everything below the head of the page tells how the match went, so all of it waits.
+  const isHidden = match !== undefined && spoilers.isHidden(match)
 
   useEffect(() => {
     if (!match) return
-    const score = match.score ? `${match.score.home}-${match.score.away}` : 'vs'
+    const score = match.score && !isHidden ? `${match.score.home}-${match.score.away}` : 'vs'
     document.title = `${match.homeTeam.shortName} ${score} ${match.awayTeam.shortName} · CanlıSkor`
-  }, [match])
+  }, [match, isHidden])
 
   // Prefetch possible line-ups in the background for scheduled matches so the tab opens instantly.
   useEffect(() => {
@@ -116,24 +130,28 @@ export function MatchPage({ leagueCode, matchId, leagueName, pushed, watchMatch,
       {match ? (
         <MatchHero
           match={match}
-          leagueName={leagueName ?? leagueCode}
+          leagueName={league}
           venue={detail?.info?.venue ?? match.venue}
           before={<button className="page__back" onClick={onClose}>{t.common.back}</button>}
           actions={<MatchAlertButton match={match} />}
           onOpenLeague={() => onNavigate({ view: 'league', leagueCode })}
           onOpenTeam={teamId => onNavigate({ view: 'team', leagueCode, teamId })}
         >
-          {detail && <Scorers events={detail.events} leagueCode={match.leagueCode} />}
+          {detail && !isHidden && <Scorers events={detail.events} leagueCode={match.leagueCode} />}
+          <MatchActions match={match} leagueName={league} events={detail?.events ?? []} isHidden={isHidden} />
         </MatchHero>
       ) : (
         <header className="detail__top"><button className="page__back" onClick={onClose}>{t.common.back}</button></header>
       )}
       <div className="detail__body">
       {!match && !error && <Skeleton rows={4} height={22} />}
-      {match && !detail && !error && <Skeleton rows={6} />}
+      {match && !detail && !error && !isHidden && <Skeleton rows={6} />}
       {error && !detail && <EmptyState icon={<AlertTriangleIcon size={28} />} title={t.match.cantLoad} hint={t.match.cantLoadHint} onRetry={retry} />}
 
-      {detail && match && (
+      {isHidden && (
+        <EmptyState icon={<EyeIcon size={28} />} title={t.spoilers.title} hint={t.spoilers.hint} />
+      )}
+      {detail && match && !isHidden && (
         <>
           <TabBar
             ariaLabel={t.match.sections}
@@ -156,14 +174,17 @@ export function MatchPage({ leagueCode, matchId, leagueName, pushed, watchMatch,
           )}
           {opened.has('lineups') && (
             <div role="tabpanel" id={`${tabIdPrefix}-panel-lineups`} aria-labelledby={`${tabIdPrefix}-tab-lineups`} hidden={tab !== 'lineups'}>
-              <Lineups lineups={detail.lineups} match={match} />
+              <Lineups lineups={detail.lineups} match={match} ratings={detail.ratings ?? null} />
             </div>
           )}
           {opened.has('stats') && (
             <div role="tabpanel" id={`${tabIdPrefix}-panel-stats`} aria-labelledby={`${tabIdPrefix}-tab-stats`} hidden={tab !== 'stats'}>
-              {detail.stats.length > 0
-                ? <Stats stats={detail.stats} />
-                : <p className="detail__empty">{t.match.statsLater}</p>}
+              <div className="overview">
+                {match.status !== 'Scheduled' && (
+                  <Stats stats={detail.stats}><MatchCharts match={match} detail={detail} /></Stats>
+                )}
+                <SeasonComparison match={match} fallback={detail.stats.length === 0 ? <p className="detail__empty">{t.match.statsLater}</p> : null} />
+              </div>
             </div>
           )}
           {opened.has('standings') && (
@@ -195,7 +216,15 @@ function MatchStandings({ match, onNavigate }: { match: Match; onNavigate: (rout
       {standings.error && <EmptyState icon={<BarChartIcon size={28} />} title={t.leagues.tableUnavailable} hint={t.leagues.sourceBusy} onRetry={standings.retry} />}
       {standings.data && (standings.data.groups.length === 0
         ? <EmptyState icon={<BarChartIcon size={28} />} title={t.leagues.noTable} hint={t.leagues.noTableHintTeam} />
-        : <StandingsTable standings={standings.data} teamIds={[match.homeTeam.id, match.awayTeam.id]} onNavigate={onNavigate} />)}
+        : (
+          <LiveStandings
+            standings={standings.data}
+            teamIds={[match.homeTeam.id, match.awayTeam.id]}
+            changed={`${match.status}|${match.score?.home}-${match.score?.away}`}
+            onSettled={standings.retry}
+            onNavigate={onNavigate}
+          />
+        ))}
     </section>
   )
 }

@@ -5,8 +5,9 @@ import { useFetch } from '../api/useFetch'
 import { useI18n } from '../i18n/useI18n'
 import { domesticLeague } from '../leagueCountry'
 import type { Route } from '../route'
-import { formatTime } from '../time'
-import { LeagueLogo, Skeleton, TeamLogo } from './common'
+import { useSpoilers } from '../spoilers'
+import { formatKickoff } from '../time'
+import { HiddenScore, LeagueLogo, Skeleton, TeamLogo } from './common'
 import { ChevronRightIcon } from './Icons'
 import { MiniTable } from './MiniTable'
 
@@ -57,10 +58,11 @@ export function RightRail({ leagues, isReady, route, onOpen, onNavigate }: Props
 
 function MiniMatch({ match, onOpen }: { match: Match; onOpen: (match: Match) => void }) {
   const { t } = useI18n()
+  const isHidden = useSpoilers().isHidden(match)
   const live = isInPlay(match.status)
   const when = match.status === 'Live' ? match.clock ?? t.status.liveShort
     : match.status === 'HalfTime' ? t.status.halfTimeShort
-    : formatTime(match.kickoff)
+    : formatKickoff(match, t)
 
   return (
     <li>
@@ -71,7 +73,7 @@ function MiniMatch({ match, onOpen }: { match: Match; onOpen: (match: Match) => 
             <span key={team.id} className="mini-match__side">
               <TeamLogo team={team} size={18} />
               <span className="mini-match__name">{team.shortName}</span>
-              {goals !== undefined && <span className="mini-match__score">{goals}</span>}
+              {goals !== undefined && <span className="mini-match__score">{isHidden ? <HiddenScore /> : goals}</span>}
             </span>
           ))}
         </span>

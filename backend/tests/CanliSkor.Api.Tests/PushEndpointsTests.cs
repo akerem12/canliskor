@@ -239,6 +239,62 @@ public class PushEndpointsTests : IClassFixture<PushEndpointsTests.PushFactory>
     }
 
     [Fact]
+    public async Task Followed_players_are_kept_with_the_subscriber_and_changed_with_it()
+    {
+        var made = await RegisterAsync(With(new { id = "45843", alerts = new[] { "goal", "best", "unheard-of" } }, new { id = "9", alerts = Array.Empty<string>() }));
+        Assert.Equal(("45843", PlayerAlerts.Goal | PlayerAlerts.Best), (Assert.Single(Mine().Players).Key, Assert.Single(Mine().Players).Value));
+
+        using var changed = await SendAsync(HttpMethod.Put, made, With(new { id = "45843", alerts = new[] { "card" } }));
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+        Assert.Equal(PlayerAlerts.Card, Mine().Players["45843"]);
+
+        // A page from before there were players doesn't send any.
+        using var older = await SendAsync(HttpMethod.Put, made, Browser(teamIds: ["432"]));
+        Assert.Equal(HttpStatusCode.OK, older.StatusCode);
+        Assert.Empty(Mine().Players);
+    }
+
+    [Fact]
+    public async Task Quiet_hours_and_hidden_scores_are_kept_and_changed_with_the_subscriber()
+    {
+        object With(object? quietHours, bool hideScores) => new
+        {
+            endpoint = _endpoint,
+            keys = new { p256dh = ValidP256dh, auth = ValidAuth },
+            teamIds = new[] { "432" },
+            quietHours,
+            hideScores,
+        };
+        var made = await RegisterAsync(With(new { from = 23, to = 7 }, true));
+        Assert.Equal((new QuietHours(23, 7), true), (Mine().Quiet, Mine().HideScores));
+
+        using var changed = await SendAsync(HttpMethod.Put, made, With(null, false));
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+        Assert.Equal((null, false), (Mine().Quiet, Mine().HideScores));
+
+        foreach (var wrong in new object[] { new { from = 7, to = 7 }, new { from = 7 }, new { from = 24, to = 7 }, new { from = -1, to = 7 } })
+        {
+            using var refused = await SendAsync(HttpMethod.Put, made, With(wrong, false));
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Too_many_players_or_one_without_a_numeric_id_are_refused()
+    {
+        object Player(string? id) => new { id, alerts = new[] { "goal" } };
+
+        foreach (var players in new[] { Enumerable.Range(1, PushSubscriber.MaxPlayers + 1).Select(id => Player($"{id}")).ToArray(), [Player("9' or 1=1")], [Player(null)] })
+        {
+            using var response = await _client.PostAsJsonAsync(Subscriptions, With(players));
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+
+        await RegisterAsync(With([.. Enumerable.Range(1, PushSubscriber.MaxPlayers).Select(id => Player($"{id}"))]));
+        Assert.Equal(PushSubscriber.MaxPlayers, Mine().Players.Count);
+    }
+
+    [Fact]
     public async Task A_device_id_that_is_no_id_is_left_out()
     {
         await RegisterAsync(Browser(deviceId: "<script>"));
@@ -292,6 +348,11 @@ public class PushEndpointsTests : IClassFixture<PushEndpointsTests.PushFactory>
         matchIds = Array.Empty<string>(),
         kickoffReminder = true,
         lineupAlerts = false,
+    };
+
+    private object With(params object[] players) => new
+    {
+        endpoint = _endpoint, keys = new { p256dh = ValidP256dh, auth = ValidAuth }, players, kickoffReminder = true, lineupAlerts = true,
     };
 
     private object Phone() => new

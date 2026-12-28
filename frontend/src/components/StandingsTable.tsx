@@ -1,6 +1,7 @@
 import type { Standings, StandingsGroup } from '../api/types'
 import { FavoriteButton } from '../favorites/FavoriteButton'
 import { useI18n } from '../i18n/useI18n'
+import type { TableMoves } from '../liveStandings'
 import type { Route } from '../route'
 import { standingsZoneColor } from '../standingsZones'
 import { TeamLogo } from './common'
@@ -11,11 +12,13 @@ interface Props {
   teamId?: string
   /** The same for several teams at once: the two sides of a match. */
   teamIds?: readonly string[]
+  /** For a live table: who has moved, and who is playing. */
+  moves?: TableMoves
   onNavigate: (route: Route) => void
 }
 
 /** A league table (or one per group). Rows lead to the team's page; coloured edges mark what a position means. */
-export function StandingsTable({ standings, teamId, teamIds, onNavigate }: Props) {
+export function StandingsTable({ standings, teamId, teamIds, moves, onNavigate }: Props) {
   const highlighted = teamIds ?? (teamId ? [teamId] : [])
   const ownGroups = standings.groups.filter(g => g.rows.some(r => highlighted.includes(r.team.id)))
   const groups = ownGroups.length > 0 ? ownGroups : standings.groups
@@ -31,6 +34,7 @@ export function StandingsTable({ standings, teamId, teamIds, onNavigate }: Props
           title={showNames ? group.name : undefined}
           leagueCode={standings.leagueCode}
           teamIds={highlighted}
+          moves={moves}
           onNavigate={onNavigate}
         />
       ))}
@@ -39,11 +43,12 @@ export function StandingsTable({ standings, teamId, teamIds, onNavigate }: Props
   )
 }
 
-function GroupTable({ group, title, leagueCode, teamIds, onNavigate }: {
+function GroupTable({ group, title, leagueCode, teamIds, moves, onNavigate }: {
   group: StandingsGroup
   title: string | undefined
   leagueCode: string
   teamIds: readonly string[]
+  moves: TableMoves | undefined
   onNavigate: (route: Route) => void
 }) {
   const { t } = useI18n()
@@ -69,10 +74,12 @@ function GroupTable({ group, title, leagueCode, teamIds, onNavigate }: {
         <tbody>
           {group.rows.map(row => {
             const color = standingsZoneColor(row.note, row.noteColor)
+            const move = moves?.get(row.team.id)
             return (
               <tr key={row.team.id} className={teamIds.includes(row.team.id) ? 'table__row table__row--own' : 'table__row'}>
                 <td className="table__rank" style={color ? { boxShadow: `inset 3px 0 0 ${color}` } : undefined} title={row.note ?? undefined}>
                   {row.rank}
+                  {move && move.change !== 0 && <Move places={move.change} />}
                 </td>
                 <td className="table__team">
                   <button className="table__link" onClick={() => onNavigate({ view: 'team', leagueCode, teamId: row.team.id })}>
@@ -87,7 +94,10 @@ function GroupTable({ group, title, leagueCode, teamIds, onNavigate }: {
                 <td className="table__results">{row.losses}</td>
                 <td className="table__wide">{row.goalsFor}:{row.goalsAgainst}</td>
                 <td>{row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}</td>
-                <td className="table__points">{row.points}</td>
+                <td className={move?.isLive ? 'table__points table__points--live' : 'table__points'} title={move?.isLive ? t.liveTable.playing : undefined}>
+                  {row.points}
+                  {move?.isLive && <span className="visually-hidden"> ({t.liveTable.playing})</span>}
+                </td>
                 <td className="table__star">
                   <FavoriteButton team={{ leagueCode, teamId: row.team.id, name: row.team.name, logoUrl: row.team.logoUrl }} />
                 </td>
@@ -97,6 +107,17 @@ function GroupTable({ group, title, leagueCode, teamIds, onNavigate }: {
         </tbody>
       </table>
     </div>
+  )
+}
+
+/** How many places a team has gained or lost on the official table. */
+function Move({ places }: { places: number }) {
+  const { t } = useI18n()
+  return (
+    <span className={places > 0 ? 'table__move table__move--up' : 'table__move'} title={places > 0 ? t.liveTable.up(places) : t.liveTable.down(-places)}>
+      <span aria-hidden>{places > 0 ? '▲' : '▼'}{Math.abs(places)}</span>
+      <span className="visually-hidden">{places > 0 ? t.liveTable.up(places) : t.liveTable.down(-places)}</span>
+    </span>
   )
 }
 

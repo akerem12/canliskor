@@ -56,6 +56,19 @@ describe('what a guest kept on this device', () => {
   })
 })
 
+const icardi = { playerId: '9', leagueCode: 'tur.1', name: 'Icardi', team: null, alerts: ['goal', 'card'], muted: false }
+
+describe('the players among it', () => {
+  it('are read one by one: a damaged one costs only itself', () => {
+    const found = find({ favorites: { players: [icardi, { ...icardi }, { playerId: 'x', leagueCode: 'tur.1' }, { playerId: '10', leagueCode: 'tur.1', alerts: 'all', muted: 1 }] } })
+    expect(entriesOf(found)).toEqual(['player:9', 'player:10'])
+    expect(found.damaged).toBe(1)
+    expect(found.players[1]).toMatchObject({ name: '10', muted: false })
+    expect(found.players[1].alerts).toHaveLength(9)
+    expect(isAnything(found)).toBe(true)
+  })
+})
+
 describe('carrying it over', () => {
   let stored: Map<string, string>
   let sent: ({ importId: string } & TransferPayload)[]
@@ -153,6 +166,46 @@ describe('carrying it over', () => {
 
     expect(favorites()?.teams).toEqual([{ ...gs, teamId: '9' }])
     expect(JSON.parse(stored.get('canliskor.alerts.v1')!)).toEqual({ matches: [], muted: [match('2')] })
+  })
+
+  const added = (players?: number) => () => new Response(JSON.stringify({ added: { teams: 0, leagues: 0, matches: 0, players }, rejected: [] }))
+
+  it('takes the players along with what was chosen for them', async () => {
+    put('favorites', { teams: [], leagues: [], players: [icardi, { ...icardi, playerId: '10', muted: true }] })
+    answers = [added(2)]
+
+    expect(await carryOver('ada')).toMatchObject({ added: { players: 2 }, left: [] })
+
+    expect(sent[0].players).toEqual([
+      { playerId: '9', leagueCode: 'tur.1', alerts: ['goal', 'card'], muted: false }, { playerId: '10', leagueCode: 'tur.1', alerts: ['goal', 'card'], muted: true },
+    ])
+    expect(favorites()).toBeNull()
+  })
+
+  it('leaves the players here when the server does not know of any, or something else was chosen since', async () => {
+    put('favorites', { teams: [], leagues: [], players: [icardi] })
+    answers = [added()]
+    expect(await carryOver('ada')).toMatchObject({ added: { players: 0 } })
+    expect(favorites()).toMatchObject({ players: [icardi] })
+
+    answers = [() => {
+      put('favorites', { teams: [], leagues: [], players: [{ ...icardi, alerts: ['best'] }] })
+      return added(1)()
+    }]
+    await carryOver('ada')
+    expect(favorites()).toMatchObject({ players: [{ alerts: ['best'] }] })
+  })
+
+  it('finishes a transfer that was agreed to before there were players', async () => {
+    const payload = { teams: [{ teamId: '432', leagueCode: 'tur.1' }], leagues: [], matches: [], preferences: { language: null, theme: null, showOdds: null } }
+    stored.set(TransferStorageKey, JSON.stringify({ agreed: { ada: { importId: 'old', payload } }, answered: {} }))
+    put('favorites', { teams: [gs], leagues: [], players: [icardi] })
+    answers = [added(0)]
+
+    await carryOver('ada')
+
+    expect(sent[0]).toEqual({ importId: 'old', ...payload })
+    expect(favorites()).toEqual({ teams: [], leagues: [], players: [icardi] })
   })
 
   it('is one transfer in two tabs', async () => {

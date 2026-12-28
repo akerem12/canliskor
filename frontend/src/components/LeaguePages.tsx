@@ -15,7 +15,7 @@ import { BarChartIcon, CalendarIcon, ChevronRightIcon, TrophyIcon } from './Icon
 import { LeagueLeadersSection } from './LeadersPanel'
 import { MatchRow } from './MatchRow'
 import { SearchBox } from './SearchBox'
-import { StandingsTable } from './StandingsTable'
+import { LeagueTables } from './LeagueTables'
 import { TabBar } from './TabBar'
 
 /** Every followed competition; each leads to its table, and from there to its teams. */
@@ -132,7 +132,7 @@ export function LeaguePage({ leagueCode, leagueName, onNavigate, onBack }: Leagu
           {standings.error && <EmptyState icon={<BarChartIcon size={28} />} title={t.leagues.tableUnavailable} hint={t.leagues.sourceBusy} onRetry={standings.retry} />}
           {standings.data && (standings.data.groups.length === 0
             ? <EmptyState icon={<BarChartIcon size={28} />} title={t.leagues.noTable} hint={t.leagues.noTableHintLeague} />
-            : <StandingsTable standings={standings.data} onNavigate={onNavigate} />)}
+            : <LeagueTables standings={standings.data} onSettled={standings.retry} onNavigate={onNavigate} />)}
         </section>
       )}
       {opened.has('leaders') && (

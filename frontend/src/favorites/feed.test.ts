@@ -40,6 +40,7 @@ describe('feedRequest and missingFavorites', () => {
   const favorites: Favorites = {
     teams: [starred('432', 'Galatasaray'), starred('x7', 'Damaged'), starred('436', 'Fenerbahçe')],
     leagues: [{ code: 'eng.1', name: 'Premier League' }, { code: '', name: 'Nameless' }],
+    players: [],
   }
 
   it('asks for everything at once, but not for what no server could know', () => {
@@ -53,6 +54,7 @@ describe('feedRequest and missingFavorites', () => {
     const many = feedRequest({
       teams: Array.from({ length: 300 }, (_, i) => starred(`${i}`, `T${i}`)),
       leagues: Array.from({ length: 80 }, (_, i) => ({ code: `l.${i}`, name: `L${i}` })),
+      players: [],
     })
 
     expect([many.teams.length, many.leagues.length]).toEqual([200, 50])

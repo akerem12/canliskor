@@ -8,8 +8,11 @@ namespace CanliSkor.Core.Notifications;
 /// half's start and full-time. A goal is the bare score, the scorers' side in brackets ("Home [1] - 0 Away"), over
 /// "⚽ minute scorer", with the scoring team's crest. A goal taken back is the plain score over "❌ Gol İptal". They are written here and not in the browser because they are shown while the site is
 /// closed. Team names are the provider's (English) spelling.
+/// <para>
+/// Whatever gives the score away has a <see cref="PushNotification.WithoutScore"/>, for devices that hide scores.
+/// </para>
 /// </summary>
-public static class MatchNotificationText
+public static partial class MatchNotificationText
 {
     /// <summary>A goal or a card is old news after this; a phone that was off that long isn't sent it any more.</summary>
     public static readonly TimeSpan LiveTimeToLive = TimeSpan.FromMinutes(15);
@@ -25,11 +28,14 @@ public static class MatchNotificationText
         return new PushNotification(title, Teams(match), MatchUrl(match), $"{match.Id}:reminder", untilKickoff, icon);
     }
 
-    public static PushNotification LineupsAnnounced(Match match, TimeSpan untilKickoff, string language, string? icon)
+    /// <param name="players">The reader's own players, if they follow any in this match: one notification instead of two.</param>
+    public static PushNotification LineupsAnnounced(
+        Match match, TimeSpan untilKickoff, string language, string? icon, LineupNews? players = null)
     {
         var title = language == "tr" ? "📋 İlk 11'ler Açıklandı" : "📋 Line-ups are out";
+        var body = players is null ? Teams(match) : $"{Teams(match)}\n{WhoPlays(players, language)}";
 
-        return new PushNotification(title, Teams(match), $"{MatchUrl(match)}&tab=lineups", $"{match.Id}:lineups", untilKickoff, icon);
+        return new PushNotification(title, body, $"{MatchUrl(match)}&tab=lineups", LineupsTag(match), untilKickoff, icon);
     }
 
     public static PushNotification Kickoff(Match match, string language, string? icon)
@@ -43,39 +49,45 @@ public static class MatchNotificationText
 
     public static PushNotification HalfTime(Match match, string language, string? icon)
     {
-        var score = Scoreline(match, match.Score ?? new Score(0, 0));
-        var (title, body) = language == "tr"
-            ? ($"Devre Arası: {score}", "İlk yarı sona erdi.")
-            : ($"Half-time: {score}", "The first half is over.");
-
-        return new PushNotification(title, body, MatchUrl(match), $"{match.Id}:half-time", LiveTimeToLive, icon);
+        var (title, body) = language == "tr" ? ("Devre Arası", "İlk yarı sona erdi.") : ("Half-time", "The first half is over.");
+        return WithScore(match, title, body, "half-time", icon);
     }
 
     public static PushNotification SecondHalf(Match match, string language, string? icon)
     {
-        var score = Scoreline(match, match.Score ?? new Score(0, 0));
         var (title, body) = language == "tr"
-            ? ($"İkinci Yarı Başladı: {score}", "Karşılaşmada ikinci yarı başladı.")
-            : ($"Second half: {score}", "The second half is under way.");
-
-        return new PushNotification(title, body, MatchUrl(match), $"{match.Id}:second-half", LiveTimeToLive, icon);
+            ? ("İkinci Yarı Başladı", "Karşılaşmada ikinci yarı başladı.")
+            : ("Second half", "The second half is under way.");
+        return WithScore(match, title, body, "second-half", icon);
     }
 
     public static PushNotification FullTime(Match match, string language, string? icon)
     {
-        var score = Scoreline(match, match.Score ?? new Score(0, 0));
-        var (title, body) = language == "tr"
-            ? ($"Maç Sonu: {score}", "Karşılaşma sona erdi.")
-            : ($"Full-time: {score}", "The match is over.");
-
-        return new PushNotification(title, body, MatchUrl(match), $"{match.Id}:full-time", LiveTimeToLive, icon);
+        var (title, body) = language == "tr" ? ("Maç Sonu", "Karşılaşma sona erdi.") : ("Full-time", "The match is over.");
+        return WithScore(match, title, body, "full-time", icon);
     }
+
+    /// <summary>"Half-time: Home 1 - 0 Away"; for whoever hides scores "Half-time: Home - Away".</summary>
+    private static PushNotification WithScore(Match match, string moment, string body, string tag, string? icon)
+    {
+        PushNotification Text(string teams) => new($"{moment}: {teams}", body, MatchUrl(match), $"{match.Id}:{tag}", LiveTimeToLive, icon);
+        return Text(Scoreline(match, match.Score ?? new Score(0, 0))) with { WithoutScore = Text(Teams(match)) };
+    }
+
+    /// <summary>
+    /// What whoever hides scores gets instead of a goal, a penalty or a red card: neither what it was nor whose, so
+    /// without the crest, too. Each takes the last one's place: how many there were would tell something as well.
+    /// </summary>
+    private static PushNotification SomethingHappened(Match match, string language) => new(
+        Teams(match), language == "tr" ? "Maçta yeni bir gelişme var. Görmek için dokun." : "Something happened in the match. Tap to see it.",
+        MatchUrl(match), $"{match.Id}:news", LiveTimeToLive);
 
     /// <summary>A goal, a penalty given, missed or taken back, or a red card, with the crest of the team it is about.</summary>
     /// <param name="score">The score right after the event; shown for goals only.</param>
     /// <param name="key">Tells the event apart from the others of the match (see <see cref="MatchNotifier"/>).</param>
+    /// <param name="assistBy">Who set the goal up, for a reader who follows them.</param>
     /// <returns>Null for events that aren't notified (yellow cards, substitutions).</returns>
-    public static PushNotification? Event(Match match, MatchEvent matchEvent, Score score, string key, string language)
+    public static PushNotification? Event(Match match, MatchEvent matchEvent, Score score, string key, string language, string? assistBy = null)
     {
         var tr = language == "tr";
         var team = matchEvent.Side == TeamSide.Home ? match.HomeTeam : match.AwayTeam;
@@ -84,7 +96,9 @@ public static class MatchNotificationText
 
         (string Title, string Body)? text = matchEvent.Type switch
         {
-            MatchEventType.Goal => (scoreline, Scorer(matchEvent, "", tr)),
+            MatchEventType.Goal => (scoreline, assistBy is null
+                ? Scorer(matchEvent, "", tr)
+                : $"{Scorer(matchEvent, "", tr)} · {(tr ? "Asist" : "Assist")}: {assistBy}"),
             MatchEventType.PenaltyGoal => (scoreline, Scorer(matchEvent, tr ? " (P)" : " (pen)", tr)),
             // Counted for the team it helps (its crest is shown), but scored by a player of the other one.
             MatchEventType.OwnGoal => (scoreline, Scorer(matchEvent, tr ? " (K.K.)" : " (OG)", tr)),
@@ -99,6 +113,9 @@ public static class MatchNotificationText
 
         return text is { } t
             ? new PushNotification(t.Title, t.Body, MatchUrl(match), $"{match.Id}:event:{key}", LiveTimeToLive, team.LogoUrl)
+            {
+                WithoutScore = SomethingHappened(match, language),
+            }
             : null;
     }
 
@@ -113,7 +130,10 @@ public static class MatchNotificationText
         var disallowed = tr ? "❌ Gol İptal" : "❌ Goal disallowed";
         var body = goal?.Player is null ? disallowed : $"{disallowed} · {Minute(goal)}{goal.Player}";
 
-        return new PushNotification(Scoreline(match, score), body, MatchUrl(match), $"{match.Id}:disallowed:{key}", LiveTimeToLive, team.LogoUrl);
+        return new PushNotification(Scoreline(match, score), body, MatchUrl(match), $"{match.Id}:disallowed:{key}", LiveTimeToLive, team.LogoUrl)
+        {
+            WithoutScore = SomethingHappened(match, language),
+        };
     }
 
     /// <summary>A goal the score shows but the provider hasn't said who scored.</summary>
@@ -122,7 +142,10 @@ public static class MatchNotificationText
         var team = side == TeamSide.Home ? match.HomeTeam : match.AwayTeam;
         var body = language == "tr" ? "⚽ Gol" : "⚽ Goal";
 
-        return new PushNotification(Scoreline(match, score, side), body, MatchUrl(match), $"{match.Id}:event:{key}", LiveTimeToLive, team.LogoUrl);
+        return new PushNotification(Scoreline(match, score, side), body, MatchUrl(match), $"{match.Id}:event:{key}", LiveTimeToLive, team.LogoUrl)
+        {
+            WithoutScore = SomethingHappened(match, language),
+        };
     }
 
     /// <summary>"⚽ 34' Victor Osimhen (P)": no team, the crest says that. "⚽ 34'" or "⚽ Gol" while the scorer isn't known.</summary>

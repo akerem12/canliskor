@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using CanliSkor.Core.Abstractions;
 using CanliSkor.Core.Domain;
+using CanliSkor.Core.Notifications;
 using CanliSkor.Core.Options;
 using CanliSkor.Core.Time;
 using Microsoft.Extensions.Options;
@@ -53,6 +55,18 @@ public sealed class UserDataService(
     public Task RemoveTeamAsync(Guid userId, string teamId, CancellationToken cancellationToken = default) =>
         store.RemoveTeamAsync(userId, teamId, cancellationToken);
 
+    /// <param name="alerts">Names of <see cref="PlayerAlertNames"/>; null for all there is.</param>
+    public async Task<AccountProblem?> SetPlayerAsync(
+        Guid userId, string playerId, string? leagueCode, IReadOnlyList<string?>? alerts, bool muted, CancellationToken cancellationToken = default) =>
+        !IsProviderId(playerId) ? new AccountProblem("invalid_player")
+        : !IsFollowed(leagueCode) ? new AccountProblem("unknown_league")
+        : await store.SetPlayerAsync(
+            userId, new FavoritePlayer(playerId, leagueCode!, alerts is null ? PlayerAlerts.All : PlayerAlertNames.Parse(alerts), muted), options.CurrentValue.MaxFavoritePlayers, cancellationToken) ? null
+        : new AccountProblem("too_many");
+
+    public Task RemovePlayerAsync(Guid userId, string playerId, CancellationToken cancellationToken = default) =>
+        store.RemovePlayerAsync(userId, playerId, cancellationToken);
+
     public async Task<AccountProblem?> AddLeagueAsync(Guid userId, string leagueCode, CancellationToken cancellationToken = default) =>
         !IsFollowed(leagueCode) ? new AccountProblem("unknown_league")
         : await store.AddLeagueAsync(userId, leagueCode, options.CurrentValue.MaxFavoriteLeagues, cancellationToken) ? null
@@ -89,7 +103,8 @@ public sealed class UserDataService(
             return (new AccountProblem("invalid_import"), null);
         }
 
-        if (data.Teams.Count > limits.MaxFavoriteTeams * 2 || data.Leagues.Count > limits.MaxFavoriteLeagues * 2 || data.Matches.Count > limits.MaxMatches * 2)
+        if (data.Teams.Count > limits.MaxFavoriteTeams * 2 || data.Leagues.Count > limits.MaxFavoriteLeagues * 2 || data.Matches.Count > limits.MaxMatches * 2
+            || data.Players?.Count > limits.MaxFavoritePlayers * 2)
         {
             return (new AccountProblem("too_many"), null);
         }
@@ -105,6 +120,19 @@ public sealed class UserDataService(
             else
             {
                 teams.TryAdd(team.TeamId, team);
+            }
+        }
+
+        var players = new Dictionary<string, FavoritePlayer>(StringComparer.Ordinal);
+        foreach (var player in data.Players ?? [])
+        {
+            if (!IsProviderId(player.PlayerId) || !IsFollowed(player.LeagueCode))
+            {
+                rejected.Add(new RejectedEntry("player", Shortened(player.PlayerId), IsProviderId(player.PlayerId) ? "unknown_league" : "invalid_player"));
+            }
+            else
+            {
+                players.TryAdd(player.PlayerId, player);
             }
         }
 
@@ -136,7 +164,7 @@ public sealed class UserDataService(
 
         var preferences = new UserPreferences(
             data.Language is "tr" or "en" ? data.Language : null, data.Theme is "dark" or "light" ? data.Theme : null, data.ShowOdds, 0);
-        var accepted = new UserData(preferences, [.. teams.Values], [.. leagues], [.. chosen.Values]);
+        var accepted = new UserData(preferences, [.. teams.Values], [.. leagues], [.. chosen.Values], [.. players.Values]);
         // Of what was sent, not of what was left of it: that depends on the time of day.
         var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(data)));
         return await store.ImportAsync(userId, importId, hash, accepted, rejected, limits, cancellationToken) is { } result
@@ -173,7 +201,9 @@ public sealed class UserDataService(
 }
 
 /// <summary>What a browser had, as it says; nothing in it is checked yet.</summary>
+/// <param name="Players">Null if there are none. Left out of the hash then: a transfer begun before there were any stays the same one.</param>
 public sealed record ImportData(
     IReadOnlyList<FavoriteTeam> Teams, IReadOnlyList<string> Leagues, IReadOnlyList<MatchPreference> Matches,
-    string? Language, string? Theme, bool? ShowOdds);
+    string? Language, string? Theme, bool? ShowOdds,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FavoritePlayer>? Players = null);
 

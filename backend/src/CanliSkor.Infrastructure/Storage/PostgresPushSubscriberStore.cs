@@ -21,11 +21,12 @@ internal sealed partial class PostgresPushSubscriberStore(
     ILogger<PostgresPushSubscriberStore> logger)
     : IPushSubscriberStore
 {
-    // id and secret_hash are read as part of the whole row, so a table that isn't migrated yet can still be read
-    // and everyone in it is notified. Such a row gets the very id the migration will give it.
-    private const string Select = """
+    // id, secret_hash and what came after them are read as part of the whole row, so a table that isn't migrated yet can still
+    // be read and everyone in it is notified. A row without an id gets the very one the migration will give it.
+    private static readonly string Select = $"""
         select endpoint, p256dh, auth, language, team_ids, match_ids, kickoff_reminder, lineup_alerts, channel, device_id, muted_match_ids,
-               coalesce((to_jsonb(s) ->> 'id')::uuid, md5(endpoint)::uuid), to_jsonb(s) ->> 'secret_hash', updated_at
+               coalesce((to_jsonb(s) ->> 'id')::uuid, md5(endpoint)::uuid), to_jsonb(s) ->> 'secret_hash', updated_at,
+               to_jsonb(s) ->> 'player_alerts', {DeviceSettings.Columns.Replace("{0}", "s", StringComparison.Ordinal)}
         from push_subscribers s
         """;
 
@@ -43,6 +44,11 @@ internal sealed partial class PostgresPushSubscriberStore(
             muted_match_ids = excluded.muted_match_ids,
             id = excluded.id, secret_hash = excluded.secret_hash, updated_at = excluded.updated_at
         """;
+
+    // Apart from the rest, which a table without the column takes all the same.
+    private const string SetPlayers = "update push_subscribers set player_alerts = $2 where id = $1";
+
+    private const string SetSettings = "update push_subscribers set quiet_from = $2, quiet_to = $3, hide_scores = $4 where id = $1";
 
     public bool IsPersistent => true;
 
@@ -78,33 +84,7 @@ internal sealed partial class PostgresPushSubscriberStore(
     {
         try
         {
-            // Both or neither: a batch runs as one transaction.
-            await using var batch = dataSource.CreateBatch();
-            batch.BatchCommands.Add(new NpgsqlBatchCommand(DeleteOldAddress)
-            {
-                Parameters = { new() { Value = subscriber.Id }, new() { Value = subscriber.Endpoint } },
-            });
-            batch.BatchCommands.Add(new NpgsqlBatchCommand(Upsert)
-            {
-                Parameters =
-                {
-                    new() { Value = subscriber.Endpoint },
-                    new() { Value = subscriber.P256dh },
-                    new() { Value = subscriber.Auth },
-                    new() { Value = subscriber.Language },
-                    new() { Value = subscriber.TeamIds.ToArray() },
-                    new() { Value = subscriber.MatchIds.ToArray() },
-                    new() { Value = subscriber.KickoffReminder },
-                    new() { Value = subscriber.LineupAlerts },
-                    new() { Value = subscriber.Channel.ToString() },
-                    new() { Value = (object?)subscriber.DeviceId ?? DBNull.Value, NpgsqlDbType = NpgsqlDbType.Text },
-                    new() { Value = subscriber.Muted.ToArray() },
-                    new() { Value = subscriber.Id },
-                    new() { Value = (object?)subscriber.SecretHash ?? DBNull.Value, NpgsqlDbType = NpgsqlDbType.Text },
-                    new() { Value = subscriber.LastSeenAt },
-                },
-            });
-            await batch.ExecuteNonQueryAsync(cancellationToken);
+            await WriteAsync(subscriber, cancellationToken);
             return true;
         }
         catch (Exception ex) when (IsStorageProblem(ex, cancellationToken))
@@ -112,6 +92,60 @@ internal sealed partial class PostgresPushSubscriberStore(
             LogProblem(ex, "Saving a subscriber");
             return false;
         }
+    }
+
+    private async Task WriteAsync(PushSubscriber subscriber, CancellationToken cancellationToken)
+    {
+        if (await DeviceSettings.WriteAsync(subscriber, (withPlayers, withSettings) => WriteAsync(subscriber, withPlayers, withSettings, cancellationToken)))
+        {
+            LogNotMigrated("Saving all a subscriber has chosen");
+        }
+    }
+
+    /// <summary>All of it or nothing: a batch runs as one transaction.</summary>
+    private async Task WriteAsync(PushSubscriber subscriber, bool withPlayers, bool withSettings, CancellationToken cancellationToken)
+    {
+        await using var batch = dataSource.CreateBatch();
+        batch.BatchCommands.Add(new NpgsqlBatchCommand(DeleteOldAddress)
+        {
+            Parameters = { new() { Value = subscriber.Id }, new() { Value = subscriber.Endpoint } },
+        });
+        batch.BatchCommands.Add(new NpgsqlBatchCommand(Upsert)
+        {
+            Parameters =
+            {
+                new() { Value = subscriber.Endpoint },
+                new() { Value = subscriber.P256dh },
+                new() { Value = subscriber.Auth },
+                new() { Value = subscriber.Language },
+                new() { Value = subscriber.TeamIds.ToArray() },
+                new() { Value = subscriber.MatchIds.ToArray() },
+                new() { Value = subscriber.KickoffReminder },
+                new() { Value = subscriber.LineupAlerts },
+                new() { Value = subscriber.Channel.ToString() },
+                new() { Value = (object?)subscriber.DeviceId ?? DBNull.Value, NpgsqlDbType = NpgsqlDbType.Text },
+                new() { Value = subscriber.Muted.ToArray() },
+                new() { Value = subscriber.Id },
+                new() { Value = (object?)subscriber.SecretHash ?? DBNull.Value, NpgsqlDbType = NpgsqlDbType.Text },
+                new() { Value = subscriber.LastSeenAt },
+            },
+        });
+        if (withPlayers)
+        {
+            batch.BatchCommands.Add(new NpgsqlBatchCommand(SetPlayers)
+            {
+                Parameters = { new() { Value = subscriber.Id }, FollowedPlayers.Write(subscriber.Players) },
+            });
+        }
+
+        if (withSettings)
+        {
+            var command = new NpgsqlBatchCommand(SetSettings) { Parameters = { new() { Value = subscriber.Id } } };
+            command.Parameters.AddRange(DeviceSettings.Write(subscriber));
+            batch.BatchCommands.Add(command);
+        }
+
+        await batch.ExecuteNonQueryAsync(cancellationToken);
     }
 
     public async Task<bool> RemoveAsync(Guid id, CancellationToken cancellationToken = default)
@@ -145,6 +179,7 @@ internal sealed partial class PostgresPushSubscriberStore(
                 continue;
             }
 
+            var (quiet, hideScores) = DeviceSettings.Read(reader, 15);
             subscribers.Add(new PushSubscriber(
                 reader.GetString(0),
                 reader.GetString(1),
@@ -161,6 +196,9 @@ internal sealed partial class PostgresPushSubscriberStore(
                 Id = reader.GetGuid(11),
                 SecretHash = reader.IsDBNull(12) ? null : reader.GetString(12),
                 LastSeenAt = reader.GetFieldValue<DateTimeOffset>(13),
+                Players = FollowedPlayers.Read(reader, 14),
+                Quiet = quiet,
+                HideScores = hideScores,
             });
         }
 

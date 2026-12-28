@@ -18,11 +18,13 @@ public class AccountMigrationTests
         var migrator = Migrator(database);
         await migrator.UpAsync();
 
+        await migrator.DownAsync("0006_device_settings");
+        await migrator.DownAsync("0005_followed_players");
         await migrator.DownAsync("0004_push_subscriptions");
         await migrator.DownAsync("0003_accounts");
 
         Assert.Equal(["push_subscribers", "schema_migrations"], await TablesAsync(database));
-        Assert.Equal(["0003_accounts", "0004_push_subscriptions"], await migrator.UpAsync());
+        Assert.Equal(["0003_accounts", "0004_push_subscriptions", "0005_followed_players", "0006_device_settings"], await migrator.UpAsync());
         Assert.Contains("users", await TablesAsync(database));
     }
 
@@ -39,6 +41,11 @@ public class AccountMigrationTests
             select id, 'Web', 'h', 'e', 'tr', '{}', '{}', '{}', true, true from device
             """);
 
+        await database.ScalarAsync("insert into user_favorite_players (user_id, player_id, league_code, alerts) select id, '9', 'tur.1', 511 from users");
+        await migrator.DownAsync("0006_device_settings");
+        await Assert.ThrowsAsync<PostgresException>(() => migrator.DownAsync("0005_followed_players"));
+        await database.ScalarAsync("delete from user_favorite_players");
+        await migrator.DownAsync("0005_followed_players");
         await Assert.ThrowsAsync<PostgresException>(() => migrator.DownAsync("0004_push_subscriptions"));
         await database.ScalarAsync("delete from push_subscriptions");
         await migrator.DownAsync("0004_push_subscriptions");

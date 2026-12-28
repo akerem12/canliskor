@@ -5,6 +5,8 @@
 
 import type { WatchedMatch } from '../alerts/alerts'
 import type { FavoriteLeague, FavoriteTeam } from '../favorites/favorites'
+import type { FavoritePlayer, PlayerAlert } from '../favorites/followedPlayers'
+import { readAlerts, readPlayer, sameAlerts } from '../favorites/followedPlayers'
 import type { Language } from '../i18n/language'
 import type { Theme } from '../theme/theme'
 
@@ -20,6 +22,7 @@ export interface DeviceTexts {
 export interface Found {
   teams: FavoriteTeam[]
   leagues: FavoriteLeague[]
+  players: FavoritePlayer[]
   matches: { match: WatchedMatch; preference: 'watch' | 'mute' }[]
   preferences: { language: Language | null; theme: Theme | null; showOdds: boolean | null }
   /** Entries that can't be read any more. They cost none of the others. */
@@ -32,6 +35,8 @@ export interface Found {
 export interface TransferPayload {
   teams: { teamId: string; leagueCode: string }[]
   leagues: string[]
+  /** Not in one that was agreed to before players could be followed: that has to be sent again as it was. */
+  players?: { playerId: string; leagueCode: string; alerts: readonly PlayerAlert[]; muted: boolean }[]
   matches: { matchId: string; leagueCode: string; kickoff: string; preference: 'watch' | 'mute' }[]
   preferences: Found['preferences']
 }
@@ -44,7 +49,8 @@ export interface Rejected {
 }
 
 export interface TransferAnswer {
-  added: { teams: number; leagues: number; matches: number }
+  /** Without a number of players the server doesn't know of any, and hasn't taken them. */
+  added: { teams: number; leagues: number; matches: number; players?: number }
   rejected: Rejected[]
 }
 
@@ -66,7 +72,7 @@ export const TransferStorageKey = 'canliskor.import.v1'
 const MatchLifeMs = 24 * 60 * 60 * 1000
 
 /** Beyond this the server refuses a transfer altogether. Nobody has as many; what is over stays on the device. */
-const Most = { teams: 400, leagues: 100, matches: 400 }
+const Most = { teams: 400, leagues: 100, matches: 400, players: 200 }
 
 /** The last moment that is written with a four-digit year. */
 const LastDate = Date.UTC(9999, 11, 31)
@@ -114,6 +120,11 @@ export function findOnDevice(texts: DeviceTexts, now: number): Found {
   const leagues = collect<FavoriteLeague>(favorites?.leagues, ({ code, name }) =>
     isText(code) ? { id: code, value: { code, name: isText(name) ? name : code } } : null)
 
+  const players = collect<FavoritePlayer>(favorites?.players, entry => {
+    const player = readPlayer(entry)
+    return player && isText(player.leagueCode) ? { id: player.playerId, value: { ...player, name: player.name || player.playerId } } : null
+  })
+
   const matchesOf = (preference: 'watch' | 'mute') => ({ id, leagueCode, kickoff }: NonNullable<Entry>) => {
     const at = isText(kickoff) ? Date.parse(kickoff) : NaN
     return isText(id) && isText(leagueCode) && at <= LastDate
@@ -131,6 +142,7 @@ export function findOnDevice(texts: DeviceTexts, now: number): Found {
   return {
     teams: [...teams.values()],
     leagues: [...leagues.values()],
+    players: [...players.values()],
     matches: [...matches.values()].map(({ match, preference }) => ({ match, preference })),
     preferences: {
       language: texts.language === 'tr' || texts.language === 'en' ? texts.language : null,
@@ -144,17 +156,19 @@ export function findOnDevice(texts: DeviceTexts, now: number): Found {
 }
 
 /** Whether there is anything to ask about. A language alone is no reason to: the device goes on using it anyway. */
-export const isAnything = (found: Found) => found.teams.length + found.leagues.length + found.matches.length > 0
+export const isAnything = (found: Found) => found.teams.length + found.leagues.length + found.players.length + found.matches.length > 0
 
 export const entriesOf = (found: Found): string[] => [
   ...found.teams.map(team => `team:${team.teamId}`),
   ...found.leagues.map(league => `league:${league.code}`),
+  ...found.players.map(player => `player:${player.playerId}`),
   ...found.matches.map(({ match }) => `match:${match.id}`),
 ]
 
 export const payloadOf = (found: Found): TransferPayload => ({
   teams: found.teams.slice(0, Most.teams).map(({ teamId, leagueCode }) => ({ teamId, leagueCode })),
   leagues: found.leagues.slice(0, Most.leagues).map(league => league.code),
+  players: found.players.slice(0, Most.players).map(({ playerId, leagueCode, alerts, muted }) => ({ playerId, leagueCode, alerts, muted })),
   matches: found.matches.slice(0, Most.matches).map(({ match, preference }) =>
     ({ matchId: match.id, leagueCode: match.leagueCode, kickoff: match.kickoff, preference })),
   preferences: found.preferences,
@@ -180,6 +194,8 @@ export function withoutTransferred(
   const teams = arrived('team', payload.teams.map(team => team.teamId))
   const leagues = arrived('league', payload.leagues)
   const matches = arrived('match', payload.matches.map(match => match.matchId))
+  const playersSent = new Map((payload.players ?? []).map(player => [player.playerId, player]))
+  const players = arrived('player', [...playersSent.keys()])
   const sentAs = new Map(payload.matches.map(match => [match.matchId, match.preference]))
 
   const without = (list: unknown, isGone: (entry: NonNullable<Entry>) => boolean) =>
@@ -192,11 +208,17 @@ export function withoutTransferred(
   const mutedNow = new Set((Array.isArray(alerts?.muted) ? alerts.muted as Entry[] : []).map(entry => entry?.id))
   const isGone = ({ id }: NonNullable<Entry>) =>
     typeof id === 'string' && matches.has(id) && sentAs.get(id) === (mutedNow.has(id) ? 'mute' : 'watch')
+  /** With the same choices as were sent; what was chosen since isn't in the account. */
+  const isPlayerGone = ({ playerId, alerts: chosen, muted }: NonNullable<Entry>) => {
+    const sent = playersSent.get(playerId as string)
+    return sent !== undefined && players.has(sent.playerId) && sent.muted === (muted === true) && sameAlerts(sent.alerts, readAlerts(chosen))
+  }
   return {
     favorites: favorites === null ? texts.favorites : textOf({
       ...favorites,
       teams: without(favorites.teams, ({ teamId }) => teams.has(teamId as string)),
       leagues: without(favorites.leagues, ({ code }) => leagues.has(code as string)),
+      players: without(favorites.players, isPlayerGone),
     }),
     alerts: alerts === null ? texts.alerts : textOf({ ...alerts, matches: without(alerts.matches, isGone), muted: without(alerts.muted, isGone) }),
   }
@@ -209,6 +231,7 @@ export function parseNotes(stored: string | null): TransferNotes {
     agreed: Object.fromEntries(table(raw?.agreed).filter((entry): entry is [string, AgreedTransfer] => {
       const { importId, payload } = (entry[1] ?? {}) as Partial<AgreedTransfer>
       return typeof importId === 'string' && Array.isArray(payload?.teams) && Array.isArray(payload.leagues) && Array.isArray(payload.matches)
+        && (payload.players === undefined || Array.isArray(payload.players))
     })),
     answered: Object.fromEntries(table(raw?.answered).filter((entry): entry is [string, string[]] => Array.isArray(entry[1]))),
   }

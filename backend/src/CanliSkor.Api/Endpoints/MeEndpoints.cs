@@ -1,7 +1,9 @@
 using System.Text.Json;
+using CanliSkor.Api.Contracts;
 using CanliSkor.Api.Hubs;
 using CanliSkor.Api.Security;
 using CanliSkor.Core.Accounts;
+using CanliSkor.Core.Notifications;
 using CanliSkor.Core.Services;
 using Microsoft.AspNetCore.Mvc;
 
@@ -11,6 +13,10 @@ namespace CanliSkor.Api.Endpoints;
 public sealed record PreferencesRequest(string? Language, string? Theme, bool? ShowOdds, int? Version);
 
 public sealed record FavoriteTeamRequest(string? LeagueCode);
+
+/// <param name="Alerts">Names such as "goal" (<see cref="PlayerAlertNames"/>); left out: all there are.</param>
+/// <param name="Muted">Nothing for now; what was chosen is kept.</param>
+public sealed record FavoritePlayerRequest(string? LeagueCode, IReadOnlyList<string?>? Alerts, bool Muted = false);
 
 /// <param name="Preference">"watch" or "mute".</param>
 public sealed record MatchPreferenceRequest(string? LeagueCode, DateTimeOffset? Kickoff, string? Preference);
@@ -22,19 +28,28 @@ public sealed record LiveRequest(string? ConnectionId);
 
 /// <param name="ImportId">Made up by the page and kept for every further try, so the same transfer counts once.</param>
 public sealed record ImportRequest(
-    Guid ImportId, IReadOnlyList<ImportTeam?>? Teams, IReadOnlyList<string?>? Leagues, IReadOnlyList<ImportMatch?>? Matches, PreferencesRequest? Preferences);
+    Guid ImportId, IReadOnlyList<ImportTeam?>? Teams, IReadOnlyList<string?>? Leagues, IReadOnlyList<ImportMatch?>? Matches, PreferencesRequest? Preferences,
+    IReadOnlyList<ImportPlayer?>? Players = null);
 
 public sealed record ImportTeam(string? TeamId, string? LeagueCode);
+
+public sealed record ImportPlayer(string? PlayerId, string? LeagueCode, IReadOnlyList<string?>? Alerts, bool Muted = false);
 
 public sealed record ImportMatch(string? MatchId, string? LeagueCode, DateTimeOffset? Kickoff, string? Preference);
 
 public sealed record BootstrapResponse(
     UserResponse User, UserPreferences Preferences, FavoritesResponse Favorites, IReadOnlyList<MatchPreferenceResponse> Matches);
 
-public sealed record FavoritesResponse(IReadOnlyList<FavoriteTeamResponse> Teams, IReadOnlyList<FavoriteLeagueResponse> Leagues);
+public sealed record FavoritesResponse(
+    IReadOnlyList<FavoriteTeamResponse> Teams, IReadOnlyList<FavoriteLeagueResponse> Leagues, IReadOnlyList<FavoritePlayerResponse> Players);
 
 /// <param name="Name">From the data source; null while that can't be asked. The favourite is there all the same.</param>
 public sealed record FavoriteTeamResponse(string TeamId, string LeagueCode, string? Name, string? LogoUrl);
+
+/// <param name="Name">Only if the player has been looked up lately, else null: /api/players tells the rest.</param>
+/// <param name="Team">Where the player is now; the same.</param>
+public sealed record FavoritePlayerResponse(
+    string PlayerId, string LeagueCode, IReadOnlyList<string> Alerts, bool Muted, string? Name, TeamResponse? Team);
 
 public sealed record FavoriteLeagueResponse(string Code, string Name);
 
@@ -104,6 +119,15 @@ public static class MeEndpoints
         changes.MapDelete("/favorites/teams/{teamId}", async (string teamId, HttpContext context, UserDataService data, CancellationToken ct) =>
         {
             await data.RemoveTeamAsync(UserId(context), teamId, ct);
+            return TypedResults.NoContent();
+        });
+
+        changes.MapPut("/favorites/players/{playerId}", async (string playerId, FavoritePlayerRequest request, HttpContext context, UserDataService data, CancellationToken ct) =>
+            Done(await data.SetPlayerAsync(UserId(context), playerId, request.LeagueCode, request.Alerts, request.Muted, ct)));
+
+        changes.MapDelete("/favorites/players/{playerId}", async (string playerId, HttpContext context, UserDataService data, CancellationToken ct) =>
+        {
+            await data.RemovePlayerAsync(UserId(context), playerId, ct);
             return TypedResults.NoContent();
         });
 
@@ -178,6 +202,7 @@ public static class MeEndpoints
                     own.Preferences,
                     favoriteTeams = own.Teams,
                     favoriteLeagues = own.Leagues,
+                    favoritePlayers = own.Players.Select(player => new { player.PlayerId, player.LeagueCode, alerts = PlayerAlertNames.Of(player.Alerts), player.Muted }),
                     matches = own.Matches.Select(ToResponse),
                     sessions = await store.SessionsAsync(userId, now, ct),
                     devices = await store.DevicesAsync(userId, now, ct),
@@ -236,10 +261,14 @@ public static class MeEndpoints
     private static async Task<FavoritesResponse> WithNamesAsync(UserData own, LeagueInfoService leagues, CancellationToken cancellationToken)
     {
         var teams = await leagues.FindTeamsAsync([.. own.Teams.Select(t => (t.LeagueCode, t.TeamId))], NamePatience, cancellationToken);
+        var players = await leagues.KnownPlayersAsync(own.Players.Select(player => player.PlayerId), cancellationToken);
         var names = own.Leagues.Count == 0 ? [] : (await leagues.GetLeaguesAsync(cancellationToken)).ToDictionary(l => l.Code, l => l.Name);
         return new FavoritesResponse(
             [.. own.Teams.Select(t => new FavoriteTeamResponse(t.TeamId, t.LeagueCode, teams.GetValueOrDefault(t.TeamId)?.Name, teams.GetValueOrDefault(t.TeamId)?.LogoUrl))],
-            [.. own.Leagues.Select(code => new FavoriteLeagueResponse(code, names.GetValueOrDefault(code) ?? code))]);
+            [.. own.Leagues.Select(code => new FavoriteLeagueResponse(code, names.GetValueOrDefault(code) ?? code))],
+            [.. own.Players.Select(player => new FavoritePlayerResponse(
+                player.PlayerId, player.LeagueCode, PlayerAlertNames.Of(player.Alerts), player.Muted,
+                players.GetValueOrDefault(player.PlayerId)?.Name, players.GetValueOrDefault(player.PlayerId)?.Team?.ToResponse()))]);
     }
 
     /// <summary>Gaps become empty values, which are then refused one by one with a reason.</summary>
@@ -247,5 +276,7 @@ public static class MeEndpoints
         [.. (request.Teams ?? []).Select(t => new FavoriteTeam(t?.TeamId ?? "", t?.LeagueCode ?? ""))],
         [.. (request.Leagues ?? []).Select(l => l ?? "")],
         [.. (request.Matches ?? []).Select(m => new MatchPreference(m?.MatchId ?? "", m?.LeagueCode ?? "", m?.Kickoff ?? default, m?.Preference ?? ""))],
-        request.Preferences?.Language, request.Preferences?.Theme, request.Preferences?.ShowOdds);
+        request.Preferences?.Language, request.Preferences?.Theme, request.Preferences?.ShowOdds,
+        request.Players is not { Count: > 0 } players ? null : [.. players.Select(p => new FavoritePlayer(
+            p?.PlayerId ?? "", p?.LeagueCode ?? "", p?.Alerts is null ? PlayerAlerts.All : PlayerAlertNames.Parse(p.Alerts), p?.Muted ?? false))]);
 }

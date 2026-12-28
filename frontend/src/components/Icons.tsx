@@ -215,6 +215,14 @@ export function SubArrowsIcon({ size = 14, className }: IconProps) {
   )
 }
 
+export function CheckIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <path d="M5 12.5l4.5 4.5L19 7.5" />
+    </svg>
+  )
+}
+
 export function ChevronDownIcon({ size = 16, className }: IconProps) {
   return (
     <svg {...baseProps(size, className)}>
@@ -266,6 +274,33 @@ export function BellIcon({ size = 16, className, filled = false, off = false }: 
       <path d="M12 3a6 6 0 0 0-6 6v3.6l-1.7 2.8a1 1 0 0 0 .9 1.6h13.6a1 1 0 0 0 .9-1.6L18 12.6V9a6 6 0 0 0-6-6Z" fill={filled ? 'currentColor' : 'none'} />
       <path d="M9.8 19.6a2.4 2.4 0 0 0 4.4 0" />
       {off && <path d="M4 4l16 16" />}
+    </svg>
+  )
+}
+
+export function PinIcon({ size = 16, className, filled = false }: IconProps & { filled?: boolean }) {
+  return (
+    <svg {...baseProps(size, className)} fill={filled ? 'currentColor' : 'none'}>
+      <path d="M9 3h6l-1 7 4 4H6l4-4-1-7Z" />
+      <path d="M12 14v7" />
+    </svg>
+  )
+}
+
+export function ShareIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <path d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5" />
+      <path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
+    </svg>
+  )
+}
+
+export function EyeIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+      <circle cx="12" cy="12" r="3" />
     </svg>
   )
 }

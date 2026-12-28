@@ -37,7 +37,9 @@ internal sealed record EspnSeriesEvent(
 
 internal sealed record EspnSeriesStatus(bool Completed);
 
-internal sealed record EspnSummaryHeader(string? Id, EspnLeague? League, IReadOnlyList<EspnSummaryCompetition>? Competitions);
+/// <param name="TimeValid">See <see cref="EspnCompetition"/>.</param>
+internal sealed record EspnSummaryHeader(
+    string? Id, EspnLeague? League, IReadOnlyList<EspnSummaryCompetition>? Competitions, bool? TimeValid = null);
 
 internal sealed record EspnSummaryCompetition(string? Date, EspnStatus? Status, IReadOnlyList<EspnCompetitor>? Competitors);
 
@@ -66,12 +68,20 @@ internal sealed record EspnCommentary(EspnCommentaryPlay? Play, string? Text = n
 /// <param name="Type">Among others "penalty---saved", "penalty---missed", "penalty---hit-woodwork".</param>
 /// <param name="Team">Named only, without an id.</param>
 /// <param name="Participants">The player who did it, e.g. took the penalty.</param>
+/// <param name="Period">1 and 2, 3 and 4 for extra time, 5 for a penalty shoot-out.</param>
+/// <param name="FieldPositionX">Where it happened, seen by the team that did it: 100 is the opponent's goal line. 0 or missing if unknown.</param>
+/// <param name="FieldPositionY">0 is that team's right touchline, 100 its left.</param>
 internal sealed record EspnCommentaryPlay(
     string? Id,
     EspnKeyEventType? Type,
     EspnClock? Clock,
     EspnCommentaryTeam? Team,
-    IReadOnlyList<EspnParticipant>? Participants);
+    IReadOnlyList<EspnParticipant>? Participants,
+    EspnPeriod? Period = null,
+    double? FieldPositionX = null,
+    double? FieldPositionY = null);
+
+internal sealed record EspnPeriod(int? Number);
 
 internal sealed record EspnCommentaryTeam(string? DisplayName);
 

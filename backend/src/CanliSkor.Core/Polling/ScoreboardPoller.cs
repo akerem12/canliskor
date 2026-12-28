@@ -2,6 +2,7 @@ using CanliSkor.Core.Abstractions;
 using CanliSkor.Core.Domain;
 using CanliSkor.Core.Notifications;
 using CanliSkor.Core.Options;
+using CanliSkor.Core.Services;
 using CanliSkor.Core.Time;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -23,6 +24,7 @@ public sealed partial class ScoreboardPoller(
     LiveDetailRefresher detailRefresher,
     PollSchedule schedule,
     NotificationSignal notificationSignal,
+    ObservedTimelines observedTimelines,
     IOptionsMonitor<FootballOptions> footballOptions,
     IOptionsMonitor<PollingOptions> pollingOptions,
     TimeProvider timeProvider,
@@ -91,6 +93,10 @@ public sealed partial class ScoreboardPoller(
             var now = timeProvider.GetUtcNow();
             await store.SetAsync(new ScoreboardSnapshot(scoreboard, now), cancellationToken);
             schedule.Set(leagueCode, date, now + PollingIntervalCalculator.Calculate(scoreboard.Matches, now, options));
+            foreach (var match in scoreboard.Matches)
+            {
+                observedTimelines.Look(match);
+            }
 
             // Store first, then push: a client that reacts by calling the REST API sees the new state.
             await PublishAsync(day, MatchChangeDetector.Detect(previous, scoreboard), MatchChangeDetector.ListChanged(previous, scoreboard), cancellationToken);
@@ -106,7 +112,9 @@ public sealed partial class ScoreboardPoller(
             var cached = await store.GetAsync(leagueCode, date, CancellationToken.None);
             var now = timeProvider.GetUtcNow();
             var retry = PollingIntervalCalculator.Calculate(cached?.Scoreboard.Matches ?? [], now, options);
-            schedule.Set(leagueCode, date, now + (retry > options.ErrorRetryInterval ? options.ErrorRetryInterval : retry));
+            // Down for a moment, a league with a match in play is asked again at once. Turned away, it isn't.
+            var isRefused = ex is FootballDataProviderException { IsRefusal: true };
+            schedule.Set(leagueCode, date, now + (isRefused || retry > options.ErrorRetryInterval ? options.ErrorRetryInterval : retry));
         }
         finally
         {

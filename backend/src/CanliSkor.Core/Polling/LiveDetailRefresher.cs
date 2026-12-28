@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using CanliSkor.Core.Abstractions;
 using CanliSkor.Core.Domain;
 using CanliSkor.Core.Services;
@@ -14,7 +16,7 @@ public sealed partial class LiveDetailRefresher(
     MatchViewerRegistry viewers,
     MatchDetailService details,
     IMatchDetailEnricher enricher,
-    IMatchStore store,
+    PlayerRatings ratings,
     IMatchUpdatePublisher publisher,
     PollSchedule schedule,
     ILogger<LiveDetailRefresher> logger)
@@ -45,13 +47,16 @@ public sealed partial class LiveDetailRefresher(
 
         try
         {
-            var before = await store.GetDetailAsync(leagueCode, matchId, cancellationToken);
-            var snapshot = await details.RefreshAsync(leagueCode, matchId, cancellationToken);
-
-            // The same snapshot again means nothing new was loaded (just refreshed, or the provider failed).
-            if (snapshot is not null && !ReferenceEquals(snapshot, before))
+            if (await details.RefreshAsync(leagueCode, matchId, cancellationToken) is not { } snapshot)
             {
-                await publisher.PublishDetailAsync(snapshot with { Detail = enricher.AddKnown(snapshot.Detail) }, cancellationToken);
+                return;
+            }
+
+            // The same one again means nothing new was loaded (just refreshed, or the provider failed).
+            var complete = ratings.AddTo(snapshot with { Detail = enricher.AddKnown(snapshot.Detail) });
+            if (viewers.IsNews(leagueCode, matchId, complete.FetchedAtUtc, ContentOf(complete.Detail)))
+            {
+                await publisher.PublishDetailAsync(complete, cancellationToken);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -63,6 +68,10 @@ public sealed partial class LiveDetailRefresher(
             schedule.End(work);
         }
     }
+
+    /// <summary>All there is to see in a detail, whenever it was loaded and the ratings in it were worked out.</summary>
+    private static string ContentOf(MatchDetail detail) => Convert.ToBase64String(SHA256.HashData(
+        JsonSerializer.SerializeToUtf8Bytes(detail with { Ratings = detail.Ratings is { } given ? given with { UpdatedAtUtc = default } : null })));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Refreshing the detail of watched match {MatchId} ({LeagueCode}) failed")]
     private partial void LogRefreshFailed(Exception exception, string leagueCode, string matchId);

@@ -55,7 +55,25 @@ internal static class EspnScoreboardMapper
             AwayTeam: MapTeam(away.Team),
             Score: started ? ParseScore(home.Score, away.Score) : null,
             Venue: string.IsNullOrWhiteSpace(competition?.Venue?.FullName) ? null : competition.Venue.FullName,
-            Odds: EspnOddsMapper.Map(competition?.Odds));
+            Odds: EspnOddsMapper.Map(competition?.Odds),
+            // A season has hundreds of matches and one or a few of these names.
+            Stage: string.IsNullOrEmpty(e.Season?.Slug) ? null : string.Intern(e.Season.Slug),
+            Totals: status.IsInPlay() && TotalsOf(home) is { } homeTotals && TotalsOf(away) is { } awayTotals
+                ? new MatchTotals(homeTotals, awayTotals)
+                : null,
+            // Whatever has begun had a time.
+            IsTimeSet: started || competition?.TimeValid != false);
+    }
+
+    /// <returns>Null unless all of them are there.</returns>
+    private static TeamTotals? TotalsOf(EspnCompetitor competitor)
+    {
+        int? Of(string name) =>
+            int.TryParse(competitor.Statistics?.FirstOrDefault(s => s.Name == name)?.DisplayValue, CultureInfo.InvariantCulture, out var value) ? value : null;
+
+        return Of("totalShots") is { } shots && Of("shotsOnTarget") is { } onTarget && Of("wonCorners") is { } corners
+            ? new TeamTotals(shots, onTarget, corners)
+            : null;
     }
 
     internal static MatchStatus MapStatus(EspnStatusType? type)

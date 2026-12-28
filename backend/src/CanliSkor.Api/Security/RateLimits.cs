@@ -18,6 +18,10 @@ public static class RateLimits
     public const string OnDemand = "on-demand";
     public const int OnDemandPerMinute = 120;
 
+    /// <summary>Several look-ups at once.</summary>
+    public const string Players = "players";
+    public const int PlayersPerMinute = 30;
+
     /// <summary>A day's matches: today's are in memory, another day's may have to be asked for.</summary>
     public const string MatchDay = "match-day";
 
@@ -68,6 +72,7 @@ public static class RateLimits
 
             options.AddPolicy(Read, context => PerMinute(context, ReadsPerMinute));
             options.AddPolicy(OnDemand, context => PerMinute(context, OnDemandPerMinute));
+            options.AddPolicy(Players, context => PerMinute(context, PlayersPerMinute));
             options.AddPolicy(MatchDay, context => context.Request.Query.ContainsKey("date")
                 ? PerMinute(context, OnDemandPerMinute, firstBucket: Buckets)
                 : PerMinute(context, ReadsPerMinute));

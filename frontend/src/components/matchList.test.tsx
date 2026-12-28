@@ -10,16 +10,19 @@ import type { Language } from '../i18n/language'
 import { dictionaries } from '../i18n/language'
 import { I18nContext } from '../i18n/useI18n'
 import { PlayerProfileContext } from '../players/usePlayerProfile'
+import { DataSaverContext } from '../dataSaver'
+import { isRecentScore, SpoilersContext } from '../spoilers'
 import { league, match, team } from '../testMatch'
 import { stubDevice } from '../testDevice'
 import { ConnectionNotice } from './ConnectionBadge'
 import { LeagueSection } from './LeagueSection'
+import { MatchActions } from './MatchActions'
 import { MatchHero } from './MatchHero'
 import { MatchRow } from './MatchRow'
 import { StatBars } from './MatchStats'
 
 const allowed: AlertsContextValue = {
-  permission: 'granted', askPermission: async () => {}, isAlertOn: () => false, isFavoriteMatch: () => false, isMuted: () => false,
+  permission: 'granted', askPermission: async () => 'granted', isAlertOn: () => false, isFavoriteMatch: () => false, isMuted: () => false,
   toggleMatch: async () => 'granted',
 }
 const nothing = () => {}
@@ -32,7 +35,7 @@ function show(content: React.ReactNode, { language = 'tr', alerts = {}, favorite
   stubDevice()
   return renderToStaticMarkup(
     <I18nContext.Provider value={{ language, t: dictionaries[language], setLanguage: nothing }}>
-      <FavoritesContext.Provider value={{ favorites, status: 'ready', toggleTeam: nothing, toggleLeague: nothing }}>
+      <FavoritesContext.Provider value={{ favorites, status: 'ready', toggleTeam: nothing, toggleLeague: nothing, togglePlayer: nothing, choosePlayers: nothing }}>
         <PlayerProfileContext.Provider value={nothing}>
           <AlertsContext.Provider value={{ ...allowed, ...alerts }}>{content}</AlertsContext.Provider>
         </PlayerProfileContext.Provider>
@@ -147,6 +150,78 @@ describe('the page of a match', () => {
     expect(words(bars)).toBe('Topla oynama %58,4 %41,6 Şut 0 0')
     expect(bars.match(/bars__home/g)).toHaveLength(1)
     expect(bars).not.toContain('NaN')
+  })
+})
+
+describe('hidden scores', () => {
+  const hiding = (content: React.ReactNode) =>
+    show(<SpoilersContext.Provider value={{ isHidden: scored => scored.score !== null, reveal: nothing }}>{content}</SpoilersContext.Provider>)
+
+  it('are neither shown nor read out in the list, nor who won or that somebody just scored', () => {
+    const hidden = hiding(row(match('1', 'Live', { score: { home: 8, away: 9 }, clock: "12'" }), { justScored: true }))
+    expect(words(hidden)).toContain('Skor gizli')
+    expect(words(hidden)).not.toMatch(/[89]/)
+    expect(hidden).not.toMatch(/row--goal|match__goal"/)
+    expect(hiding(row(match('1', 'Finished')))).not.toContain('match__side--lost')
+    expect(show(row(match('1', 'Finished')))).toContain('match__side--lost')
+  })
+
+  it('leave what is still to come as it is', () => {
+    expect(words(hiding(row(match('1'))))).not.toContain('gizli')
+  })
+
+  it('are behind a button on the page of the match', () => {
+    const hidden = hiding(<MatchHero match={match('1', 'Finished')} leagueName="Süper Lig" />)
+    expect(hidden).toMatch(/<button class="stadium__reveal">.*Skoru göster<\/button>/)
+    expect(hidden).not.toContain('stadium__score')
+  })
+
+  it('are only those of the last seven days', () => {
+    const now = Date.parse('2026-12-28T12:00:00Z')
+    expect(isRecentScore(match('1', 'Finished'), now)).toBe(true)
+    expect(isRecentScore(match('1', 'Finished', { kickoff: '2026-12-20T19:00:00+03:00' }), now)).toBe(false)
+    expect(isRecentScore(match('1'), now)).toBe(false)
+  })
+})
+
+describe('what is said of a match besides', () => {
+  it('names the players in it whom the visitor follows', () => {
+    expect(words(show(row(match('1'), { players: 'Icardi, Osimhen' })))).toContain('Takip ettiğiniz oyuncular: Icardi, Osimhen')
+    expect(show(row(match('1')))).not.toContain('match__players')
+  })
+
+  it('says so when the hour isn’t known yet', () => {
+    const open = match('1', 'Scheduled', { isTimeSet: false })
+    expect(words(show(row(open)))).toContain('Saat belirsiz')
+    expect(words(show(<MatchHero match={open} leagueName="Süper Lig" />))).toMatch(/Saat belirsiz 26 Ara/)
+  })
+
+  it('comes without a single picture where data is saved', () => {
+    const crest = { logoUrl: 'https://a.espncdn.com/i/teamlogos/soccer/500/432.png' }
+    const withCrests = row(match('1', 'Live', { homeTeam: team('432', 'Galatasaray', crest), awayTeam: team('436', 'Fenerbahçe', crest) }))
+    expect(show(withCrests)).toContain('<img')
+    expect(show(<DataSaverContext.Provider value>{withCrests}</DataSaverContext.Provider>)).not.toContain('<img')
+  })
+})
+
+describe('the buttons on the page of a match', () => {
+  const soon = new Date(Date.now() + 60 * 60_000).toISOString()
+  const actions = (shown: Match) => show(<MatchActions match={shown} leagueName="Süper Lig" events={[]} isHidden={false} />)
+
+  it('offer the calendar only for a match that is to come and whose hour is known', () => {
+    expect(words(actions(match('1', 'Scheduled', { kickoff: soon })))).toBe('Sabitle Takvime ekle Paylaş')
+    expect(actions(match('1', 'Scheduled', { kickoff: soon }))).toContain('href="/api/leagues/tur.1/matches/1/calendar.ics"')
+    for (const other of [match('1', 'Scheduled', { kickoff: soon, isTimeSet: false }), match('1', 'Live', { kickoff: soon }), match('1', 'Postponed', { kickoff: soon })]) {
+      expect(words(actions(other))).toBe('Sabitle Paylaş')
+    }
+  })
+
+  it('don’t offer to pin what is long over', () => {
+    expect(words(actions(match('1', 'Finished', { kickoff: '2026-01-10T19:00:00+03:00' })))).toBe('Paylaş')
+  })
+
+  it('say whether it is pinned', () => {
+    expect(actions(match('1', 'Scheduled', { kickoff: soon }))).toContain('aria-pressed="false"')
   })
 })
 

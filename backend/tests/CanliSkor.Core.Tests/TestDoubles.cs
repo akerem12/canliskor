@@ -146,6 +146,9 @@ internal sealed class FakeFootballDataProvider : IFootballDataProvider
 
     public bool FailDetails { get; set; }
 
+    /// <summary>What lies behind the failures, e.g. a status the provider answered with.</summary>
+    public Exception? Reason { get; set; }
+
     public void Returns(LeagueScoreboard scoreboard) =>
         _scoreboards[(scoreboard.League.Code, scoreboard.Date)] = scoreboard;
 
@@ -251,8 +254,25 @@ internal sealed class FakeFootballDataProvider : IFootballDataProvider
     {
         DetailRequests.Add((leagueCode, matchId));
         return FailDetails
-            ? throw new FootballDataProviderException($"Detail of {matchId} unavailable")
+            ? throw new FootballDataProviderException($"Detail of {matchId} unavailable", Reason)
             : Task.FromResult(_details.GetValueOrDefault((leagueCode, matchId)));
+    }
+
+    /// <summary>The same squad as <see cref="GetSquadAsync"/>, counted among the other look-ups.</summary>
+    public Task<Squad?> GetRosterAsync(string leagueCode, string teamId, CancellationToken cancellationToken = default)
+    {
+        InfoRequests.Add($"roster:{leagueCode}:{teamId}");
+        return FailSquads
+            ? throw new FootballDataProviderException($"Squad of {teamId} unavailable")
+            : Task.FromResult(_squads.GetValueOrDefault((leagueCode, teamId)));
+    }
+
+    public Task<PlayerProfile?> GetPlayerSummaryAsync(string leagueCode, string playerId, CancellationToken cancellationToken = default)
+    {
+        InfoRequests.Add($"summary:{leagueCode}:{playerId}");
+        return FailInfo
+            ? throw new FootballDataProviderException($"Player {playerId} unavailable")
+            : Task.FromResult(_players.GetValueOrDefault(playerId));
     }
 
     private readonly Dictionary<(string, DateOnly), TaskCompletionSource> _heldBack = new();
@@ -271,7 +291,7 @@ internal sealed class FakeFootballDataProvider : IFootballDataProvider
 
         return _scoreboards.TryGetValue((leagueCode, date), out var scoreboard)
             ? scoreboard
-            : throw new FootballDataProviderException($"No data for {leagueCode} {date}");
+            : throw new FootballDataProviderException($"No data for {leagueCode} {date}", Reason);
     }
 }
 

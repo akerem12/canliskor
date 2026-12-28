@@ -3,11 +3,19 @@ import { describeError, getMatchDetail, isAbortError } from '../api/http'
 import type { Match, MatchDetail } from '../api/types'
 import { localizeNames } from '../i18n/names'
 import { useI18n } from '../i18n/useI18n'
+import { newerRatings } from '../ratings'
 import type { WatchMatch } from './useLiveScores'
 
-/** The newer of two details of the same match: a REST response and a push can arrive in either order. */
+/**
+ * The newer of two details of the same match: a REST response and a push can arrive in either order. The ratings have
+ * a time of their own, as they also change when nothing else does.
+ */
 export function newerDetail(current: MatchDetail | null, incoming: MatchDetail): MatchDetail {
-  return current && Date.parse(current.lastUpdatedUtc) > Date.parse(incoming.lastUpdatedUtc) ? current : incoming
+  if (!current) return incoming
+
+  const newer = Date.parse(current.lastUpdatedUtc) > Date.parse(incoming.lastUpdatedUtc) ? current : incoming
+  const ratings = newer.ratings && newerRatings(current.ratings, incoming.ratings)
+  return ratings && ratings !== newer.ratings ? { ...newer, ratings } : newer
 }
 
 interface DetailState {

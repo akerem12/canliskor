@@ -6,8 +6,8 @@ using CanliSkor.Infrastructure.Espn.Dtos;
 namespace CanliSkor.Infrastructure.Espn;
 
 /// <summary>
-/// Pure translation of ESPN's athlete page to <see cref="PlayerProfile"/>. ESPN has no minutes played and no
-/// passing figures for footballers. It has a portrait for very few of them, so portraits are left out altogether.
+/// Pure translation of ESPN's athlete page to <see cref="PlayerProfile"/>. Minutes and passes aren't on it, they are read
+/// elsewhere (<see cref="EspnPlayerNumbers"/>). It has a portrait for very few players, so portraits are left out altogether.
 /// </summary>
 internal static partial class EspnAthleteMapper
 {

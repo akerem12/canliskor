@@ -234,7 +234,7 @@ public class PostgresStorageTests
         Assert.Equal((0, string.Concat(DatabaseMigrator.All.Select(name => $"missing  {name}\n"))), await RunAsync(database.Url, "status"));
         Assert.Equal((0, $"Applied: {string.Join(", ", DatabaseMigrator.All)}\n"), await RunAsync(database.Url, "up"));
         Assert.Equal((0, "Nothing to do.\n"), await RunAsync(database.Url, "up"));
-        Assert.Equal((0, "Taken back: 0004_push_subscriptions\n"), await RunAsync(database.Url, "down", "0004_push_subscriptions"));
+        Assert.Equal((0, "Taken back: 0006_device_settings\n"), await RunAsync(database.Url, "down", "0006_device_settings"));
         Assert.StartsWith("applied  0001_push_subscribers\n", (await RunAsync(database.Url, "status")).Output, StringComparison.Ordinal);
         Assert.Equal(1, (await RunAsync(database.Url, "sideways")).Code);
     }
@@ -282,7 +282,7 @@ public class PostgresStorageTests
     [Fact]
     public void Migrations_are_numbered_and_every_one_but_the_first_can_be_taken_back()
     {
-        Assert.Equal(["0001_push_subscribers", Ownership, "0003_accounts", "0004_push_subscriptions"], DatabaseMigrator.All);
+        Assert.Equal(["0001_push_subscribers", Ownership, "0003_accounts", "0004_push_subscriptions", "0005_followed_players", "0006_device_settings"], DatabaseMigrator.All);
         var files = typeof(DatabaseMigrator).Assembly.GetManifestResourceNames();
         Assert.All(DatabaseMigrator.All.Skip(1), name => Assert.Contains(files, file => file.EndsWith($".{name}.down.sql", StringComparison.Ordinal)));
     }

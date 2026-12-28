@@ -1,17 +1,19 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import type { ReactNode } from 'react'
 import { PlayerAvatar } from '../components/common'
+import { DataSaverContext } from '../dataSaver'
 import { driverName, isPhoto } from './f1'
 import type { F1Driver, F1Image } from './types'
 
-/** Shows the first picture that can be loaded, or the fallback. */
+/** Shows the first picture that can be loaded, or the fallback, as always while data is saved. */
 function FirstThatLoads({ images, render, fallback }: {
   images: F1Image[]
   render: (image: F1Image, onError: () => void) => ReactNode
   fallback: ReactNode
 }) {
+  const isSaving = useContext(DataSaverContext)
   const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set())
-  const image = images.find(candidate => !failed.has(candidate.url))
+  const image = isSaving ? undefined : images.find(candidate => !failed.has(candidate.url))
   return image ? render(image, () => setFailed(before => new Set(before).add(image.url))) : fallback
 }
 

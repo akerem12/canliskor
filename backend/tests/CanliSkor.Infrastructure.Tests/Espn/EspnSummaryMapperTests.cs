@@ -101,6 +101,31 @@ public class EspnSummaryMapperTests
         Assert.Equal(before, events.ToList().IndexOf(penalty));
     }
 
+    [Fact]
+    public void A_shoot_out_s_penalties_are_no_events_of_the_match()
+    {
+        // As in Rosario Central - River Plate, 0 - 0 after 120 minutes: two saved, one off the post, the rest scored.
+        var summary = FixtureLoader.LoadSummary("summary-esp1-finished.json");
+        EspnCommentary Line(string id, string type, int period) => new(new EspnCommentaryPlay(
+            id, new EspnKeyEventType(type), new EspnClock("120'", 7200), new EspnCommentaryTeam("Real Sociedad"),
+            [new EspnParticipant(new EspnAthlete("Carlos Soler", "235072"))], new EspnPeriod(period)));
+
+        var events = EspnSummaryMapper.Map(
+            summary with
+            {
+                Commentary =
+                [
+                    Line("in extra time", "penalty---missed", period: 4),
+                    Line("1", "penalty---scored", period: 5),
+                    Line("2", "penalty---saved", period: 5),
+                    Line("3", "penalty---hit-woodwork", period: 5),
+                ],
+            },
+            "esp.1")!.Events;
+
+        Assert.Equal("in extra time", Assert.Single(events, e => e.Clock == "120'").Id);
+    }
+
     [Theory]
     // ESPN's first entry on Fenerbahçe - Alanyaspor named the taker...
     [InlineData("Mason Greenwood", "7", "Valencia", TeamSide.Home, "Mason Greenwood")]

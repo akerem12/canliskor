@@ -13,7 +13,6 @@ import { FavoritesProvider } from './favorites/FavoritesProvider'
 import { I18nProvider } from './i18n/I18nProvider'
 import { askForToday } from './live/firstDay'
 import { preloadPage } from './pages'
-import { PlayerProfileProvider } from './players/PlayerProfileProvider'
 import { routeFromSearch } from './route'
 
 // Before anything else reads or shows the address.
@@ -30,9 +29,7 @@ createRoot(document.getElementById('root')!).render(
             <AccountLanguage>
               <TransferProvider>
                 <FavoritesProvider>
-                  <PlayerProfileProvider>
-                    <App />
-                  </PlayerProfileProvider>
+                  <App />
                 </FavoritesProvider>
               </TransferProvider>
             </AccountLanguage>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Match, MatchStatus, MatchUpdatedMessage } from '../api/types'
 import { tr } from '../i18n/tr'
-import { describeUpdate, isMatchMuted, isMatchWatched, noAlerts, parseAlertSettings, pushWishes, toggleMatch, wantsAlert } from './alerts'
+import { accountWishes, describeUpdate, isMatchMuted, isMatchWatched, noAlerts, parseAlertSettings, pushWishes, toggleMatch, wantsAlert, withoutScore } from './alerts'
 
 const match = (status: MatchStatus, score: [number, number] | null, clock: string | null = null): Match => ({
   id: '77',
@@ -146,18 +146,56 @@ describe('pushWishes', () => {
   const game = match('Scheduled', null)
 
   it('asks for everything about the favourite teams and the watched matches', () => {
-    expect(pushWishes(toggleMatch(noAlerts, game), new Set(['gs', 'fb']), 'tr'))
-      .toEqual({ language: 'tr', teamIds: ['fb', 'gs'], matchIds: ['77'], mutedMatchIds: [], kickoffReminder: true, lineupAlerts: true })
+    expect(pushWishes(toggleMatch(noAlerts, game), new Set(['gs', 'fb']), [], 'tr'))
+      .toEqual({ language: 'tr', teamIds: ['fb', 'gs'], matchIds: ['77'], mutedMatchIds: [], players: [], kickoffReminder: true, lineupAlerts: true })
   })
 
   it('tells the server which of the favourites\' matches are muted', () => {
     const favorites = new Set(['fb'])
 
-    expect(pushWishes(toggleMatch(noAlerts, game, favorites), favorites, 'en')?.mutedMatchIds).toEqual(['77'])
+    expect(pushWishes(toggleMatch(noAlerts, game, favorites), favorites, [], 'en')?.mutedMatchIds).toEqual(['77'])
   })
 
   it('asks for nothing when there is nothing to follow', () => {
-    expect(pushWishes(noAlerts, new Set(), 'en')).toBeNull()
+    expect(pushWishes(noAlerts, new Set(), [], 'en')).toBeNull()
+  })
+
+  it('asks for what was chosen of each player, also when nothing else is followed', () => {
+    const player = { leagueCode: 'tur.1', name: 'X', team: null, muted: false }
+    const silent = [{ ...player, playerId: '3', alerts: ['goal' as const], muted: true }, { ...player, playerId: '4', alerts: [] }]
+
+    expect(pushWishes(noAlerts, new Set(), [...silent, { ...player, playerId: '9', alerts: ['goal', 'best'] }], 'tr'))
+      .toMatchObject({ teamIds: [], players: [{ id: '9', alerts: ['goal', 'best'] }] })
+    expect(pushWishes(noAlerts, new Set(), silent, 'tr')).toBeNull()
+    // The account's are the server's to know.
+    expect(accountWishes('tr').players).toEqual([])
+  })
+
+  it('tells the quiet hours and that scores are hidden, for a guest as for an account, and only if they are set', () => {
+    const device = { quietHours: { from: 23, to: 8 }, hideScores: true }
+    expect(pushWishes(noAlerts, new Set(['gs']), [], 'tr', device)).toMatchObject(device)
+    expect(accountWishes('tr', device)).toMatchObject(device)
+    for (const wishes of [pushWishes(noAlerts, new Set(['gs']), [], 'tr', { quietHours: null, hideScores: false }), accountWishes('tr')]) {
+      expect(wishes).not.toHaveProperty('quietHours')
+      expect(wishes).not.toHaveProperty('hideScores')
+    }
+  })
+})
+
+describe('withoutScore', () => {
+  const told = (before: Match, now: Match, changed: 'score' | 'status') => withoutScore(describeUpdate(before, update(now, changed), tr)!, now, tr)
+
+  it('says of a goal, given or taken back, only that there is news, always in the same words', () => {
+    const first = told(match('Live', [0, 0]), match('Live', [1, 0], "67'"), 'score')
+    expect(first).toEqual({ title: 'Galatasaray - Fenerbahce', body: 'Maçta yeni bir gelişme var.', tag: '77:news' })
+    expect(told(match('Live', [1, 0]), match('Live', [1, 1], "80'"), 'score')).toEqual(first)
+    expect(told(match('Live', [1, 1]), match('Live', [1, 0], "82'"), 'score')).toEqual(first)
+  })
+
+  it('still says when a match is over, without how it ended', () => {
+    const over = told(match('Live', [2, 1]), match('Finished', [2, 1]), 'status')
+    expect(over.body).toBe('Galatasaray - Fenerbahce')
+    expect(`${over.title} ${over.body}`).not.toMatch(/\d/)
   })
 })
 

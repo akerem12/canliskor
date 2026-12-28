@@ -54,6 +54,23 @@ public class EspnScoreboardMapperTests
         Assert.Null(match.Clock);
     }
 
+    [Theory]
+    [InlineData("STATUS_SCHEDULED", "pre", false, false)]
+    [InlineData("STATUS_SCHEDULED", "pre", true, true)]
+    [InlineData("STATUS_SCHEDULED", "pre", null, true)]
+    [InlineData("STATUS_FIRST_HALF", "in", false, true)]
+    public void A_kickoff_that_is_only_a_placeholder_is_known_as_one(string name, string state, bool? timeValid, bool isTimeSet)
+    {
+        EspnCompetitor Team(string id, string side) => new(side, "0", new EspnTeam(id, $"Team {id}", $"Team {id}", null));
+
+        var match = EspnScoreboardMapper.MapEvent(
+            new EspnEvent("1", "2027-05-23T18:00Z", new EspnStatus("0'", new EspnStatusType(name, state)),
+                [new EspnCompetition([Team("1", "home"), Team("2", "away")], TimeValid: timeValid)]),
+            "tur.1");
+
+        Assert.Equal(isTimeSet, match!.IsTimeSet);
+    }
+
     [Fact]
     public void Scheduled_match_carries_decimal_odds_and_the_favourite()
     {
@@ -120,6 +137,8 @@ public class EspnScoreboardMapperTests
     [InlineData("in", "STATUS_SECOND_HALF", MatchStatus.Live)]
     [InlineData("post", "STATUS_FULL_TIME", MatchStatus.Finished)]
     [InlineData("post", "STATUS_FINAL_PEN", MatchStatus.Finished)]
+    [InlineData("post", "STATUS_FINAL_AET", MatchStatus.Finished)]
+    [InlineData("post", "STATUS_ABANDONED", MatchStatus.Cancelled)]
     [InlineData("post", "STATUS_POSTPONED", MatchStatus.Postponed)]
     [InlineData("post", "STATUS_CANCELED", MatchStatus.Cancelled)]
     [InlineData("in", "STATUS_SOMETHING_NEW", MatchStatus.Live)] // unknown name falls back to state

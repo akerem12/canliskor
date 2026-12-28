@@ -1,6 +1,6 @@
 import type { Dictionary } from '../i18n/en'
 import { apiUrl } from './base'
-import type { Competition, ExpectedLineups, LeagueFixtures, LeagueLeaders, LeagueMatches, MatchDay, MatchDetail, MatchFeed, MatchFeedRequest, PlayerProfile, Squad, Standings, TeamProfile, TeamSearchResult } from './types'
+import type { BoardGroup, Competition, ExpectedLineups, LeaderBoards, LeagueFixtures, LeagueForm, LeagueLeaders, LeagueMatches, LiveStandings, MatchAnalysis, MatchDay, MatchDetail, MatchFeed, MatchFeedRequest, PlayerForm, PlayerProfile, PlayersAnswer, Squad, Standings, TeamComparison, TeamProfile, TeamSearchResult } from './types'
 
 export type ApiErrorCode = 'timeout' | 'offline' | 'rateLimited' | 'unavailable' | 'notFound' | 'http'
 
@@ -78,6 +78,8 @@ async function requestJson<T>(url: string, init: RequestInit, signal?: AbortSign
         : 'http'
       throw new ApiError(code, `${what} failed with ${response.status}`, response.status)
     }
+    // For a question whose answer can be "nothing"; its type then says so.
+    if (response.status === 204) return null as T
     try {
       return await response.json() as T
     } catch {
@@ -102,9 +104,18 @@ export const getDay = (date?: string, signal?: AbortSignal) =>
 export const getLive = (signal?: AbortSignal) => getJson<LeagueMatches[]>('/api/matches/live', signal)
 /** The season's matches of many teams and leagues at once, each match once. What couldn't be had is named in the answer. */
 export const getMatchFeed = (wanted: MatchFeedRequest, signal?: AbortSignal) => askJson<MatchFeed>('/api/matches/feed', wanted, signal)
+/** Who these players are and play for now. At most ten at once; without any it only says whether there are ratings. */
+export const getPlayers = (players: { playerId: string; leagueCode: string }[], signal?: AbortSignal) =>
+  askJson<PlayersAnswer>('/api/players', { players }, signal)
 /** Goals, cards, substitutions and team statistics of one match. */
 export const getMatchDetail = (leagueCode: string, matchId: string, signal?: AbortSignal) =>
   getJson<MatchDetail>(`/api/leagues/${encodeURIComponent(leagueCode)}/matches/${encodeURIComponent(matchId)}`, signal)
+/** Shots and corners of one match with their minutes, and their places and expected goals where the source has them. */
+export const getMatchAnalysis = (leagueCode: string, matchId: string, signal?: AbortSignal) =>
+  getJson<MatchAnalysis>(`/api/leagues/${encodeURIComponent(leagueCode)}/matches/${encodeURIComponent(matchId)}/analysis`, signal)
+/** Both teams' season before a match. */
+export const getTeamComparison = (leagueCode: string, matchId: string, signal?: AbortSignal) =>
+  getJson<TeamComparison>(`/api/leagues/${encodeURIComponent(leagueCode)}/matches/${encodeURIComponent(matchId)}/comparison`, signal)
 /** How the teams may line up, for a match that hasn't announced its line-ups. */
 export const getExpectedLineups = (leagueCode: string, matchId: string, signal?: AbortSignal) =>
   getJson<ExpectedLineups>(`/api/leagues/${encodeURIComponent(leagueCode)}/matches/${encodeURIComponent(matchId)}/expected-lineups`, signal)
@@ -128,6 +139,12 @@ export async function getCompetitions(signal?: AbortSignal): Promise<Competition
 /** A competition's table; no groups if it has none. */
 export const getStandings = (leagueCode: string, signal?: AbortSignal) =>
   getJson<Standings>(`/api/leagues/${encodeURIComponent(leagueCode)}/standings`, signal)
+/** The table with the matches in play as they stand; null if there is nothing to add to the official one. */
+export const getLiveStandings = (leagueCode: string, signal?: AbortSignal) =>
+  getJson<LiveStandings | null>(`/api/leagues/${encodeURIComponent(leagueCode)}/standings/live`, signal)
+/** The teams of a competition's tables by the season's results: at home, away and lately. */
+export const getLeagueForm = (leagueCode: string, signal?: AbortSignal) =>
+  getJson<LeagueForm>(`/api/leagues/${encodeURIComponent(leagueCode)}/standings/form`, signal)
 /** A team's results and fixtures in one competition. */
 export const getTeam = (leagueCode: string, teamId: string, signal?: AbortSignal) =>
   getJson<TeamProfile>(`/api/leagues/${encodeURIComponent(leagueCode)}/teams/${encodeURIComponent(teamId)}`, signal)
@@ -140,9 +157,15 @@ export const getLeagueSeason = (leagueCode: string, signal?: AbortSignal) =>
 /** A competition's top scorers and top assisters for the current season. */
 export const getLeagueLeaders = (leagueCode: string, signal?: AbortSignal) =>
   getJson<LeagueLeaders>(`/api/leagues/${encodeURIComponent(leagueCode)}/leaders`, signal)
+/** Two further leaderboards of a competition. */
+export const getLeaderBoards = (leagueCode: string, group: BoardGroup, signal?: AbortSignal) =>
+  getJson<LeaderBoards>(`/api/leagues/${encodeURIComponent(leagueCode)}/leaders/${group}`, signal)
 /** Teams of the followed leagues whose name contains the query (at least two characters). */
 export const searchTeams = (query: string, signal?: AbortSignal) =>
   getJson<TeamSearchResult[]>(`/api/teams/search?q=${encodeURIComponent(query)}`, signal)
+/** A player's season in one competition with the minutes it took, and the latest matches. */
+export const getPlayerForm = (leagueCode: string, playerId: string, signal?: AbortSignal) =>
+  getJson<PlayerForm>(`/api/leagues/${encodeURIComponent(leagueCode)}/players/${encodeURIComponent(playerId)}/form`, signal)
 /** A player: who they are and their season in every competition. The league is the one they were found in. */
 export const getPlayer = (leagueCode: string, playerId: string, signal?: AbortSignal) =>
   getJson<PlayerProfile>(`/api/leagues/${encodeURIComponent(leagueCode)}/players/${encodeURIComponent(playerId)}`, signal)

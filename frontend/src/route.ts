@@ -3,7 +3,7 @@
 export type Route =
   | { view: 'matches' }
   | { view: 'leagues' }
-  | { view: 'favorites' }
+  | { view: 'favorites'; tab?: 'matches' | 'players' | 'history' }
   | { view: 'league'; leagueCode: string }
   | { view: 'team'; leagueCode: string; teamId: string }
   | { view: 'match'; leagueCode: string; matchId: string }
@@ -15,6 +15,8 @@ export type Route =
   /** Without a page: one's own account, or for a guest signing in. */
   | { view: 'account'; page?: AccountPageName }
   | { view: 'privacy' }
+
+export const favoritesTabs = ['matches', 'players', 'history'] as const
 
 const accountPages = ['register', 'forgot', 'reset', 'verify'] as const
 export type AccountPageName = (typeof accountPages)[number]
@@ -34,7 +36,10 @@ export function routeFromSearch(search: string): Route {
   if (leagueCode && teamId) return { view: 'team', leagueCode, teamId }
   if (leagueCode) return { view: 'league', leagueCode }
   if (params.get('view') === 'leagues') return { view: 'leagues' }
-  if (params.get('view') === 'favorites') return { view: 'favorites' }
+  if (params.get('view') === 'favorites') {
+    const tab = favoritesTabs.find(name => name === params.get('tab'))
+    return { view: 'favorites', ...(tab && { tab }) }
+  }
   if (params.get('view') === 'privacy') return { view: 'privacy' }
   if (params.get('view') === 'account') {
     const page = accountPages.find(name => name === params.get('page'))
@@ -74,6 +79,7 @@ export function routeToSearch(route: Route, currentSearch: string): string {
       break
     case 'favorites':
       params.set('view', 'favorites')
+      if (route.tab) params.set('tab', route.tab)
       break
     case 'f1':
       params.set('view', 'f1')

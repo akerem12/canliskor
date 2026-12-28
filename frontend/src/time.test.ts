@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { en } from './i18n/en'
 import { tr } from './i18n/tr'
-import { addDays, formatDate, formatDayLabel, formatLongDate, formatMatchDate, formatTime, istanbulToday } from './time'
+import { addDays, formatDate, formatDayLabel, formatKickoff, formatLongDate, formatMatchDate, formatTime, istanbulToday } from './time'
 
 describe('addDays', () => {
   it('crosses month and year boundaries', () => {
@@ -33,6 +33,17 @@ describe('formatDayLabel', () => {
     expect(formatDayLabel('2026-10-03', 0, tr)).toBe('Bugün')
     expect(formatDayLabel('2026-10-04', 1, tr)).toBe('Yarın')
     expect(formatDayLabel('2026-10-10', 7, tr)).toBe('10 Eki Cmt')
+  })
+})
+
+describe('formatKickoff', () => {
+  const kickoff = '2027-02-07T17:00:00Z'
+
+  it('gives the time in Istanbul, or says that nobody knows it yet', () => {
+    expect(formatKickoff({ kickoff, isTimeSet: true }, tr)).toBe('20:00')
+    expect(formatKickoff({ kickoff, isTimeSet: false }, tr)).toBe('Saat belirsiz')
+    // A server that doesn't say so yet.
+    expect(formatKickoff({ kickoff }, en)).toBe('20:00')
   })
 })
 

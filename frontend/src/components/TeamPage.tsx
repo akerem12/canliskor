@@ -11,16 +11,17 @@ import { useI18n } from '../i18n/useI18n'
 import { countryFlagUrl, domesticLeague, leagueCountryCode } from '../leagueCountry'
 import { useShowOdds } from '../oddsPreference'
 import type { Route } from '../route'
+import { useSpoilers } from '../spoilers'
 import { formGuide, isFriendly, resultFor } from '../teamForm'
 import { seasonTimeline, timelinePoints } from '../teamTimeline'
-import { formatMatchDate, formatNumericDate, formatTime } from '../time'
+import { formatKickoff, formatMatchDate, formatNumericDate, isTimeSet } from '../time'
 import { tabFromUrl, writeTabToUrl } from '../urlTab'
-import { EmptyState, LeagueLogo, Picture, PlayerAvatar, Skeleton, TeamLogo } from './common'
+import { EmptyState, HiddenScore, LeagueLogo, Picture, PlayerAvatar, Skeleton, TeamLogo } from './common'
 import { BarChartIcon, CalendarIcon, MapPinIcon, ShieldIcon, StadiumIcon } from './Icons'
 import { ClubLeadersSection } from './LeadersPanel'
 import { OddsStrip } from './Odds'
 import { TeamSquad } from './Squads'
-import { StandingsTable } from './StandingsTable'
+import { LeagueTables, TeamFormCard } from './LeagueTables'
 import { TabBar } from './TabBar'
 
 interface Props {
@@ -47,13 +48,13 @@ const competitionName = (competitions: Competitions, code: string) => competitio
 const isFriendlyIn = (competitions: Competitions, match: Match) =>
   isFriendly(match.leagueCode, competitions.names.get(match.leagueCode))
 
-/** What stands between the two teams of a row: the score, the kick-off time, or why there is neither. */
-function middleText(match: Match, t: Dictionary): string {
+/** What stands between the two teams of a row: the score (or that it is hidden), the kick-off time, or why there is neither. */
+function middleText(match: Match, isHidden: boolean, t: Dictionary): string {
   return match.score
-    ? `${match.score.home} - ${match.score.away}`
+    ? isHidden ? '? - ?' : `${match.score.home} - ${match.score.away}`
     : match.status === 'Postponed' ? t.status.postponedShort
     : match.status === 'Cancelled' ? t.status.cancelledShort
-    : formatTime(match.kickoff)
+    : formatKickoff(match, t)
 }
 
 /**
@@ -159,14 +160,17 @@ function TeamStandings({ leagueCode, league, teamId, onNavigate }: {
   const name = standings.data?.leagueName ?? league
 
   return (
-    <section className="panel" aria-label={t.leagues.standings}>
-      <h3 className="panel__title">{t.team.standingsOf(name)}</h3>
-      {standings.loading && <Skeleton rows={8} />}
-      {standings.error && <EmptyState icon={<BarChartIcon size={28} />} title={t.leagues.tableUnavailable} onRetry={standings.retry} />}
-      {standings.data && (standings.data.groups.length === 0
-        ? <EmptyState icon={<BarChartIcon size={28} />} title={t.leagues.noTable} hint={t.leagues.noTableHintTeam} />
-        : <StandingsTable standings={standings.data} teamId={teamId} onNavigate={onNavigate} />)}
-    </section>
+    <>
+      <TeamFormCard leagueCode={leagueCode} teamId={teamId} />
+      <section className="panel" aria-label={t.leagues.standings}>
+        <h3 className="panel__title">{t.team.standingsOf(name)}</h3>
+        {standings.loading && <Skeleton rows={8} />}
+        {standings.error && <EmptyState icon={<BarChartIcon size={28} />} title={t.leagues.tableUnavailable} onRetry={standings.retry} />}
+        {standings.data && (standings.data.groups.length === 0
+          ? <EmptyState icon={<BarChartIcon size={28} />} title={t.leagues.noTable} hint={t.leagues.noTableHintTeam} />
+          : <LeagueTables standings={standings.data} teamIds={[teamId]} onSettled={standings.retry} onNavigate={onNavigate} />)}
+      </section>
+    </>
   )
 }
 
@@ -187,7 +191,8 @@ function Hero({ profile, league, competitions, onNavigate }: {
   const homeFlag = home ? countryFlagUrl(home) : null
   // The summary names the team's own league, with its place in it.
   const leagueLine = profile.standingSummary ?? (home ? competitionName(competitions, home) : league)
-  const guide = formGuide(profile.recentMatches, profile.team.id, match => isFriendlyIn(competitions, match))
+  const { isHidden } = useSpoilers()
+  const guide = formGuide(profile.recentMatches.filter(match => !isHidden(match)), profile.team.id, match => isFriendlyIn(competitions, match))
   const previous = profile.recentMatches.find(match => match.status === 'Finished')
   const next = profile.upcomingMatches.at(0)
 
@@ -209,7 +214,7 @@ function Hero({ profile, league, competitions, onNavigate }: {
                 <li
                   key={match.id}
                   className={`form__chip form__chip--${result}`}
-                  title={`${t.team.resultName[result]}: ${match.homeTeam.shortName} ${middleText(match, t)} ${match.awayTeam.shortName}`}
+                  title={`${t.team.resultName[result]}: ${match.homeTeam.shortName} ${middleText(match, false, t)} ${match.awayTeam.shortName}`}
                 >
                   {t.team.resultLetter[result]}
                 </li>
@@ -307,14 +312,15 @@ function MatchCard({ label, match, competitions, onNavigate }: {
   const live = isInPlay(match.status)
   const finished = match.status === 'Finished'
   const mayHaveOdds = match.status === 'Scheduled' && competitions.followed?.has(match.leagueCode) === true
+  const isHidden = useSpoilers().isHidden(match)
   const { home, away } = match.score ?? { home: null, away: null }
   const lost = (side: 'home' | 'away') =>
-    finished && home !== null && away !== null && (side === 'home' ? home < away : away < home)
+    finished && !isHidden && home !== null && away !== null && (side === 'home' ? home < away : away < home)
   const when = live ? (match.status === 'HalfTime' ? t.status.halfTimeShort : match.clock)
     : finished ? t.status.fullTimeShort
     : match.status === 'Postponed' ? t.status.postponedShort
     : match.status === 'Cancelled' ? t.status.cancelledShort
-    : formatTime(match.kickoff)
+    : formatKickoff(match, t)
 
   const team = (side: 'home' | 'away') => {
     const which = side === 'home' ? match.homeTeam : match.awayTeam
@@ -323,7 +329,7 @@ function MatchCard({ label, match, competitions, onNavigate }: {
       <span className={lost(side) ? 'match-card__team match-card__team--lost' : 'match-card__team'}>
         <TeamLogo team={which} size={16} />
         <span className="match-card__name">{which.shortName}</span>
-        {goals !== null && <span className="match-card__goals">{goals}</span>}
+        {goals !== null && <span className="match-card__goals">{isHidden ? <HiddenScore /> : goals}</span>}
       </span>
     )
   }
@@ -459,7 +465,8 @@ function FixtureRow({ match, teamId, competitions, onNavigate }: {
   onNavigate: (route: Route) => void
 }) {
   const { t } = useI18n()
-  const result = match.status === 'Finished' ? resultFor(match, teamId) : null
+  const isHidden = useSpoilers().isHidden(match)
+  const result = match.status === 'Finished' && !isHidden ? resultFor(match, teamId) : null
   const friendly = isFriendlyIn(competitions, match)
   const canOpen = competitions.followed?.has(match.leagueCode) ?? true
 
@@ -475,7 +482,9 @@ function FixtureRow({ match, teamId, competitions, onNavigate }: {
         <span className="fixture__name">{match.homeTeam.shortName}</span>
         <TeamLogo team={match.homeTeam} size={18} />
       </span>
-      <span className="fixture__score">{middleText(match, t)}</span>
+      <span className={isTimeSet(match) || match.score ? 'fixture__score' : 'fixture__score fixture__score--open'}>
+        {isHidden ? <><span aria-hidden>{middleText(match, true, t)}</span><span className="visually-hidden">{t.spoilers.hidden}</span></> : middleText(match, false, t)}
+      </span>
       <span className={match.awayTeam.id === teamId ? 'fixture__team fixture__team--own' : 'fixture__team'}>
         <TeamLogo team={match.awayTeam} size={18} />
         <span className="fixture__name">{match.awayTeam.shortName}</span>
@@ -488,7 +497,7 @@ function FixtureRow({ match, teamId, competitions, onNavigate }: {
           {t.team.resultLetter[result]}
         </span>
       ) : <span className="fixture__spacer" aria-hidden />}
-      {match.venue && !result && <span className="fixture__venue"><MapPinIcon size={12} /> {match.venue}</span>}
+      {match.venue && match.status !== 'Finished' && <span className="fixture__venue"><MapPinIcon size={12} /> {match.venue}</span>}
     </>
   )
   const className = isInPlay(match.status) ? 'fixture fixture--live' : 'fixture'

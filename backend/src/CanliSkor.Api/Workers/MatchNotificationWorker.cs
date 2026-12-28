@@ -1,12 +1,14 @@
 using CanliSkor.Core.Notifications;
 using CanliSkor.Core.Polling;
+using CanliSkor.Core.Services;
 
 namespace CanliSkor.Api.Workers;
 
 /// <summary>
 /// Thin hosting loop for <see cref="MatchNotifier"/>: right after every poll that changed a scoreboard (see
 /// <see cref="NotificationSignal"/>), so a goal or a whistle goes out as soon as the poller has it, and every 15
-/// seconds besides, for what no scoreboard shows (a red card, a penalty given, line-ups). A round without subscribers does nothing, and one with them reads the scoreboards and
+/// seconds besides, for what no scoreboard shows (a red card, a penalty given, line-ups). While a goal waits for the
+/// match's events to have it, a round comes every five seconds. A round without subscribers does nothing, and one with them reads the scoreboards and
 /// match details already in memory (a live match's details are reloaded at most once per poll interval).
 /// </summary>
 internal sealed partial class MatchNotificationWorker(
@@ -21,12 +23,16 @@ internal sealed partial class MatchNotificationWorker(
     {
         while (!stoppingToken.IsCancellationRequested)
         {
+            var next = Interval;
             try
             {
                 // New scope per round, like the poller: the notifier's HTTP clients are short-lived by design.
                 await using var scope = scopeFactory.CreateAsyncScope();
                 using var live = LiveWork.Begin();
-                await scope.ServiceProvider.GetRequiredService<MatchNotifier>().RunAsync(stoppingToken);
+                if (await scope.ServiceProvider.GetRequiredService<MatchNotifier>().RunAsync(stoppingToken))
+                {
+                    next = MatchDetailService.MinRefreshInterval;
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
@@ -34,7 +40,7 @@ internal sealed partial class MatchNotificationWorker(
                 LogRoundCrashed(ex);
             }
 
-            await signal.WaitAsync(Interval, timeProvider, stoppingToken);
+            await signal.WaitAsync(next, timeProvider, stoppingToken);
         }
     }
 

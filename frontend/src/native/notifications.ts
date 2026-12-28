@@ -3,8 +3,10 @@
 // server sends (also while the app is closed), and the phone's own notifications show what the open app notices.
 
 import { LocalNotifications } from '@capacitor/local-notifications'
+import type { PushNotificationSchema } from '@capacitor/push-notifications'
 import { PushNotifications } from '@capacitor/push-notifications'
-import { isNativeApp } from './app'
+import { remember } from '../alerts/history'
+import { isNativeApp, onAppActiveChange } from './app'
 
 /** The channel all match notifications use; the backend names the same one (FcmPushSender.AndroidChannelId). */
 const ChannelId = 'matches'
@@ -109,6 +111,24 @@ export function awaitPushClaim(): { received: Promise<PushClaim | null>; cancel:
   return { received, cancel: () => finish(null) }
 }
 
+const textOf = (value: unknown) => (typeof value === 'string' && value.length > 0 ? value : null)
+
+/** Notes down a notification of the server's for the list of past ones, as much as the phone says about it. */
+function rememberPush(notification: PushNotificationSchema) {
+  const data = (notification.data ?? {}) as Record<string, unknown>
+  const title = textOf(data.title) ?? textOf(notification.title)
+  const key = textOf(data.tag) ?? textOf(notification.tag)
+  if (title && key) void remember({ key, title, body: textOf(data.body) ?? textOf(notification.body) ?? '', url: textOf(data.url) })
+}
+
+/** While the app is closed the phone shows notifications without telling it. What is still among them can be asked for. */
+const rememberDelivered = () => PushNotifications.getDeliveredNotifications().then(
+  ({ notifications }) => {
+    for (const notification of notifications) rememberPush(notification)
+  },
+  () => {},
+)
+
 let waiting: { resolve: (token: string) => void; reject: (error: Error) => void }[] = []
 let listening: Promise<unknown> | null = null
 let channelName = 'Matches'
@@ -132,7 +152,10 @@ function listen() {
         waiting = []
         for (const { reject } of pending) reject(new Error(error.error))
       }),
-      PushNotifications.addListener('pushNotificationActionPerformed', action => openAppUrl(action.notification.data?.url)),
+      PushNotifications.addListener('pushNotificationActionPerformed', action => {
+        rememberPush(action.notification)
+        openAppUrl(action.notification.data?.url)
+      }),
       LocalNotifications.addListener('localNotificationActionPerformed', action => openAppUrl(action.notification.extra?.url)),
       PushNotifications.addListener('pushNotificationReceived', notification => {
         // Between the server and the app: nothing to show, whether anyone still waits for it or not.
@@ -145,6 +168,7 @@ function listen() {
         const { title, body, tag, url } = notification.data ?? {}
         if (typeof title === 'string' && typeof tag === 'string') {
           showNative({ title, body: typeof body === 'string' ? body : '', tag, url: typeof url === 'string' ? url : '/' })
+          rememberPush(notification)
         }
       }),
     ]).catch(err => {
@@ -155,6 +179,8 @@ function listen() {
   }
   return listening
 }
+
+let isLookingBack = false
 
 /**
  * Starts listening for taps on notifications. Called when the app starts, so a tap that opened the app is
@@ -169,6 +195,12 @@ export function startNativeNotifications(name: string) {
     void PushNotifications.createChannel({ id: ChannelId, name: channelName, importance: 4, visibility: 1 }).catch(() => {})
   }
   void listen().catch(() => {})
+  if (isLookingBack) return
+  isLookingBack = true
+  void rememberDelivered()
+  onAppActiveChange(active => {
+    if (active) void rememberDelivered()
+  })
 }
 
 /**

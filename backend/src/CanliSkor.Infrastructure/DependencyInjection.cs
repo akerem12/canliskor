@@ -1,8 +1,10 @@
+using System.Net;
 using CanliSkor.Core.Abstractions;
 using CanliSkor.Core.Accounts;
 using CanliSkor.Core.Notifications;
 using CanliSkor.Core.Polling;
 using CanliSkor.Infrastructure.Accounts;
+using CanliSkor.Infrastructure.ApiFootball;
 using CanliSkor.Infrastructure.Caching;
 using CanliSkor.Infrastructure.Email;
 using CanliSkor.Infrastructure.Espn;
@@ -51,7 +53,10 @@ public static class DependencyInjection
             .AddBudget(perMinute: 400, livePerMinute: 900);
         // Retry with exponential backoff + jitter, per-attempt and total timeouts, circuit breaker. The live scores
         // have a circuit of their own: pages that fail, however many are opened, can't cut them off.
-        espn.AddStandardResilienceHandler().SelectPipelineBy(_ => _ => LiveWork.IsCurrent ? "live" : "visitors");
+        // Told that it was too much, asking three more times within seconds is the wrong answer: the poller waits instead.
+        espn.AddStandardResilienceHandler(options => options.Retry.ShouldHandle = attempt => ValueTask.FromResult(
+                attempt.Outcome.Result?.StatusCode != HttpStatusCode.TooManyRequests && HttpClientResiliencePredicates.IsTransient(attempt.Outcome)))
+            .SelectPipelineBy(_ => _ => LiveWork.IsCurrent ? "live" : "visitors");
         // A whole year of a league is about 4 MB.
         espn.AllowOnly(new AllowedHosts("site.api.espn.com", EspnRef.CoreHost), maxAnswerBytes: 16 * MiB);
 
@@ -126,6 +131,26 @@ public static class DependencyInjection
             .AddBudget(perMinute: 400, livePerMinute: 400)
             .AllowOnly(new AllowedHosts(EspnRef.CoreHost), maxAnswerBytes: 4 * MiB);
         services.AddSingleton<EspnPlayerStatsClient>();
+
+        services.AddHttpClient(EspnExpectedGoals.HttpClientName, client =>
+        {
+            client.BaseAddress = new Uri($"https://{EspnRef.CoreHost}/v2/sports/soccer/");
+            client.Timeout = TimeSpan.FromSeconds(6);
+        })
+            // One a shot, about 25 for a match, twice: during and after it.
+            .AddBudget(perMinute: 200)
+            .AllowOnly(new AllowedHosts(EspnRef.CoreHost), maxAnswerBytes: MiB);
+        services.AddSingleton<IExpectedGoalsSource, EspnExpectedGoals>();
+
+        services.AddHttpClient(EspnPlayerNumbers.HttpClientName, client =>
+        {
+            client.BaseAddress = new Uri($"https://{EspnRef.CoreHost}/v2/sports/soccer/");
+            client.Timeout = TimeSpan.FromSeconds(8);
+        })
+            // About 14 for a player seen for the first time, 65 for a league's boards per 90 minutes, 22 for each of the others.
+            .AddBudget(perMinute: 400)
+            .AllowOnly(new AllowedHosts(EspnRef.CoreHost), maxAnswerBytes: 4 * MiB);
+        services.AddSingleton<IPlayerNumbersSource, EspnPlayerNumbers>();
         services.AddSingleton<IMatchExtrasLoader, MatchExtrasLoader>();
         services.AddSingleton<IMatchDetailEnricher, MatchDetailEnricher>();
 
@@ -179,6 +204,7 @@ public static class DependencyInjection
         }
 
         services.AddFormula1(configuration);
+        services.AddApiFootball(configuration);
 
         services.AddMemoryCache(options => options.SizeLimit = InMemoryMatchStore.CacheSizeLimit);
         services.AddSingleton<IMatchStore, InMemoryMatchStore>();
@@ -242,6 +268,47 @@ public static class DependencyInjection
             // Used once at the start, if at all: no connection of it stays open.
             connectionString is null ? services.GetRequiredService<NpgsqlDataSource>() : NpgsqlDataSource.Create($"{connectionString};Pooling=false"),
             services.GetRequiredService<ILogger<DatabaseMigrator>>());
+    }
+
+    /// <summary>
+    /// Player ratings, only if they are switched on and there is a key. Otherwise nothing of them exists: no client that
+    /// could call, no worker, and nobody holding the key.
+    /// </summary>
+    private static void AddApiFootball(this IServiceCollection services, IConfiguration configuration)
+    {
+        var section = configuration.GetSection(ApiFootballOptions.SectionName);
+        if (!section.GetValue<bool>(nameof(ApiFootballOptions.Enabled)) || ApiFootballOptions.KeyFrom(configuration) is not { } key)
+        {
+            return;
+        }
+
+        services.AddOptions<ApiFootballOptions>()
+            .Bind(section)
+            .ValidateDataAnnotations()
+            .Validate(
+                options => options.Leagues.All(ApiFootballOptions.LeagueIds.ContainsKey),
+                $"{ApiFootballOptions.SectionName}:{nameof(ApiFootballOptions.Leagues)} may only name {string.Join(", ", ApiFootballOptions.LeagueIds.Keys)}.")
+            .ValidateOnStart();
+
+        services.AddSingleton(sp => new ApiFootballQuota(
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<IOptions<ApiFootballOptions>>().Value.KeepUnused));
+        services.AddKeyedSingleton(ApiFootballClient.HttpClientName, (sp, _) => new FailurePause(sp.GetRequiredService<TimeProvider>()));
+        services.AddHttpClient(ApiFootballClient.HttpClientName, client =>
+        {
+            client.BaseAddress = new Uri($"https://{ApiFootballOptions.Host}/");
+            client.Timeout = TimeSpan.FromSeconds(12);
+            client.DefaultRequestHeaders.Add("x-apisports-key", key);
+        })
+            // What the plan allows. ApiFootballQuota, which every request asks first, stays below it.
+            .AddBudget(perMinute: 10)
+            .AddHttpMessageHandler(sp => new FailurePauseHandler(
+                sp.GetRequiredKeyedService<FailurePause>(ApiFootballClient.HttpClientName),
+                TimeSpan.FromSeconds(10),
+                sp.GetRequiredService<ILogger<FailurePauseHandler>>()))
+            // No redirect at all: the key would go along to wherever it leads.
+            .AllowOnly(new AllowedHosts(ApiFootballOptions.Host), maxAnswerBytes: MiB, maxRedirects: 0);
+        services.AddSingleton<ApiFootballClient>();
+        services.AddSingleton<IMatchRatings, ApiFootballRatings>();
     }
 
     /// <summary>

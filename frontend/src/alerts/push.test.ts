@@ -9,7 +9,7 @@ const Key = 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1Xbj
 const OtherKey = Key.replace('BNcR', 'BNcS')
 
 const wishes: PushWishes = {
-  language: 'tr', teamIds: ['432'], matchIds: [], mutedMatchIds: [], kickoffReminder: true, lineupAlerts: true,
+  language: 'tr', teamIds: ['432'], matchIds: [], mutedMatchIds: [], players: [], kickoffReminder: true, lineupAlerts: true,
 }
 
 function stubStorage(works = true) {

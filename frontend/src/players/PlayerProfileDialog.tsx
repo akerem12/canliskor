@@ -1,13 +1,22 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { TeamAlertsNotice } from '../alerts/AlertControls'
 import { getPlayer } from '../api/http'
 import type { AbsenceCategory, PlayerCompetitionStats, PlayerInjury, PlayerProfile } from '../api/types'
 import { useFetch } from '../api/useFetch'
+import { FavoriteButton } from '../favorites/FavoriteButton'
+import { favoritePlayer } from '../favorites/favorites'
+import type { FavoritePlayer } from '../favorites/followedPlayers'
+import { allAlerts, isSilent } from '../favorites/followedPlayers'
+import { PlayerAlertSettings, PlayerBell } from '../favorites/PlayerAlertSettings'
+import { useFavorites } from '../favorites/useFavorites'
+import { usePlayerDetails } from '../favorites/usePlayerDetails'
 import { EmptyState, Picture, PlayerAvatar, Skeleton, TeamLogo } from '../components/common'
-import { CloseIcon } from '../components/Icons'
+import { ChevronDownIcon, CloseIcon } from '../components/Icons'
 import { TabBar } from '../components/TabBar'
 import { useI18n } from '../i18n/useI18n'
 import './player.css'
+import { PlayerComparison, PlayerFormSection } from './PlayerFormSection'
 import { competitionLabel, totalStats } from './playerStats'
 import type { PlayerRef } from './usePlayerProfile'
 
@@ -18,6 +27,7 @@ export function PlayerProfileDialog({ player, onClose }: { player: PlayerRef; on
   const dialogRef = useRef<HTMLDialogElement>(null)
   const backdropDown = useRef(false)
   const profile = useFetch(`player/${player.playerId}`, signal => getPlayer(player.leagueCode, player.playerId, signal))
+  const followed = favoritePlayer(useFavorites().favorites, player.playerId)
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -78,20 +88,53 @@ export function PlayerProfileDialog({ player, onClose }: { player: PlayerRef; on
               </div>
             )}
           </div>
+          <div className="profile__follow">
+            <FavoriteButton
+              player={{ playerId: player.playerId, leagueCode: player.leagueCode, name: data?.name ?? player.name, team: data?.team ?? null }}
+              size="large"
+            />
+          </div>
           <button className="sheet__close" onClick={() => dialogRef.current?.close()} aria-label={t.common.close}><CloseIcon size={16} /></button>
         </header>
 
+        {followed && <FollowedHere player={{ ...followed, name: data?.name ?? player.name }} />}
+
         {profile.loading && <Skeleton rows={7} />}
         {profile.error && <EmptyState icon={<CloseIcon size={24} />} title={t.player.cantLoad} onRetry={profile.retry} />}
-        {data && <ProfileBody profile={data} />}
+        {data && <ProfileBody profile={data} foundIn={player.leagueCode} />}
       </div>
     </dialog>
   )
 }
 
-type ModalSection = 'season' | 'career' | 'health'
+const nobody: never[] = []
 
-function ProfileBody({ profile }: { profile: PlayerProfile }) {
+/** What is sent about this player, now that they are followed. */
+function FollowedHere({ player }: { player: FavoritePlayer }) {
+  const { t } = useI18n()
+  const { hasRatings } = usePlayerDetails(nobody)
+  const [isOpen, setIsOpen] = useState(false)
+  const settingsId = useId()
+  const words = t.favourites.players
+  return (
+    <div className="profile__alerts">
+      <div className="profile__alerts-row">
+        <button className="profile__alerts-toggle" aria-expanded={isOpen} aria-controls={settingsId} onClick={() => setIsOpen(open => !open)}>
+          <span>{words.settings}: {player.muted ? words.muted : words.chosen(player.alerts.length, allAlerts.length)}</span>
+          <ChevronDownIcon size={15} className={isOpen ? 'followed__chevron followed__chevron--open' : 'followed__chevron'} />
+        </button>
+        <PlayerBell player={player} />
+      </div>
+      <div id={settingsId} hidden={!isOpen}>{isOpen && <PlayerAlertSettings player={player} hasRatings={hasRatings} />}</div>
+      {/* Why nothing would arrive. Said here as well: a message at the foot of the page is behind this window. */}
+      <TeamAlertsNotice count={isSilent(player) ? 0 : 1} />
+    </div>
+  )
+}
+
+type ModalSection = 'season' | 'form' | 'compare' | 'career' | 'health'
+
+function ProfileBody({ profile, foundIn }: { profile: PlayerProfile; foundIn: string }) {
   const { t } = useI18n()
   const sectionIdPrefix = useId()
 
@@ -100,10 +143,13 @@ function ProfileBody({ profile }: { profile: PlayerProfile }) {
 
   const sectionOptions: { id: ModalSection; label: string }[] = [
     { id: 'season', label: t.player.tabs.season },
+    { id: 'form', label: t.player.tabs.form },
+    { id: 'compare', label: t.player.tabs.compare },
     ...(hasCareer ? [{ id: 'career' as const, label: t.player.tabs.career }] : []),
     ...(hasHealth ? [{ id: 'health' as const, label: t.player.tabs.health }] : []),
   ]
   const [section, setSection] = useState<ModalSection>('season')
+  const [league, setLeague] = useState<string | null>(null)
 
   const nationality = profile.nationality && (
     <span className="profile__nation">
@@ -135,18 +181,18 @@ function ProfileBody({ profile }: { profile: PlayerProfile }) {
         </dl>
       )}
 
-      {sectionOptions.length > 1 && (
-        <TabBar
-          className="tabs profile__main-tabs"
-          ariaLabel={t.player.thisSeason}
-          options={sectionOptions}
-          active={section}
-          onChange={setSection}
-          idPrefix={sectionIdPrefix}
-        />
-      )}
+      <TabBar
+        className="tabs profile__main-tabs"
+        ariaLabel={t.player.thisSeason}
+        options={sectionOptions}
+        active={section}
+        onChange={setSection}
+        idPrefix={sectionIdPrefix}
+      />
 
       {section === 'season' && <SeasonSection profile={profile} />}
+      {section === 'form' && <PlayerFormSection profile={profile} foundIn={foundIn} league={league} onLeague={setLeague} />}
+      {section === 'compare' && <PlayerComparison profile={profile} foundIn={foundIn} league={league} onLeague={setLeague} />}
       {section === 'career' && <CareerSection profile={profile} />}
       {section === 'health' && <HealthSection profile={profile} />}
     </>

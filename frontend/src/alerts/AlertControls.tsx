@@ -1,20 +1,11 @@
 import { useState, useSyncExternalStore } from 'react'
 import type { Match } from '../api/types'
 import { BellIcon } from '../components/Icons'
-import type { Dictionary } from '../i18n/en'
 import { useI18n } from '../i18n/useI18n'
-import { isNativeApp } from '../native/app'
 import { say } from '../notice'
+import { blockedReason } from './blockedReason'
 import { getPushState, onPushState, retryPush } from './push'
-import type { AlertPermission } from './useAlerts'
 import { useAlerts } from './useAlerts'
-
-/** Why alerts can't be switched on, in words; null if they can. */
-function blockedReason(permission: AlertPermission, t: Dictionary): string | null {
-  if (permission === 'unsupported') return t.alerts.unsupported
-  if (permission === 'denied') return isNativeApp ? t.alerts.deniedApp : t.alerts.denied
-  return null
-}
 
 /** Notifications are allowed, but the server couldn't be told (or won't take) what to send here. Silent if all is well. */
 export function PushProblemNotice() {
@@ -39,15 +30,16 @@ export function PushProblemNotice() {
 }
 
 /**
- * Favourite teams always alert, so there is nothing to switch. This only speaks up, on the Favourites page, when
- * notifications aren't allowed: why not, or a button to allow them (for teams starred before permission was asked).
+ * Favourite teams and followed players alert by themselves. This only speaks up, on the Favourites page, when
+ * notifications aren't allowed: why not, or a button to allow them (for those starred before permission was asked).
  * Or when they are, but wouldn't arrive.
+ * @param count How many there are that something would be sent for.
  */
-export function TeamAlertsNotice({ teamCount }: { teamCount: number }) {
+export function TeamAlertsNotice({ count }: { count: number }) {
   const { t } = useI18n()
   const { permission, askPermission } = useAlerts()
   if (permission === 'granted') return <PushProblemNotice />
-  if (teamCount === 0) return null
+  if (count === 0) return null
 
   const blocked = blockedReason(permission, t)
   return (

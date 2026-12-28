@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { isSavingData } from '../dataSaver'
 import { ExpiringCache } from '../expiringCache'
 import { localizeNames } from '../i18n/names'
 import { useI18n } from '../i18n/useI18n'
@@ -56,8 +57,9 @@ export function leave(key: string, shared: SharedLoad) {
   }, 0)
 }
 
-/** Starts loading a key in the background so opening its tab renders immediately without a duplicate request. */
+/** Starts loading a key in the background so opening its tab renders immediately without a duplicate request. Not while saving data. */
 export function prefetch<T>(key: string, load: (signal: AbortSignal) => Promise<T>): void {
+  if (isSavingData()) return
   if (readCache<T>(key) !== null || inFlight.has(key)) return
   join(key, load).promise.catch(() => {})
 }

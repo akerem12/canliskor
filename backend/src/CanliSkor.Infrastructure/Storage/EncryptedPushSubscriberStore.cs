@@ -37,9 +37,23 @@ internal sealed partial class EncryptedPushSubscriberStore(
                     else array(select m.match_id from user_match_preferences m where m.user_id = d.user_id and m.preference = 'watch') end,
                case when d.user_id is null then p.muted_match_ids
                     else array(select m.match_id from user_match_preferences m where m.user_id = d.user_id and m.preference = 'mute') end,
-               p.kickoff_reminder, p.lineup_alerts, p.label, d.user_id
+               p.kickoff_reminder, p.lineup_alerts, p.label, d.user_id, {0}, {1}
         from push_subscriptions p join devices d on d.id = p.device_id
         """;
+
+    // Read as part of the whole row: the column isn't there before migration 0005.
+    private const string DevicePlayers = "case when d.user_id is null then to_jsonb(p) ->> 'player_alerts' end";
+
+    private const string AllPlayers = """
+        case when d.user_id is null then p.player_alerts::text
+             else (select jsonb_object_agg(f.player_id, f.alerts)::text from user_favorite_players f
+                   where f.user_id = d.user_id and not f.muted and f.alerts <> 0) end
+        """;
+
+    // Apart from the rest, which a table without the column takes all the same.
+    private const string SetPlayers = "update push_subscriptions set player_alerts = $2 where device_id = $1";
+
+    private const string SetSettings = "update push_subscriptions set quiet_from = $2, quiet_to = $3, hide_scores = $4 where device_id = $1";
 
     // The address may be another's until now, for instance one whose row can't be read since the key was lost.
     private const string FreeAddress = """
@@ -86,11 +100,13 @@ internal sealed partial class EncryptedPushSubscriberStore(
                 await migrator.UpAsync(cancellationToken);
             }
 
-            await using (var exists = dataSource.CreateCommand("select to_regclass('push_subscriptions') is not null, to_regclass('push_subscribers') is not null"))
+            bool hasPlayers;
+            await using (var exists = dataSource.CreateCommand("select to_regclass('push_subscriptions') is not null, to_regclass('push_subscribers') is not null, to_regclass('user_favorite_players') is not null"))
             await using (var reader = await exists.ExecuteReaderAsync(cancellationToken))
             {
                 await reader.ReadAsync(cancellationToken);
                 _hasOldTable = reader.GetBoolean(1);
+                hasPlayers = reader.GetBoolean(2);
                 if (!reader.GetBoolean(0))
                 {
                     LogNotMigrated("Loading the subscribers");
@@ -98,7 +114,7 @@ internal sealed partial class EncryptedPushSubscriberStore(
                 }
             }
 
-            var subscribers = await ReadAsync(cancellationToken);
+            var subscribers = await ReadAsync(hasPlayers, cancellationToken);
             if (_hasOldTable)
             {
                 await CopyFromBeforeAsync(subscribers, cancellationToken);
@@ -151,12 +167,12 @@ internal sealed partial class EncryptedPushSubscriberStore(
         }
     }
 
-    private async Task<List<PushSubscriber>> ReadAsync(CancellationToken cancellationToken)
+    private async Task<List<PushSubscriber>> ReadAsync(bool hasPlayers, CancellationToken cancellationToken)
     {
         var subscribers = new List<PushSubscriber>();
         var outdated = new List<PushSubscriber>();
         var unreadable = 0;
-        await using (var command = dataSource.CreateCommand(Select))
+        await using (var command = dataSource.CreateCommand(SelectWith(hasPlayers)))
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
         {
             while (await reader.ReadAsync(cancellationToken))
@@ -177,6 +193,7 @@ internal sealed partial class EncryptedPushSubscriberStore(
                     continue;
                 }
 
+                var (quiet, hideScores) = DeviceSettings.Read(reader, 15);
                 var subscriber = new PushSubscriber(
                     endpoint, p256dh, auth, reader.GetString(6),
                     new HashSet<string>(reader.GetFieldValue<string[]>(7)),
@@ -189,6 +206,9 @@ internal sealed partial class EncryptedPushSubscriberStore(
                     SecretHash = reader.IsDBNull(1) ? null : reader.GetString(1),
                     AccountId = reader.IsDBNull(13) ? null : reader.GetGuid(13),
                     LastSeenAt = reader.GetFieldValue<DateTimeOffset>(2),
+                    Players = FollowedPlayers.Read(reader, 14),
+                    Quiet = quiet,
+                    HideScores = hideScores,
                 };
                 subscribers.Add(subscriber);
                 if (!encryption.IsCurrent(encrypted))
@@ -249,8 +269,16 @@ internal sealed partial class EncryptedPushSubscriberStore(
         }
     }
 
-    /// <summary>All of it or nothing: a batch runs as one transaction.</summary>
     private async Task WriteAsync(PushSubscriber subscriber, CancellationToken cancellationToken)
+    {
+        if (await DeviceSettings.WriteAsync(subscriber, (withPlayers, withSettings) => WriteAsync(subscriber, withPlayers, withSettings, cancellationToken)))
+        {
+            LogNotMigrated("Saving all a subscriber has chosen");
+        }
+    }
+
+    /// <summary>All of it or nothing: a batch runs as one transaction.</summary>
+    private async Task WriteAsync(PushSubscriber subscriber, bool withPlayers, bool withSettings, CancellationToken cancellationToken)
     {
         var hash = OpaqueToken.Hash(subscriber.Endpoint);
         await using var batch = dataSource.CreateBatch();
@@ -270,8 +298,22 @@ internal sealed partial class EncryptedPushSubscriberStore(
             subscriber.KickoffReminder,
             subscriber.LineupAlerts,
             Text(subscriber.DeviceId));
+        if (withPlayers)
+        {
+            Add(batch, SetPlayers, subscriber.Id, FollowedPlayers.Write(subscriber.Players));
+        }
+
+        if (withSettings)
+        {
+            Add(batch, SetSettings, [subscriber.Id, .. DeviceSettings.Write(subscriber)]);
+        }
+
         await batch.ExecuteNonQueryAsync(cancellationToken);
     }
+
+    private static string SelectWith(bool hasPlayers) => Select
+        .Replace("{0}", hasPlayers ? AllPlayers : DevicePlayers, StringComparison.Ordinal)
+        .Replace("{1}", DeviceSettings.Columns.Replace("{0}", "p", StringComparison.Ordinal), StringComparison.Ordinal);
 
     private static string EndpointOf(Guid id) => $"push endpoint {id:N}";
 

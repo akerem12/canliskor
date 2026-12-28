@@ -27,10 +27,16 @@ builder.Services
 builder.Services.AddHostedService<ScoreboardPollingWorker>();
 builder.Services.AddHostedService<PushSubscriberStorageWorker>();
 builder.Services.AddHostedService<MatchNotificationWorker>();
+builder.Services.AddHostedService<PlayerRatingNotificationWorker>();
 builder.Services.AddHostedService<CleanUpWorker>();
 if (builder.Services.Any(service => service.ServiceType == typeof(IEmailSender)))
 {
     builder.Services.AddHostedService<EmailWorker>();
+}
+
+if (builder.Services.Any(service => service.ServiceType == typeof(IMatchRatings)))
+{
+    builder.Services.AddHostedService<MatchRatingsWorker>();
 }
 
 builder.Services.AddKeepAlive(builder.Configuration);
@@ -87,6 +93,7 @@ app.MapHub<LiveScoresHub>(LiveScoresHub.Path).RequireHubCors().RequireRateLimiti
 
 app.WarnIfSubscribersAreLost();
 app.WarnIfThereAreNoAccounts();
+app.WarnIfRatingsLackTheirKey();
 app.Run();
 return 0;
 

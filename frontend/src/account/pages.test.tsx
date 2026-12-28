@@ -114,7 +114,7 @@ describe('whose favourites and settings the site shows', () => {
   }
   const own = {
     ...nothingYet,
-    favorites: { teams: [{ teamId: '432', leagueCode: 'tur.1', name: 'Account FC', logoUrl: null }, { teamId: '9', leagueCode: 'tur.1', name: '', logoUrl: null }], leagues: [] },
+    favorites: { teams: [{ teamId: '432', leagueCode: 'tur.1', name: 'Account FC', logoUrl: null }, { teamId: '9', leagueCode: 'tur.1', name: '', logoUrl: null }], leagues: [], players: [] },
   }
 
   it('is this device’s for a guest, also while the server has not answered', () => {
@@ -136,7 +136,7 @@ describe('whose favourites and settings the site shows', () => {
 
 describe('the question about what is on this device', () => {
   const found = {
-    teams: [{ teamId: '1', leagueCode: 'tur.1', name: 'A', logoUrl: null }], leagues: [], damaged: 0, over: 0,
+    teams: [{ teamId: '1', leagueCode: 'tur.1', name: 'A', logoUrl: null }], leagues: [], players: [], damaged: 0, over: 0,
     matches: [{ match: { id: '1', leagueCode: 'tur.1', kickoff: '' }, preference: 'mute' as const }],
     preferences: { language: null, theme: null, showOdds: null },
   }
@@ -162,13 +162,13 @@ describe('the question about what is on this device', () => {
   })
 
   it('says how it went, with whatever could not be taken', () => {
-    const outcome = { added: { teams: 2, leagues: 0, matches: 0 }, left: [{ name: 'Fenerbahçe', reason: 'too_many' }, { name: '', reason: 'invalid_match' }], damaged: 3, over: 0 }
+    const outcome = { added: { teams: 2, leagues: 0, matches: 0, players: 1 }, left: [{ name: 'Fenerbahçe', reason: 'too_many' }, { name: '', reason: 'invalid_match' }], damaged: 3, over: 0 }
     const done = card({ outcome })
-    expect(done).toContain('Hesabına eklendi: 2 takım.')
+    expect(done).toContain('Hesabına eklendi: 2 takım, 1 oyuncu.')
     expect(done).toContain('Fenerbahçe: hesapta bunun için yer kalmadı')
     expect(done).toContain('Maç ayarı: kayıt okunamadı')
     expect(done).toContain('okunamayan kayıt: 3.')
-    expect(card({ outcome: { ...outcome, added: { teams: 0, leagues: 0, matches: 0 }, left: [], damaged: 0 } })).toContain('Eklenecek yeni bir şey')
+    expect(card({ outcome: { ...outcome, added: { teams: 0, leagues: 0, matches: 0, players: 0 }, left: [], damaged: 0 } })).toContain('Eklenecek yeni bir şey')
   })
 
   it('can be finished when the server did not answer', () => {

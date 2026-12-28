@@ -23,13 +23,16 @@ internal sealed record EspnEvent(
     IReadOnlyList<EspnCompetition>? Competitions,
     EspnEventSeason? Season = null);
 
-internal sealed record EspnEventSeason(int? Year);
+/// <param name="Slug">The part of the season, e.g. "league-phase", "round-of-16", or "2026-27-laliga" for a plain league.</param>
+internal sealed record EspnEventSeason(int? Year, string? Slug = null);
 
 internal sealed record EspnStatus(string? DisplayClock, EspnStatusType? Type);
 
 internal sealed record EspnStatusType(string? Name, string? State);
 
-internal sealed record EspnCompetition(IReadOnlyList<EspnCompetitor>? Competitors, EspnVenue? Venue = null, IReadOnlyList<EspnOdds?>? Odds = null);
+/// <param name="TimeValid">False while the kickoff in the event's date is only a placeholder.</param>
+internal sealed record EspnCompetition(
+    IReadOnlyList<EspnCompetitor>? Competitors, EspnVenue? Venue = null, IReadOnlyList<EspnOdds?>? Odds = null, bool? TimeValid = null);
 
 /// <summary>One bookmaker's lines. The same shape on scoreboards ("odds") and in match summaries ("pickcenter").</summary>
 /// <param name="Moneyline">The result prices as American odds, opening and closing (= current).</param>
@@ -52,7 +55,8 @@ internal sealed record EspnMoneylinePrice(string? Odds);
 
 internal sealed record EspnTeamOdds(double? MoneyLine);
 
-internal sealed record EspnCompetitor(string? HomeAway, string? Score, EspnTeam? Team);
+/// <param name="Statistics">Scoreboards only: a few of the match's counts so far.</param>
+internal sealed record EspnCompetitor(string? HomeAway, string? Score, EspnTeam? Team, IReadOnlyList<EspnStatistic>? Statistics = null);
 
 /// <param name="Logo">Scoreboard responses carry a single logo URL.</param>
 /// <param name="Logos">Match summaries carry a list instead (default first, then dark variants).</param>

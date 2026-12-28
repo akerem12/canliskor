@@ -2,9 +2,14 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useAccountData } from '../account/useAccountData'
 import type { Match, MatchUpdatedMessage } from '../api/types'
 import { readDevice, writeDevice } from '../deviceStorage'
+import type { FavoritePlayer } from '../favorites/followedPlayers'
 import type { Dictionary } from '../i18n/en'
+import { routeToSearch } from '../route'
 import { useStored } from '../useStored'
-import { accountWishes, AlertsStorageKey, describeUpdate, isFavoriteMatch, isMatchMuted, isMatchWatched, noAlerts, parseAlertSettings, pushWishes, toggleMatch, wantsAlert } from './alerts'
+import { HideScoresKey, useHideScores } from '../spoilers'
+import { accountWishes, AlertsStorageKey, describeUpdate, isFavoriteMatch, isMatchMuted, isMatchWatched, noAlerts, parseAlertSettings, pushWishes, toggleMatch, wantsAlert, withoutScore } from './alerts'
+import { remember } from './history'
+import { isQuietNow, QuietHoursKey, quietHoursOf } from './quietHours'
 import { isNativeApp, onAppActiveChange } from '../native/app'
 import { nativePermission, requestNativePermission, startNativeNotifications } from '../native/notifications'
 import { pushSupported, syncPush } from './push'
@@ -15,10 +20,11 @@ export type AlertPermission = 'unsupported' | NotificationPermission
 export interface AlertsContextValue {
   permission: AlertPermission
   /**
-   * Asks the browser (or the phone) for permission to notify, if the visitor hasn't decided yet. Called when a team
-   * is starred, since that switches its alerts on; it must run straight from the click, or Safari won't ask.
+   * Asks the browser (or the phone) for permission to notify, if the visitor hasn't decided yet, and gives back how that
+   * stands now. Called when a team or a player is starred, since that switches its alerts on; it must run straight from
+   * the click, or Safari won't ask.
    */
-  askPermission: () => Promise<void>
+  askPermission: () => Promise<AlertPermission>
   /** True if this match will notify: a favourite team plays (and it isn't muted), or it was picked with the bell. */
   isAlertOn: (match: Match) => boolean
   /** True if a favourite team plays: the bell then mutes the match instead of picking it. */
@@ -51,24 +57,28 @@ const knownPermission = (): AlertPermission => (isNativeApp ? 'default' : suppor
 const settingsFrom = (stored: string | null) => parseAlertSettings(stored, Date.now())
 
 /**
- * Match alerts, for every match of a favourite team and for single matches the visitor picked with the bell (kept
- * in the account, or on this device without one). Favouriting a team is all it takes; there is nothing else to switch on.
+ * Match alerts, for every match of a favourite team, for single matches the visitor picked with the bell and for what
+ * the players they follow do (kept in the account, or on this device without one). Favouriting a team or a player is all
+ * it takes; there is nothing else to switch on.
  *
  * The server sends them all as push notifications, which arrive also while the site or the app is closed: the
  * reminder half an hour before kick-off, the line-ups, the kick-off, goals, missed penalties, red cards, half time
  * and full time. For
  * that it is told what this browser or phone follows (see push.ts). A browser without push (one that can only
  * show notifications from an open page) gets goals, kick-off, half time and full time from the live updates this
- * page receives instead, while it is open.
+ * page receives instead, while it is open; nothing about players, as those updates don't say who did what.
  *
  * @param favoriteTeamIds Ids of the favourite teams. Favourite leagues don't alert.
+ * @param players The players that are followed, with what is wanted of each.
  * @param onOpenMatch Called when a notification is clicked.
  * @param dictionary The words of the current language, for the notifications' text.
  * @param language The current language's code; the server writes the push notifications in it.
  * @returns The context value for the pages, `handleUpdate` to feed every live update into, and whether there are only
  * notifications as long as the page is open.
  */
-export function useAlertsController(favoriteTeamIds: ReadonlySet<string>, onOpenMatch: (match: Match) => void, dictionary: Dictionary, language: string) {
+export function useAlertsController(
+  favoriteTeamIds: ReadonlySet<string>, players: readonly FavoritePlayer[], onOpenMatch: (match: Match) => void, dictionary: Dictionary, language: string,
+) {
   const { mode, settled, owner, data, change } = useAccountData()
   const stored = useStored(AlertsStorageKey)
   const onDevice = useMemo(() => settingsFrom(stored), [stored])
@@ -137,10 +147,6 @@ export function useAlertsController(favoriteTeamIds: ReadonlySet<string>, onOpen
     return result
   }, [])
 
-  const askPermission = useCallback(async () => {
-    await ensurePermission()
-  }, [ensurePermission])
-
   const toggle = useCallback(async (match: Match) => {
     const starting = !wantsAlert(match, settingsRef.current, favoritesRef.current) || permissionRef.current !== 'granted'
     if (starting) {
@@ -153,9 +159,16 @@ export function useAlertsController(favoriteTeamIds: ReadonlySet<string>, onOpen
   }, [ensurePermission, switchMatch])
 
   // What the server should push, as text: the effect below only runs when the wishes themselves change.
+  const { isOn: hideScores } = useHideScores()
+  const quietHours = useStored(QuietHoursKey)
   const wishes = useMemo(
-    () => JSON.stringify(permission !== 'granted' ? null : mode === 'guest' ? pushWishes(settings, favoriteTeamIds, language) : accountWishes(language)),
-    [permission, mode, settings, favoriteTeamIds, language],
+    () => {
+      const device = { quietHours: quietHoursOf(quietHours), hideScores }
+      return JSON.stringify(permission !== 'granted' ? null
+        : mode === 'guest' ? pushWishes(settings, favoriteTeamIds, players, language, device)
+        : accountWishes(language, device))
+    },
+    [permission, mode, settings, favoriteTeamIds, players, language, quietHours, hideScores],
   )
   useEffect(() => {
     // As long as it isn't certain who is here, nobody's notifications are touched.
@@ -177,10 +190,11 @@ export function useAlertsController(favoriteTeamIds: ReadonlySet<string>, onOpen
   const handleUpdate = useCallback((message: MatchUpdatedMessage, previous: Match | undefined) => {
     // Where push works the server sends all of it, also while the page is open; this would say it twice.
     if (permissionRef.current !== 'granted' || pushSupported()) return
-    if (!wantsAlert(message.match, settingsRef.current, favoritesRef.current)) return
+    if (!wantsAlert(message.match, settingsRef.current, favoritesRef.current) || isQuietNow()) return
 
-    const alert = describeUpdate(previous, message, dictionaryRef.current)
-    if (!alert) return
+    const update = describeUpdate(previous, message, dictionaryRef.current)
+    if (!update) return
+    const alert = readDevice(HideScoresKey) === 'on' ? withoutScore(update, message.match, dictionaryRef.current) : update
 
     try {
       const notification = new Notification(alert.title, { body: alert.body, tag: alert.tag, icon: '/favicon.svg' })
@@ -189,6 +203,7 @@ export function useAlertsController(favoriteTeamIds: ReadonlySet<string>, onOpen
         openRef.current(message.match)
         notification.close()
       }
+      void remember({ key: alert.tag, title: alert.title, body: alert.body, url: `/${routeToSearch({ view: 'match', leagueCode: message.match.leagueCode, matchId: message.match.id }, '')}` })
     } catch {
       // Android Chrome and locked-down contexts forbid `new Notification()` directly; ignore gracefully.
     }
@@ -196,12 +211,12 @@ export function useAlertsController(favoriteTeamIds: ReadonlySet<string>, onOpen
 
   const value = useMemo<AlertsContextValue>(() => ({
     permission,
-    askPermission,
+    askPermission: ensurePermission,
     isAlertOn: match => permission === 'granted' && wantsAlert(match, settings, favoriteTeamIds),
     isFavoriteMatch: match => isFavoriteMatch(match, favoriteTeamIds),
     isMuted: match => isFavoriteMatch(match, favoriteTeamIds) && isMatchMuted(settings, match.id),
     toggleMatch: toggle,
-  }), [permission, askPermission, settings, favoriteTeamIds, toggle])
+  }), [permission, ensurePermission, settings, favoriteTeamIds, toggle])
 
   /** Without push, the notifications are this page's: it has to stay connected while nobody looks at it. */
   const needsOpenPage = useCallback(() => permissionRef.current === 'granted' && !pushSupported(), [])

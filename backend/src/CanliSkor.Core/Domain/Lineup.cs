@@ -1,7 +1,11 @@
 namespace CanliSkor.Core.Domain;
 
 /// <summary>Both teams' line-ups. Only exists once both have been announced.</summary>
-public sealed record MatchLineups(TeamLineup Home, TeamLineup Away);
+public sealed record MatchLineups(TeamLineup Home, TeamLineup Away)
+{
+    /// <summary>Everybody in both teams, on the pitch and on the bench.</summary>
+    public IEnumerable<LineupPlayer> All() => Home.All().Concat(Away.All());
+}
 
 /// <summary>How the two teams may line up in a match that hasn't announced its line-ups. A side is null if nothing is known.</summary>
 public sealed record ExpectedLineups(ExpectedLineup? Home, ExpectedLineup? Away);
@@ -23,7 +27,11 @@ public sealed record TeamLineup(
     string? ShirtColor,
     IReadOnlyList<IReadOnlyList<LineupPlayer>> Rows,
     IReadOnlyList<LineupPlayer> Bench,
-    CoachInfo? Coach = null);
+    CoachInfo? Coach = null)
+{
+    /// <summary>The starting eleven, then the bench.</summary>
+    public IEnumerable<LineupPlayer> All() => Rows.SelectMany(row => row).Concat(Bench);
+}
 
 /// <param name="ShortName">E.g. "G. Orban".</param>
 /// <param name="Position">
@@ -34,6 +42,7 @@ public sealed record TeamLineup(
 /// <param name="SentOffAt">Match minute of the player's red card. Null if they weren't sent off.</param>
 /// <param name="MinutesPlayed">Null for a substitute who hasn't come on, and before kickoff.</param>
 /// <param name="PhotoUrl">Portrait image URL when enriched.</param>
+/// <param name="StatsFrom">Where the detailed statistics are from if they came along with a rating. Null: from the same source as the match.</param>
 public sealed record LineupPlayer(
     string Id,
     string Name,
@@ -45,7 +54,8 @@ public sealed record LineupPlayer(
     PlayerMatchStats Stats,
     string? SentOffAt = null,
     int? MinutesPlayed = null,
-    string? PhotoUrl = null);
+    string? PhotoUrl = null,
+    RatingSource? StatsFrom = null);
 
 public enum PlayerPosition
 {
@@ -95,4 +105,22 @@ public sealed record PlayerMatchStats(
     int? BigChanceSaves = null,
     int? PenaltiesSaved = null,
     double? GoalsPrevented = null,
-    int? HighClaims = null);
+    int? HighClaims = null)
+{
+    /// <summary>The detailed numbers of this one with the match's own counts, which are newer.</summary>
+    public PlayerMatchStats WithCountsOf(PlayerMatchStats counts) => this with
+    {
+        Goals = counts.Goals,
+        Assists = counts.Assists,
+        Shots = counts.Shots,
+        ShotsOnTarget = counts.ShotsOnTarget,
+        FoulsCommitted = counts.FoulsCommitted,
+        FoulsSuffered = counts.FoulsSuffered,
+        Offsides = counts.Offsides,
+        YellowCards = counts.YellowCards,
+        RedCards = counts.RedCards,
+        OwnGoals = counts.OwnGoals,
+        Saves = counts.Saves,
+        GoalsConceded = counts.GoalsConceded,
+    };
+}

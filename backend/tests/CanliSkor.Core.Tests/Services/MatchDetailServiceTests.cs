@@ -1,3 +1,4 @@
+using System.Net;
 using CanliSkor.Core.Abstractions;
 using CanliSkor.Core.Domain;
 using CanliSkor.Core.Options;
@@ -64,6 +65,32 @@ public class MatchDetailServiceTests
     }
 
     [Fact]
+    public async Task A_provider_that_turns_us_away_is_left_alone_by_live_scores_too()
+    {
+        var detail = Detail(MatchStatus.Live, Now.AddMinutes(-30));
+        var service = CreateService();
+        var first = await service.GetAsync("tur.1", detail.Match.Id);
+        _provider.FailDetails = true;
+        _provider.Reason = new HttpRequestException("no", null, HttpStatusCode.TooManyRequests);
+
+        using (LiveWork.Begin())
+        {
+            // Every five seconds for just under a minute: asked once, and the page keeps what is known.
+            for (var waited = TimeSpan.Zero; waited < ProviderMisses.RetryRefusedAfter; waited += MatchDetailService.MinRefreshInterval)
+            {
+                _time.Advance(MatchDetailService.MinRefreshInterval);
+                Assert.Same(first, await service.RefreshAsync("tur.1", detail.Match.Id));
+            }
+
+            Assert.Equal(2, _provider.DetailRequests.Count);
+
+            _provider.FailDetails = false;
+            _time.Advance(MatchDetailService.MinRefreshInterval);
+            Assert.NotSame(first, await service.RefreshAsync("tur.1", detail.Match.Id));
+        }
+    }
+
+    [Fact]
     public async Task Unknown_match_is_null()
     {
         Assert.Null(await CreateService().GetAsync("tur.1", "404"));
@@ -112,8 +139,8 @@ public class MatchDetailServiceTests
         var service = CreateService();
         await service.GetAsync("tur.1", detail.Match.Id);
 
-        // Well within the live interval, but the scoreboard has moved on.
-        _time.Advance(MatchDetailService.MinRefreshInterval);
+        // The detail has only just been loaded, but the scoreboard has moved on.
+        _time.Advance(TimeSpan.FromSeconds(1));
         await PollerSees(detail.Match with { Score = new Score(1, 0) });
         await service.GetAsync("tur.1", detail.Match.Id);
 
@@ -127,11 +154,20 @@ public class MatchDetailServiceTests
         var service = CreateService();
         await service.GetAsync("tur.1", detail.Match.Id);
 
-        _time.Advance(TimeSpan.FromSeconds(1));
-        await PollerSees(detail.Match with { Score = new Score(1, 0) });
-        await service.GetAsync("tur.1", detail.Match.Id);
+        // The goal isn't in the summary yet: one more look for each of the poller's, whoever and however many ask.
+        for (var poll = 1; poll <= 3; poll++)
+        {
+            _time.Advance(TimeSpan.FromSeconds(1));
+            await PollerSees(detail.Match with { Score = new Score(1, 0) });
+            for (var request = 0; request < 5; request++)
+            {
+                _time.Advance(TimeSpan.FromMilliseconds(200));
+                await service.GetAsync("tur.1", detail.Match.Id);
+                await service.RefreshAsync("tur.1", detail.Match.Id);
+            }
 
-        Assert.Single(_provider.DetailRequests);
+            Assert.Equal(1 + poll, _provider.DetailRequests.Count);
+        }
     }
 
     private Task PollerSees(Match match) =>
@@ -196,5 +232,18 @@ public class MatchDetailServiceTests
 
         Assert.Same(first, await service.RefreshAsync("tur.1", detail.Match.Id));
         Assert.Single(_provider.DetailRequests);
+    }
+
+    [Fact]
+    public async Task Every_round_of_the_poller_refreshes_even_if_it_comes_a_little_early()
+    {
+        var detail = Detail(MatchStatus.Live, Now.AddMinutes(-30));
+        var service = CreateService();
+        await service.RefreshAsync("tur.1", detail.Match.Id);
+
+        _time.Advance(TimeSpan.FromSeconds(4.8));
+        await service.RefreshAsync("tur.1", detail.Match.Id);
+
+        Assert.Equal(2, _provider.DetailRequests.Count);
     }
 }

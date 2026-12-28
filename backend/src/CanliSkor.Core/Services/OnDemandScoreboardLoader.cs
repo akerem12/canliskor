@@ -32,10 +32,16 @@ public sealed partial class OnDemandScoreboardLoader(
         }
 
         var key = $"scoreboard:{leagueCode}:{date:yyyyMMdd}";
+        return await misses.LoadOrCopyAsync(key, cached, ct => LoadAsync(key, leagueCode, date, today, ct), cancellationToken);
+    }
+
+    private async Task<ScoreboardSnapshot?> LoadAsync(
+        string key, string leagueCode, DateOnly date, DateOnly today, CancellationToken cancellationToken)
+    {
         using (await gate.AcquireKeyAsync(key, cancellationToken))
         {
             // Another request for this scoreboard may have loaded it while we waited.
-            cached = await store.GetAsync(leagueCode, date, cancellationToken);
+            var cached = await store.GetAsync(leagueCode, date, cancellationToken);
             if (cached is not null && IsFresh(cached, today))
             {
                 return cached;
@@ -57,7 +63,7 @@ public sealed partial class OnDemandScoreboardLoader(
                 }
                 catch (FootballDataProviderException ex)
                 {
-                    misses.Failed(key);
+                    misses.Failed(key, ex);
                     LogLoadFailed(ex, leagueCode, date);
                     return cached;
                 }

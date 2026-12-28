@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using CanliSkor.Core;
 using CanliSkor.Core.Polling;
+using CanliSkor.Infrastructure.ApiFootball;
 using CanliSkor.Infrastructure.Espn;
 using CanliSkor.Infrastructure.F1Db;
 using CanliSkor.Infrastructure.Http;
@@ -110,10 +111,11 @@ public class OutboundRequestTests
     [InlineData(F1DbCareerProvider.HttpClientName, "https://github.com/x")]
     [InlineData(F1DbCareerProvider.HttpClientName, "https://release-assets.githubusercontent.com/x")]
     [InlineData(WikipediaPictureProvider.HttpClientName, "https://en.wikipedia.org/x")]
+    [InlineData(ApiFootballClient.HttpClientName, "https://v3.football.api-sports.io/x")]
     public async Task Every_client_reaches_its_own_provider_and_nobody_else(string name, string own)
     {
         var site = new FakeSite(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
-        await using var services = Services(site);
+        await using var services = Services(site, WithRatings);
         var client = services.GetRequiredService<IHttpClientFactory>().CreateClient(name);
 
         using var response = await client.GetAsync(own);
@@ -131,7 +133,7 @@ public class OutboundRequestTests
     [Fact]
     public async Task The_real_connections_ask_for_compression_and_do_not_follow_redirects_by_themselves()
     {
-        await using var services = Services(site: null);
+        await using var services = Services(site: null, WithRatings);
         var options = services.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<HttpClientFactoryOptions>>();
         var names = new[]
         {
@@ -139,6 +141,7 @@ public class OutboundRequestTests
             TransfermarktEnrichmentService.WebClientName, PlayerPortraitService.EaClientName, PlayerPortraitService.SportsDbClientName,
             PlayerPortraitService.FotMobSearchClientName, nameof(WebPushSender), FirebaseAccessTokens.HttpClientName, nameof(FcmPushSender),
             JolpicaFormula1DataProvider.HttpClientName, F1DbCareerProvider.HttpClientName, WikipediaPictureProvider.HttpClientName,
+            ApiFootballClient.HttpClientName,
         };
 
         foreach (var name in names)
@@ -281,6 +284,25 @@ public class OutboundRequestTests
     }
 
     [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    public async Task Whoever_turns_us_away_is_not_asked_the_same_again_at_once(HttpStatusCode status)
+    {
+        var site = new FakeSite(_ => new HttpResponseMessage(status));
+        await using var services = Services(site);
+        var client = services.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(EspnFootballDataProvider));
+
+        using (LiveWork.Begin())
+        {
+            using var response = await client.GetAsync("https://site.api.espn.com/live");
+            Assert.Equal(status, response.StatusCode);
+        }
+
+        Assert.Single(site.Calls);
+    }
+
+    [Theory]
     [InlineData(PlayerPortraitService.SportsDbClientName, "https://www.thesportsdb.com/api/v1/json/very-secret/x")]
     [InlineData(nameof(WebPushSender), "https://web.push.apple.com/very-secret")]
     [InlineData(TransfermarktEnrichmentService.WebClientName, "https://www.transfermarkt.com/very-secret")]
@@ -317,6 +339,10 @@ public class OutboundRequestTests
 
         Assert.Equal("https://www.thesportsdb.com/api/v1/json/my%2Fkey/x.php", Assert.Single(site.Calls).Url);
     }
+
+    /// <summary>API-Football's client only exists with these. The key is nobody's.</summary>
+    private static readonly (string, string)[] WithRatings =
+        [("ApiFootball:Enabled", "true"), ("ApiFootball:Leagues:0", "tur.1"), (ApiFootballOptions.KeySettingName, ApiFootball.RatingsApp.Key)];
 
     private static HttpClient Client(FakeSite site) =>
         new(new AllowedHostsHandler(new AllowedHosts("api.example.org", ".example.com"), maxRedirects: 5) { InnerHandler = site });

@@ -23,6 +23,8 @@ public static class DependencyInjection
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        services.AddOptions<PlayerRatingOptions>().Bind(configuration.GetSection(PlayerRatingOptions.SectionName));
+
         services.TryAddSingleton(TimeProvider.System);
 
         // Scoped, not singleton: it depends on IFootballDataProvider, which is a typed HttpClient.
@@ -34,18 +36,25 @@ public static class DependencyInjection
         services.AddScoped<MatchDetailService>();
         services.AddScoped<SquadService>();
         services.AddScoped<LeagueInfoService>();
+        services.AddScoped<MatchAnalysisService>();
+        services.AddScoped<PlayerStatsService>();
         services.AddScoped<MatchFeedService>();
         services.AddScoped<ExpectedLineupService>();
         services.AddSingleton<OnDemandFetchGate>();
         services.AddSingleton<ProviderMisses>();
         services.AddSingleton<Formula1Service>();
+        services.AddSingleton<PlayerRatings>();
         services.AddSingleton<MatchViewerRegistry>();
         services.AddSingleton<PollSchedule>();
+        services.AddSingleton<ObservedTimelines>();
         services.AddScoped<LiveDetailRefresher>();
         services.AddSingleton<PushSubscriberRegistry>();
         services.AddSingleton<NotificationLog>();
         services.AddSingleton<NotificationSignal>();
         services.AddScoped<MatchNotifier>();
+        services.AddSingleton<AwaitedRatings>();
+        services.AddSingleton<RatingWatch>();
+        services.AddScoped<PlayerRatingNotifier>();
         services.AddAccountOptions(configuration);
 
         return services;

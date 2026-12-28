@@ -40,7 +40,11 @@ public sealed record PushSubscriber(
     string? DeviceId = null,
     IReadOnlySet<string>? MutedMatchIds = null)
 {
+    /// <summary>More than anybody follows; keeps one request from filling the memory and the database.</summary>
+    public const int MaxPlayers = 100;
+
     private static readonly IReadOnlySet<string> NoMatches = new HashSet<string>();
+    private static readonly IReadOnlyDictionary<string, PlayerAlerts> NoPlayers = new Dictionary<string, PlayerAlerts>();
 
     /// <summary>What the subscription is called, made up here. It stays the same when the browser gets a new address.</summary>
     public Guid Id { get; init; } = Guid.NewGuid();
@@ -63,6 +67,18 @@ public sealed record PushSubscriber(
     /// </summary>
     public Guid? AccountId { get; init; }
 
+    /// <summary>
+    /// The players followed, by the data source's id, and what is wanted of each. The id is the person's, not the
+    /// club's: it stays the same after a transfer. Whoever is muted isn't in here.
+    /// </summary>
+    public IReadOnlyDictionary<string, PlayerAlerts> Players { get; init; } = NoPlayers;
+
+    /// <summary>When the device isn't to be disturbed; null for never. The device's own, also when it is an account's.</summary>
+    public QuietHours? Quiet { get; init; }
+
+    /// <summary>The device doesn't want to be told how a match stands, or what happened in it. The device's own, too.</summary>
+    public bool HideScores { get; init; }
+
     /// <summary>The muted matches; empty, never null.</summary>
     public IReadOnlySet<string> Muted => MutedMatchIds ?? NoMatches;
 
@@ -82,7 +98,7 @@ public sealed record PushSubscriber(
         && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(NormalizedKey(Auth)), Encoding.UTF8.GetBytes(NormalizedKey(other.Auth)))
         && NormalizedKey(P256dh) == NormalizedKey(other.P256dh);
 
-    /// <summary>The same in every field but the time of the last visit. The record's own equality compares the two sets by reference.</summary>
+    /// <summary>The same in every field but the time of the last visit. The record's own equality compares the sets by reference.</summary>
     public bool SameAs(PushSubscriber other) =>
         Id == other.Id
         && SecretHash == other.SecretHash
@@ -95,14 +111,27 @@ public sealed record PushSubscriber(
         && Language == other.Language
         && KickoffReminder == other.KickoffReminder
         && LineupAlerts == other.LineupAlerts
+        && Quiet == other.Quiet
+        && HideScores == other.HideScores
         && TeamIds.SetEquals(other.TeamIds)
         && MatchIds.SetEquals(other.MatchIds)
-        && Muted.SetEquals(other.Muted);
+        && Muted.SetEquals(other.Muted)
+        && HasSamePlayers(other);
 
     /// <summary>A match picked with the bell, or one of a favourite team; not one muted.</summary>
     public bool Follows(Match match) =>
         !Muted.Contains(match.Id)
         && (MatchIds.Contains(match.Id) || TeamIds.Contains(match.HomeTeam.Id) || TeamIds.Contains(match.AwayTeam.Id));
+
+    /// <summary>Whether this about the player is wanted, in this match: a muted one is silent for its players too.</summary>
+    public bool Wants(PlayerAlerts alert, string playerId, Match match) =>
+        !Muted.Contains(match.Id) && (Players.GetValueOrDefault(playerId) & alert) != 0;
+
+    public bool IsQuietAt(DateTimeOffset moment) => Quiet?.Contains(moment) == true;
+
+    private bool HasSamePlayers(PushSubscriber other) =>
+        Players.Count == other.Players.Count
+        && Players.All(player => other.Players.TryGetValue(player.Key, out var alerts) && alerts == player.Value);
 
     /// <summary>What a device id looks like: a UUID, or anything else of 8 to 64 letters, digits and dashes.</summary>
     public static bool IsDeviceId(string? id) =>
@@ -153,8 +182,13 @@ public sealed record PushSubscriber(
 
 /// <summary>What an account has chosen to be told about, for all of its devices.</summary>
 /// <param name="Language">Null if never chosen: each device then keeps its own.</param>
+/// <param name="Players">See <see cref="PushSubscriber.Players"/>.</param>
 public sealed record AccountWishes(
-    IReadOnlySet<string> TeamIds, IReadOnlySet<string> MatchIds, IReadOnlySet<string> MutedMatchIds, string? Language);
+    IReadOnlySet<string> TeamIds,
+    IReadOnlySet<string> MatchIds,
+    IReadOnlySet<string> MutedMatchIds,
+    string? Language,
+    IReadOnlyDictionary<string, PlayerAlerts> Players);
 
 /// <summary>How a subscriber is reached.</summary>
 public enum PushChannel
@@ -171,7 +205,13 @@ public enum PushChannel
 /// <param name="Tag">Notifications with the same tag replace each other on the device instead of piling up.</param>
 /// <param name="TimeToLive">How long the push service keeps trying a device that is offline.</param>
 /// <param name="Icon">The crest of the team it is about (an https address); null for the site's own icon.</param>
-public sealed record PushNotification(string Title, string Body, string Url, string Tag, TimeSpan TimeToLive, string? Icon = null);
+public sealed record PushNotification(string Title, string Body, string Url, string Tag, TimeSpan TimeToLive, string? Icon = null)
+{
+    /// <summary>The same for whoever doesn't want to know how the match stands; null if it doesn't tell.</summary>
+    public PushNotification? WithoutScore { get; init; }
+
+    public PushNotification For(PushSubscriber subscriber) => subscriber.HideScores && WithoutScore is { } hidden ? hidden : this;
+}
 
 public enum PushOutcome
 {

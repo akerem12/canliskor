@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { clearHistory } from '../alerts/history'
 import { clearFavoriteFeeds } from '../favorites/feedCache'
 import { getLiveConnection, onAccountChange, onLiveConnection } from '../live/liveConnection'
 import { onAppActiveChange } from '../native/app'
@@ -53,6 +54,13 @@ export function AccountDataProvider({ children }: { children: ReactNode }) {
       clearFavoriteFeeds()
     }
   }, [store])
+
+  // What an account was notified about tells whom it follows: gone from this device once somebody signs out.
+  const lastOwner = useRef(owner)
+  useEffect(() => {
+    if (lastOwner.current !== null && lastOwner.current !== owner && state.status !== 'initializing') void clearHistory()
+    if (state.status !== 'initializing') lastOwner.current = owner
+  }, [owner, state.status])
 
   const { language = null, theme = null } = data?.preferences ?? hint ?? {}
   useEffect(() => {

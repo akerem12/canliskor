@@ -32,10 +32,7 @@ public sealed partial class MatchDetailService(
     /// <summary>Results are settled; this only picks up late corrections (e.g. a goal credited to another player).</summary>
     public static readonly TimeSpan FinalRefreshAfter = TimeSpan.FromHours(6);
 
-    /// <summary>
-    /// A detail younger than this is used even if the scoreboard is ahead of it: ESPN's summary can lag its
-    /// scoreboard by a few seconds, and refetching it on every request until it catches up would gain nothing.
-    /// </summary>
+    /// <summary>How long a detail is good for in any case, unless the scoreboard has shown something newer since.</summary>
     public static readonly TimeSpan MinRefreshInterval = TimeSpan.FromSeconds(5);
 
     /// <returns>
@@ -48,7 +45,7 @@ public sealed partial class MatchDetailService(
 
     /// <summary>
     /// Like <see cref="GetAsync"/>, but loads a new detail even if the cached one is still good, unless that one
-    /// is younger than <see cref="MinRefreshInterval"/>. For the poller, which keeps watched live matches current.
+    /// has just been loaded. For the poller, which keeps watched live matches current.
     /// </summary>
     public Task<MatchDetailSnapshot?> RefreshAsync(string leagueCode, string matchId, CancellationToken cancellationToken = default) =>
         LoadAsync(leagueCode, matchId, refresh: true, cancellationToken);
@@ -68,27 +65,31 @@ public sealed partial class MatchDetailService(
         }
 
         var key = $"detail:{leagueCode}:{matchId}";
+        return await misses.LoadOrCopyAsync(key, cached, ct => LoadAsync(key, leagueCode, matchId, refresh, ct), cancellationToken);
+    }
+
+    private async Task<MatchDetailSnapshot?> LoadAsync(
+        string key, string leagueCode, string matchId, bool refresh, CancellationToken cancellationToken)
+    {
         using (await gate.AcquireKeyAsync(key, cancellationToken))
         {
             // Another request for this match may have loaded it while we waited (typical for a live match with many viewers).
-            cached = await store.GetDetailAsync(leagueCode, matchId, cancellationToken);
+            var cached = await store.GetDetailAsync(leagueCode, matchId, cancellationToken);
             if (cached is not null && await IsFreshAsync(cached, refresh, cancellationToken))
             {
                 return cached;
             }
 
-            // Live scores and notifications try every time: a goal mustn't wait because the last look failed.
-            if (!LiveWork.IsCurrent)
+            if (!LiveWork.IsCurrent && misses.IsUnknown(key))
             {
-                if (misses.IsUnknown(key))
-                {
-                    return null;
-                }
+                return null;
+            }
 
-                if (misses.FailedLately(key))
-                {
-                    return cached ?? throw new FootballDataProviderException($"Loading {key} failed a moment ago.");
-                }
+            // Live scores and notifications try every time: a goal mustn't wait because the last look failed. Only a
+            // provider that refuses to answer is left alone by them as well.
+            if (LiveWork.IsCurrent ? misses.RefusedLately(key) : misses.FailedLately(key))
+            {
+                return cached ?? throw new FootballDataProviderException($"Loading {key} failed a moment ago.");
             }
 
             using (await gate.AcquireAsync(cancellationToken))
@@ -108,7 +109,7 @@ public sealed partial class MatchDetailService(
                 }
                 catch (FootballDataProviderException ex)
                 {
-                    misses.Failed(key);
+                    misses.Failed(key, ex);
                     if (cached is null)
                     {
                         throw;
@@ -126,14 +127,16 @@ public sealed partial class MatchDetailService(
         var match = snapshot.Detail.Match;
         var now = timeProvider.GetUtcNow();
         var age = now - snapshot.FetchedAtUtc;
-        if (refresh)
-        {
-            return age < MinRefreshInterval;
-        }
-
-        if (age >= MinRefreshInterval && await ScoreboardIsAheadAsync(match, snapshot.FetchedAtUtc, cancellationToken))
+        if (await ScoreboardIsAheadAsync(match, snapshot.FetchedAtUtc, cancellationToken))
         {
             return false;
+        }
+
+        if (refresh)
+        {
+            // The poller's rounds are a few tenths of a second more or less than the interval apart: held to all of it,
+            // every other round would find the detail too young.
+            return age < MinRefreshInterval - ScoreboardPoller.DueSlack;
         }
 
         var maxAge = match.Status switch
@@ -147,7 +150,11 @@ public sealed partial class MatchDetailService(
         return age < maxAge;
     }
 
-    /// <summary>True if a scoreboard fetched after the detail shows a different score or status.</summary>
+    /// <summary>
+    /// True if a scoreboard fetched after the detail shows a different score or status: the goal can't be in the detail,
+    /// however young that is. ESPN's summary can lag its scoreboard by a few seconds. That doesn't make every request
+    /// ask again: a detail loaded since is newer than the scoreboard, until the poller has fetched the next one.
+    /// </summary>
     private async Task<bool> ScoreboardIsAheadAsync(Match match, DateTimeOffset detailFetchedAtUtc, CancellationToken cancellationToken)
     {
         var scoreboard = await store.GetAsync(match.LeagueCode, IstanbulTime.DateOf(match.KickoffUtc), cancellationToken);

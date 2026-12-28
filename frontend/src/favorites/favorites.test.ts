@@ -60,6 +60,7 @@ describe('parseFavorites', () => {
     expect(parseFavorites(stored)).toEqual({
       teams: [besiktas, { leagueCode: 'tur.1', teamId: '432', name: 'Galatasaray', logoUrl: null }],
       leagues: [superLig],
+      players: [],
     })
   })
 

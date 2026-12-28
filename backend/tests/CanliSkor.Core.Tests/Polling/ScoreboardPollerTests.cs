@@ -1,8 +1,10 @@
+using System.Net;
 using CanliSkor.Core.Domain;
 using CanliSkor.Core.Notifications;
 using CanliSkor.Core.Options;
 using CanliSkor.Core.Polling;
 using CanliSkor.Core.Services;
+using CanliSkor.Core.Tests.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using static CanliSkor.Core.Tests.TestData;
@@ -24,33 +26,39 @@ public class ScoreboardPollerTests
     private readonly MatchViewerRegistry _viewers = new();
     private readonly PollSchedule _schedule = new();
     private readonly NotificationSignal _signal = new();
+    private readonly ObservedTimelines _observed;
+
+    public ScoreboardPollerTests() => _observed = new ObservedTimelines(_time);
 
     private ScoreboardPoller CreatePoller(params string[] leagues) => new(
         _provider,
         _store,
         _publisher,
-        new LiveDetailRefresher(
-            _viewers,
-            new MatchDetailService(
-                _provider,
-                _store,
-                new OnDemandFetchGate(),
-                new ProviderMisses(_time),
-                TestOptions.Leagues(leagues),
-                new StaticOptionsMonitor<PollingOptions>(TestOptions.Polling()),
-                _time,
-                NullLogger<MatchDetailService>.Instance),
-            new FakeMatchDetailEnricher(),
-            _store,
-            _publisher,
-            _schedule,
-            NullLogger<LiveDetailRefresher>.Instance),
+        CreateRefresher(leagues),
         _schedule,
         _signal,
+        _observed,
         TestOptions.Leagues(leagues),
         new StaticOptionsMonitor<PollingOptions>(TestOptions.Polling()),
         _time,
         NullLogger<ScoreboardPoller>.Instance);
+
+    private LiveDetailRefresher CreateRefresher(params string[] leagues) => new(
+        _viewers,
+        new MatchDetailService(
+            _provider,
+            _store,
+            new OnDemandFetchGate(),
+            new ProviderMisses(_time),
+            TestOptions.Leagues(leagues),
+            new StaticOptionsMonitor<PollingOptions>(TestOptions.Polling()),
+            _time,
+            NullLogger<MatchDetailService>.Instance),
+        new FakeMatchDetailEnricher(),
+        new PlayerRatings(Microsoft.Extensions.Options.Options.Create(new PlayerRatingOptions { Own = true }), _time),
+        _publisher,
+        _schedule,
+        NullLogger<LiveDetailRefresher>.Instance);
 
     [Fact]
     public async Task Fetches_every_league_for_today_in_istanbul_and_stores_it()
@@ -78,6 +86,20 @@ public class ScoreboardPollerTests
         var delay = await CreatePoller("tur.1").PollAsync(CancellationToken.None);
 
         Assert.Equal(TimeSpan.FromSeconds(30), delay);
+    }
+
+    [Fact]
+    public async Task What_the_scoreboard_counts_is_timed_with_every_poll()
+    {
+        var match = Match(MatchStatus.Live, Now.AddMinutes(-20)) with { Clock = "20'", Totals = MatchTotals.None };
+        _provider.Returns(Scoreboard("tur.1", Today, match));
+        var poller = CreatePoller("tur.1");
+        _time.Advance(await poller.PollAsync(CancellationToken.None));
+
+        _provider.Returns(Scoreboard("tur.1", Today, match with { Clock = "21'", Totals = new MatchTotals(new TeamTotals(1, 1, 0), new TeamTotals(0, 0, 0)) }));
+        await poller.PollAsync(CancellationToken.None);
+
+        Assert.Equal([new MatchAction(MatchActionType.ShotOnTarget, TeamSide.Home, "21'")], _observed.Of(match.LeagueCode, match.Id)?.Actions);
     }
 
     [Fact]
@@ -150,6 +172,29 @@ public class ScoreboardPollerTests
 
         Assert.Same(previous, await _store.GetAsync("tur.1", Today));
         Assert.Equal(TimeSpan.FromMinutes(1), delay); // ErrorRetryInterval instead of 15 min idle
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, 30)]
+    [InlineData(HttpStatusCode.Forbidden, 60)]
+    [InlineData(HttpStatusCode.TooManyRequests, 60)]
+    public async Task A_league_in_play_is_asked_again_at_once_unless_the_provider_turned_us_away(HttpStatusCode status, int seconds)
+    {
+        var playing = new ScoreboardSnapshot(Scoreboard("tur.1", Today, Match(MatchStatus.Live, Now.AddMinutes(-30))), Now.AddSeconds(-5));
+        await _store.SetAsync(playing);
+        await _store.SetAsync(new ScoreboardSnapshot(Scoreboard("tur.1", Yesterday), Now.AddHours(-1)));
+        // _provider has no data configured, so every fetch fails.
+        _provider.Reason = new HttpRequestException("no", null, status);
+        var poller = CreatePoller("tur.1");
+
+        Assert.Equal(TimeSpan.FromSeconds(seconds), await poller.PollAsync(CancellationToken.None));
+        Assert.Same(playing, await _store.GetAsync("tur.1", Today));
+
+        _provider.Returns(Scoreboard("tur.1", Today, Match(MatchStatus.Live, Now.AddMinutes(-30), score: new Score(1, 0))));
+        _time.Advance(TimeSpan.FromSeconds(seconds));
+        await poller.PollAsync(CancellationToken.None);
+
+        Assert.Equal(new Score(1, 0), (await _store.GetAsync("tur.1", Today))!.Scoreboard.Matches[0].Score);
     }
 
     [Fact]
@@ -272,6 +317,70 @@ public class ScoreboardPollerTests
         Assert.Equal(live.Id, pushed.Detail.Match.Id);
         Assert.Single(pushed.Detail.Events);
         Assert.Equal(pushed, await _store.GetDetailAsync("tur.1", live.Id));
+    }
+
+    [Fact]
+    public async Task What_somebody_else_had_loaded_reaches_the_open_pages_too_and_only_once()
+    {
+        var live = Match(MatchStatus.Live, Now.AddMinutes(-30), score: new Score(1, 0));
+        _provider.Returns(Scoreboard("tur.1", Today, live));
+        _provider.Returns(Scoreboard("tur.1", Yesterday));
+        _viewers.Watch("connection", "tur.1", live.Id);
+
+        // The notifications looked at the match a moment before the poller did.
+        await _store.SetDetailAsync(new MatchDetailSnapshot(new MatchDetail(live, [], []), _time.GetUtcNow()));
+        await CreatePoller("tur.1").PollAsync(CancellationToken.None);
+        Assert.Single(_publisher.PublishedDetails);
+        Assert.Empty(_provider.DetailRequests);
+
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await CreatePoller("tur.1").PollAsync(CancellationToken.None);
+        Assert.Single(_publisher.PublishedDetails);
+    }
+
+    [Fact]
+    public async Task An_open_page_is_sent_what_changed_and_now_and_then_what_did_not()
+    {
+        var live = Match(MatchStatus.Live, Now.AddMinutes(-30), score: new Score(1, 0)) with { Clock = "30'" };
+        _viewers.Watch("connection", "tur.1", live.Id);
+        var refresher = CreateRefresher("tur.1");
+
+        async Task<int> SentAfterAsync(TimeSpan time, params MatchEvent[] events)
+        {
+            // Read anew each time, as from the provider: equal, but never the same objects.
+            _provider.Returns(new MatchDetail(live, [.. events], [], RatedMatch.Lineups()));
+            _time.Advance(time);
+            await refresher.RefreshAsync([live], CancellationToken.None);
+            return _publisher.PublishedDetails.Count;
+        }
+
+        var card = new MatchEvent(MatchEventType.YellowCard, "12'", TeamSide.Home, "Player", null);
+        var round = MatchDetailService.MinRefreshInterval;
+        Assert.Equal(1, await SentAfterAsync(round));
+        Assert.Equal(1, await SentAfterAsync(round));
+        Assert.Equal(2, await SentAfterAsync(round, card));
+        Assert.Equal(2, await SentAfterAsync(round, card));
+        Assert.Equal(3, await SentAfterAsync(MatchViewerRegistry.RepeatAfter, card));
+        Assert.Equal(5, _provider.DetailRequests.Count);
+    }
+
+    [Fact]
+    public async Task The_ratings_go_along_with_a_pushed_detail()
+    {
+        var live = Match(MatchStatus.Live, Now.AddMinutes(-30), score: new Score(1, 0)) with { Clock = "30'" };
+        _provider.Returns(Scoreboard("tur.1", Today, live));
+        _provider.Returns(Scoreboard("tur.1", Yesterday));
+        _provider.Returns(new MatchDetail(live, [], [], RatedMatch.Lineups()));
+        _viewers.Watch("connection", "tur.1", live.Id);
+
+        await CreatePoller("tur.1").PollAsync(CancellationToken.None);
+
+        var pushed = Assert.Single(_publisher.PublishedDetails).Detail;
+        Assert.Equal(RatingSource.CanliSkor, pushed.Ratings!.Source);
+        Assert.NotNull(pushed.Ratings.ByPlayer["h1"].Value);
+
+        // What is kept has none: they are added on the way to a page.
+        Assert.Null((await _store.GetDetailAsync("tur.1", live.Id))!.Detail.Ratings);
     }
 
     [Fact]

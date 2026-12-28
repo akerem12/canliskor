@@ -43,15 +43,22 @@ public static class PlayingTime
         return Math.Max(0, until - from.Value);
     }
 
-    /// <returns>How many minutes have been played; null if the match hasn't started or never will.</returns>
-    private static int? MinutesSoFar(MatchDetail detail) => detail.Match.Status switch
+    /// <returns>
+    /// How many minutes have been played; null if the match hasn't started or never will. A finished match counts as 90,
+    /// as it doesn't tell whether there was extra time.
+    /// </returns>
+    public static int? MinuteOf(Match match) => match.Status switch
     {
-        MatchStatus.Live => Minute(detail.Match.Clock),
+        MatchStatus.Live => Minute(match.Clock),
         MatchStatus.HalfTime => HalfTime,
-        // Extra time shows in the events: anything timed after the 90th minute stretches the match.
-        MatchStatus.Finished => detail.Events.Select(e => Minute(e.Clock) ?? 0).Append(RegularTime).Max(),
+        MatchStatus.Finished => RegularTime,
         _ => null,
     };
+
+    /// <summary>Like <see cref="MinuteOf"/>, with extra time: anything timed after the 90th minute stretches a finished match.</summary>
+    private static int? MinutesSoFar(MatchDetail detail) => detail.Match.Status == MatchStatus.Finished
+        ? detail.Events.Select(e => Minute(e.Clock) ?? 0).Append(RegularTime).Max()
+        : MinuteOf(detail.Match);
 
     /// <summary>"76'" → 76; "45'+2'" → 45: stoppage time counts as the minute it is added to.</summary>
     private static int? Minute(string? clock)

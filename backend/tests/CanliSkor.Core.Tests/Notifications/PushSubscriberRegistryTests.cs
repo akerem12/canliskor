@@ -46,6 +46,32 @@ public class PushSubscriberRegistryTests
     }
 
     [Fact]
+    public async Task Whoever_follows_something_new_has_the_notifier_look_at_once()
+    {
+        using var signal = new NotificationSignal();
+        var store = new FakePushSubscriberStore();
+        using var registry = new PushSubscriberRegistry(store, _time, signal);
+        await registry.LoadAsync();
+        bool WasRaised() => signal.WaitAsync(TimeSpan.Zero, TimeProvider.System, new CancellationToken(canceled: true)).IsCompletedSuccessfully;
+        Assert.False(WasRaised());
+
+        var made = await registry.RegisterAsync(Browser(teamIds: ["432"]));
+        Assert.True(WasRaised());
+
+        // A browser repeats itself on every visit; that is no reason to look.
+        await registry.UpdateAsync(made.Id, made.Secret, Browser(teamIds: ["432"]));
+        Assert.False(WasRaised());
+
+        await registry.UpdateAsync(made.Id, made.Secret, Browser(teamIds: ["432", "436"]));
+        Assert.True(WasRaised());
+
+        // After a restart the stored ones come a moment after the first round.
+        using var restarted = new PushSubscriberRegistry(store, _time, signal);
+        await restarted.LoadAsync();
+        Assert.True(WasRaised());
+    }
+
+    [Fact]
     public async Task A_visit_that_changes_nothing_is_written_down_once_a_week()
     {
         var made = await _registry.RegisterAsync(Browser(teamIds: ["432"]));
@@ -413,7 +439,10 @@ public class PushSubscriberRegistryTests
         for (var step = 0; step < 2_000; step++)
         {
             var endpoint = $"https://fcm.googleapis.com/fcm/send/{random.Next(12)}";
-            var wanted = Browser(endpoint, teamIds: Some(random)) with { MatchIds = Some(random).ToHashSet(), MutedMatchIds = Some(random).ToHashSet() };
+            var wanted = Browser(endpoint, teamIds: Some(random)) with {
+                MatchIds = Some(random).ToHashSet(), MutedMatchIds = Some(random).ToHashSet(),
+                Players = Some(random).ToDictionary(id => id, _ => (PlayerAlerts)random.Next((int)PlayerAlerts.All + 1)),
+            };
             switch (random.Next(5))
             {
                 case 0 or 1:
@@ -426,7 +455,7 @@ public class PushSubscriberRegistryTests
                     await registry.RemoveAsync(known.Id, known.Secret);
                     break;
                 case 4:
-                    registry.SetWishes(accounts[random.Next(2)], new AccountWishes(wanted.TeamIds, wanted.MatchIds, wanted.MutedMatchIds!, null), registry.NextTurn());
+                    registry.SetWishes(accounts[random.Next(2)], new AccountWishes(wanted.TeamIds, wanted.MatchIds, wanted.MutedMatchIds!, null, wanted.Players), registry.NextTurn());
                     break;
             }
 
@@ -439,6 +468,10 @@ public class PushSubscriberRegistryTests
             Assert.Equal(
                 registry.All().Where(subscriber => subscriber.Follows(match)).Select(subscriber => subscriber.Id).Order(),
                 registry.FollowersOf(match).Select(subscriber => subscriber.Id).Order());
+            var (player, alert) = ($"{random.Next(6)}", (PlayerAlerts)(1 << random.Next(9)));
+            var wants = registry.All().Where(subscriber => subscriber.Wants(alert, player, match)).Select(subscriber => subscriber.Id).Order().ToList();
+            Assert.Equal(wants, registry.FollowersOf(player, alert, match).Select(subscriber => subscriber.Id).Order());
+            Assert.Equal(wants.Count > 0, registry.AnyoneWants(alert, [player], match));
         }
 
         await registry.ForgetAccountAsync(accounts[0], exceptDeviceId: null);
@@ -452,6 +485,19 @@ public class PushSubscriberRegistryTests
         Assert.Equal(0, registry.FollowedCount);
 
         static string[] Some(Random random) => [.. Enumerable.Range(0, random.Next(4)).Select(_ => $"{random.Next(6)}").Distinct()];
+    }
+
+    [Fact]
+    public void What_is_wanted_of_a_player_has_the_same_names_both_ways()
+    {
+        Assert.Equal(["start", "bench", "on", "goal", "assist", "card", "off", "rating", "best"], PlayerAlertNames.Of(PlayerAlerts.All));
+        Assert.Equal(PlayerAlerts.All, PlayerAlertNames.Parse(PlayerAlertNames.Of(PlayerAlerts.All)));
+        // A newer page may know more; "all" and "none" are no names either.
+        Assert.Equal(PlayerAlerts.Goal, PlayerAlertNames.Parse(["goal", "GOAL", null, "all", "none", "8", "goal"]));
+        Assert.Equal(PlayerAlerts.None, PlayerAlertNames.Parse(null));
+        // They are in the database: a value never changes.
+        Assert.Equal((1, 2, 4, 8, 16, 32, 64, 128, 256), ((int)PlayerAlerts.Start, (int)PlayerAlerts.Bench, (int)PlayerAlerts.On, (int)PlayerAlerts.Goal,
+            (int)PlayerAlerts.Assist, (int)PlayerAlerts.Card, (int)PlayerAlerts.Off, (int)PlayerAlerts.Rating, (int)PlayerAlerts.Best));
     }
 
     [Fact]
@@ -472,7 +518,7 @@ public class PushSubscriberRegistryTests
         Assert.False(registry.HasPending);
 
         static AccountWishes Wishes(string team, string? language) =>
-            new(new HashSet<string> { team }, new HashSet<string>(), new HashSet<string>(), language);
+            new(new HashSet<string> { team }, new HashSet<string>(), new HashSet<string>(), language, new Dictionary<string, PlayerAlerts>());
     }
 
     [Fact]

@@ -52,7 +52,8 @@ internal sealed partial class AccountEvents(
                 own.Teams.Select(team => team.TeamId).ToHashSet(),
                 own.Matches.Where(match => match.Kind == MatchPreference.Watch).Select(match => match.MatchId).ToHashSet(),
                 own.Matches.Where(match => match.Kind == MatchPreference.Mute).Select(match => match.MatchId).ToHashSet(),
-                own.Preferences.Language),
+                own.Preferences.Language,
+                own.Players.Where(player => player is { Muted: false, Alerts: not PlayerAlerts.None }).ToDictionary(player => player.PlayerId, player => player.Alerts)),
             turn);
     }
 

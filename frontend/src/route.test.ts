@@ -17,6 +17,11 @@ describe('routeFromSearch', () => {
     expect(routeFromSearch('?view=favorites')).toEqual({ view: 'favorites' })
   })
 
+  it('opens a tab of the favourites, and the page itself for one that does not exist', () => {
+    expect(routeFromSearch('?view=favorites&tab=players')).toEqual({ view: 'favorites', tab: 'players' })
+    expect(routeFromSearch('?view=favorites&tab=squads')).toEqual({ view: 'favorites' })
+  })
+
   it('reads a Formula 1 season and race', () => {
     expect(routeFromSearch('?view=f1')).toEqual({ view: 'f1' })
     expect(routeFromSearch('?view=f1&season=1988&tab=drivers')).toEqual({ view: 'f1', season: 1988, tab: 'drivers' })
@@ -41,6 +46,7 @@ describe('routeToSearch', () => {
     { view: 'matches' },
     { view: 'leagues' },
     { view: 'favorites' },
+    { view: 'favorites', tab: 'history' },
     { view: 'league', leagueCode: 'bra.1' },
     { view: 'team', leagueCode: 'bra.1', teamId: '2026' },
     { view: 'match', leagueCode: 'bra.1', matchId: '401' },

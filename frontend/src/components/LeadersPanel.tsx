@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { getLeagueLeaders, getSquad } from '../api/http'
-import type { LeagueLeader } from '../api/types'
+import { getLeaderBoards, getLeagueLeaders, getSquad } from '../api/http'
+import type { BoardGroup, LeaderBoard, LeagueLeader } from '../api/types'
 import { useFetch } from '../api/useFetch'
 import { assignRanks, rankClubLeaders } from '../clubLeaders'
 import type { ClubLeader } from '../clubLeaders'
@@ -9,13 +9,121 @@ import { PlayerName } from '../players/PlayerName'
 import type { Route } from '../route'
 import { EmptyState, PlayerAvatar, Skeleton, TeamLogo } from './common'
 import { BarChartIcon, TrophyIcon } from './Icons'
+import { TabBar } from './TabBar'
 
 const DefaultVisibleRows = 10
+
+const groups = ['goals', 'rates', 'shooting', 'play', 'discipline'] as const
+
+/** Who leads a league: goals and assists first, further lists when they are asked for. */
+export function LeagueLeadersSection({ leagueCode, onNavigate }: {
+  leagueCode: string
+  onNavigate: (route: Route) => void
+}) {
+  const { t } = useI18n()
+  const [group, setGroup] = useState<typeof groups[number]>('goals')
+  return (
+    <>
+      <TabBar
+        className="quickbar"
+        buttonClass="chip"
+        activeButtonClass="chip chip--active"
+        ariaLabel={t.leaders.groupsLabel}
+        options={groups.map(id => ({ id, label: t.leaders.groups[id] }))}
+        active={group}
+        onChange={setGroup}
+      />
+      {group === 'goals'
+        ? <GoalsAndAssists leagueCode={leagueCode} onNavigate={onNavigate} />
+        : <Boards key={group} leagueCode={leagueCode} group={group} onNavigate={onNavigate} />}
+    </>
+  )
+}
+
+function Boards({ leagueCode, group, onNavigate }: { leagueCode: string; group: BoardGroup; onNavigate: (route: Route) => void }) {
+  const { t } = useI18n()
+  const { data, loading, error, retry } = useFetch(`leaders/${leagueCode}/${group}`, signal => getLeaderBoards(leagueCode, group, signal))
+  if (loading) {
+    return (
+      <div className="leaders-grid" aria-busy>
+        <section className="panel"><Skeleton rows={8} /></section>
+        <section className="panel"><Skeleton rows={8} /></section>
+      </div>
+    )
+  }
+  if (error || !data) {
+    return (
+      <section className="panel">
+        <EmptyState icon={<TrophyIcon size={28} />} title={t.leaders.boardsUnavailable} hint={t.leagues.sourceBusy} onRetry={retry} />
+      </section>
+    )
+  }
+  return <BoardsView leagueCode={leagueCode} boards={data.boards} onNavigate={onNavigate} />
+}
+
+export function BoardsView({ leagueCode, boards, onNavigate }: { leagueCode: string; boards: readonly LeaderBoard[]; onNavigate: (route: Route) => void }) {
+  const { t } = useI18n()
+  const minMinutes = boards.find(board => board.minMinutes !== null)?.minMinutes ?? null
+  return (
+    <div className="leaders-view">
+      <div className="leaders-grid">
+        {boards.map(board => <BoardCard key={board.kind} leagueCode={leagueCode} board={board} onNavigate={onNavigate} />)}
+      </div>
+      <p className="panel__note leaders__note">
+        {[
+          t.leaders.boardNote,
+          ...(minMinutes === null ? [] : [t.leaders.rateNote(minMinutes)]),
+          ...(minMinutes !== null && boards.some(({ entries }) => entries.length > 0 && entries.length < 10) ? [t.leaders.rateCut] : []),
+        ].join(' ')}
+      </p>
+    </div>
+  )
+}
+
+function BoardCard({ leagueCode, board, onNavigate }: { leagueCode: string; board: LeaderBoard; onNavigate: (route: Route) => void }) {
+  const { t } = useI18n()
+  const title = t.leaders.boards[board.kind]
+  const digits = board.minMinutes === null ? 0 : 2
+  const inAll = board.kind === 'AssistsPer90' ? t.leaders.assistsInAll : t.leaders.goalsInAll
+  return (
+    <section className="leaders-card" aria-label={title}>
+      <header className="leaders-card__head"><h3 className="leaders-card__title">{title}</h3></header>
+      {board.entries.length === 0 ? (
+        <p className="leaders-card__empty">{t.leaders.emptyCategory}</p>
+      ) : (
+        <ol className="leaders-list">
+          {assignRanks(board.entries, entry => entry.value).map(({ item, rank }) => (
+            <li key={item.playerId} className="leader-row leader-row--wide">
+              <span className={rank === 1 ? 'leader-row__rank leader-row__rank--top' : 'leader-row__rank'}>{rank}</span>
+              <PlayerAvatar photoUrl={item.photoUrl} name={item.playerName} size={36} />
+              <div className="leader-row__player">
+                <PlayerName leagueCode={leagueCode} playerId={item.playerId} name={item.playerName} />
+                <div className="leader-row__sub">
+                  <button type="button" className="leader-row__club" onClick={() => onNavigate({ view: 'team', leagueCode, teamId: item.team.id })}>
+                    <TeamLogo team={item.team} size={15} />
+                    <span>{item.team.shortName}</span>
+                  </button>
+                </div>
+              </div>
+              <span className="leader-row__meta">
+                {item.total !== null && <span>{inAll(item.total)}</span>}
+                {item.minutes !== null && <span>{t.leaders.minutes(item.minutes.toLocaleString(t.locale))}</span>}
+              </span>
+              <span className={rank === 1 ? 'leader-row__stat leader-row__stat--top' : 'leader-row__stat'}>
+                {item.value.toLocaleString(t.locale, { minimumFractionDigits: digits, maximumFractionDigits: digits })}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  )
+}
 
 /**
  * League scoring and assist leaderboards (sourced from ESPN Core API, enriched with portraits).
  */
-export function LeagueLeadersSection({ leagueCode, onNavigate }: {
+function GoalsAndAssists({ leagueCode, onNavigate }: {
   leagueCode: string
   onNavigate: (route: Route) => void
 }) {

@@ -19,6 +19,8 @@ export interface Match {
   leagueCode: string
   /** Istanbul time with offset, e.g. "2026-10-09T20:00:00+03:00". */
   kickoff: string
+  /** False if only the day is fixed: the kick-off's hour then means nothing. Not said by an older server. */
+  isTimeSet?: boolean
   status: MatchStatus
   /** e.g. "67'" or "90'+4'"; null before kickoff. */
   clock: string | null
@@ -113,6 +115,71 @@ export type MatchStatType =
   | 'RedCards'
   | 'Saves'
 
+export type Side = 'Home' | 'Away'
+
+/** OtherShot: one that wasn't on target; more isn't known. */
+export type MatchActionType = 'Goal' | 'ShotOnTarget' | 'ShotOffTarget' | 'ShotOnWoodwork' | 'ShotBlocked' | 'OtherShot' | 'Corner'
+
+/** A shot or a corner. */
+export interface MatchAction {
+  type: MatchActionType
+  side: Side
+  /** e.g. "57'" or "45'+2'". */
+  clock: string
+  player: string | null
+  playerId: string | null
+  /** How far up the pitch, seen by the shooting team: 100 is the opponent's goal line. Null if unknown. */
+  x: number | null
+  /** Across the pitch: 0 is the shooting team's right touchline, 100 its left. */
+  y: number | null
+  isPenalty: boolean
+  /** 0 to 1; null if the source gives none. */
+  expectedGoals: number | null
+}
+
+/** Shots and corners with their minutes (GET …/analysis). */
+export interface MatchAnalysis {
+  /**
+   * Commentary: the whole match, as the data source wrote it down. Observed: the source only counts, so each is timed by
+   * when the count went up while our server was looking. Null if it isn't known when anything happened.
+   */
+  source: 'Commentary' | 'Observed' | null
+  actions: MatchAction[]
+  /** For Observed: the parts of the match our server saw. */
+  seen: { from: string; to: string }[]
+  lastUpdatedUtc: string
+}
+
+/** Both teams this season in this competition, before this match (GET …/comparison). */
+export interface TeamComparison {
+  /** Both null if either has played too little or the competition has no table. */
+  home: TeamSeason | null
+  away: TeamSeason | null
+}
+
+export interface TeamSeason {
+  /** In the official table; null once the match has started, and if the teams aren't in the same table. */
+  rank: number | null
+  all: TeamRecord
+  /** At home for the home team, away for the away team. */
+  atVenue: TeamRecord
+  /** Matches without conceding. */
+  cleanSheets: number
+  /** Matches without scoring. */
+  scoreless: number
+  /** The latest five results, the newest last. */
+  last: ('Win' | 'Draw' | 'Loss')[]
+}
+
+export interface TeamRecord {
+  played: number
+  wins: number
+  draws: number
+  losses: number
+  goalsFor: number
+  goalsAgainst: number
+}
+
 export interface MatchStat {
   type: MatchStatType
   /** Possession is a percentage; everything else a count. */
@@ -132,7 +199,44 @@ export interface MatchDetail {
   /** The two teams' latest finished matches against each other (five at most), newest first. */
   previousMeetings: PreviousMeeting[]
   lastUpdatedUtc: string
+  /** Null if the match has none, and always while player ratings are switched off. Missing from an older server. */
+  ratings?: MatchRatings | null
 }
+
+/** "CanliSkor" is our own. A match's ratings are all by the same source. */
+export type RatingSource = 'ApiFootball' | 'CanliSkor'
+
+export interface MatchRatings {
+  source: RatingSource
+  /** Of our own rating, which is experimental; null for somebody else's. */
+  version: string | null
+  updatedUtc: string
+  /** False as long as they may still change: during the match and for a while after it. */
+  isFinal: boolean
+  /** Man of the match; null until it is over, and if too few players are rated to tell. */
+  bestPlayerId: string | null
+  /** By player id. Whoever didn't play, or can't be told for certain, is missing. */
+  players: Record<string, PlayerRating | undefined>
+}
+
+export interface PlayerRating {
+  /** 1 to 10, or null if too little is known about the player. */
+  value: number | null
+  /** Oldest first, the present one last. Empty if it isn't known. */
+  history: RatingPoint[]
+  /** What our own rating is made of; without a rating, what goals and cards would count. Null for somebody else's. */
+  parts: RatingPart[] | null
+}
+
+export type RatingPoint = [minute: number, value: number]
+
+export interface RatingPart {
+  kind: RatingPartKind
+  /** What it adds to the rating (from 6), or takes from it. */
+  value: number
+}
+
+export type RatingPartKind = 'Goals' | 'Chances' | 'Passing' | 'Defending' | 'Goalkeeping' | 'GoalsConceded' | 'Discipline'
 
 /** Each part is null when unknown. */
 export interface MatchInfo {
@@ -202,6 +306,8 @@ export interface LineupPlayer {
   minutesPlayed: number | null
   stats: PlayerStats
   photoUrl?: string | null
+  /** Where the detailed statistics are from if they came along with a rating; null if from the usual source. */
+  statsSource?: RatingSource | null
 }
 
 export interface PlayerStats {
@@ -279,6 +385,117 @@ export interface StandingsRow {
   note: string | null
   /** "#rrggbb" of that zone. */
   noteColor: string | null
+}
+
+/** The table as it would be if the matches in play ended now (GET …/standings/live). */
+export interface LiveStandings {
+  /** Only those that are different from the official table. */
+  groups: { name: string; rows: LiveStandingsRow[] }[]
+  /** In play, or over and not in the official table yet. */
+  counted: Match[]
+  /** Matches it can't be told about whether the official table has them already. */
+  notCounted: Match[]
+  lastUpdatedUtc: string
+}
+
+export interface LiveStandingsRow {
+  row: StandingsRow
+  /** Places gained on the official table; negative if lost. */
+  change: number
+  isLive: boolean
+}
+
+/** How the teams of the league's tables have been doing, by the season's results. */
+export interface LeagueForm {
+  leagueCode: string
+  /** Those tables the results explain; none before the first result. */
+  groups: { name: string; teams: TeamForm[] }[]
+  lastUpdatedUtc: string
+}
+
+export interface TeamForm {
+  team: Team
+  all: TeamRecord
+  home: TeamRecord
+  away: TeamRecord
+  /** Fewer matches if there haven't been so many, like lastFive. */
+  lastTen: TeamRecord
+  lastFive: TeamRecord
+  /** Matches without conceding. */
+  cleanSheets: number
+  /** Matches without scoring. */
+  scoreless: number
+  /** The latest five results, the newest last. */
+  last: ('Win' | 'Draw' | 'Loss')[]
+}
+
+/** What a player did in one or more matches of one competition. Null is what isn't counted there; it is no zero. */
+export interface PlayerNumbers {
+  matches: number
+  starts: number
+  minutes: number
+  goals: number
+  assists: number
+  shots: number
+  shotsOnTarget: number
+  tackles: number
+  foulsCommitted: number
+  foulsSuffered: number
+  yellowCards: number
+  redCards: number
+  saves: number
+  goalsConceded: number
+  cleanSheets: number
+  passes: number | null
+  accuratePasses: number | null
+  /** Passes that led to a shot. */
+  keyPasses: number | null
+  interceptions: number | null
+  recoveries: number | null
+  duels: number | null
+  duelsWon: number | null
+}
+
+export interface PlayerForm {
+  leagueCode: string
+  playerId: string
+  /** Nothing but zeros for whoever hasn't played in the competition this season. */
+  season: PlayerNumbers
+  /** Added up; fewer matches if there haven't been so many, like lastFive. */
+  lastTen: PlayerNumbers
+  lastFive: PlayerNumbers
+  /** The matches of lastTen, newest first. */
+  matches: { match: Match; teamId: string; numbers: PlayerNumbers }[]
+  lastUpdatedUtc: string
+}
+
+export type BoardGroup = 'rates' | 'shooting' | 'play' | 'discipline'
+export type BoardKind = 'GoalsPer90' | 'AssistsPer90' | 'ShotsOnTarget' | 'Shots' | 'AccuratePasses' | 'Saves' | 'YellowCards' | 'Fouls'
+
+export interface LeaderBoards {
+  leagueCode: string
+  boards: LeaderBoard[]
+  lastUpdatedUtc: string
+}
+
+export interface LeaderBoard {
+  kind: BoardKind
+  entries: BoardEntry[]
+  /** Whoever has played less isn't on it; null where minutes don't matter. */
+  minMinutes: number | null
+}
+
+export interface BoardEntry {
+  playerId: string
+  playerName: string
+  team: Team
+  position: PlayerPosition | null
+  /** What the board is ordered by. */
+  value: number
+  /** On a board per 90 minutes: how many there are in all. */
+  total: number | null
+  minutes: number | null
+  photoUrl: string | null
 }
 
 export interface CoachInfo {
@@ -469,6 +686,22 @@ export interface MatchListChangedMessage {
 }
 
 /** What the matches of several favourites are asked for with, and what comes back. */
+/** Who a player is and plays for now (POST /api/players). */
+export interface PlayerSummary {
+  playerId: string
+  name: string
+  jersey: string | null
+  position: PlayerPosition | null
+  team: Team | null
+}
+
+export interface PlayersAnswer {
+  /** Whoever could be found in time. */
+  players: PlayerSummary[]
+  /** Whether matches get player ratings here at all. */
+  ratings: boolean
+}
+
 export interface MatchFeedRequest {
   teams: { leagueCode: string; teamId: string }[]
   leagues: string[]

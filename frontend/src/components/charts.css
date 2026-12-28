@@ -1,0 +1,87 @@
+/*
+ * A match's charts. The home side is red and above, the away side grey and below, as in the bars of the statistics;
+ * grey a little darker in the light theme than there, where the figures stand beside it.
+ */
+.chart, .comparison { --home: var(--accent-line); --away: var(--away-bar); }
+:root[data-theme='light'] .chart { --away: #747b8b; }
+
+.chart .overview__head { flex-wrap: wrap; row-gap: 4px; }
+.chart__legend { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 0; padding: 0; font-size: 0.78rem; color: var(--muted); }
+.chart__legend li { display: inline-flex; align-items: center; gap: 6px; }
+.chart__legend strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.chart__key { width: 10px; height: 10px; border-radius: 3px; }
+.chart__key--Home { background: var(--home); }
+.chart__key--Away { background: var(--away); }
+
+.chart__plot { position: relative; height: var(--plot-height); cursor: crosshair; touch-action: pan-y; border-radius: 4px; }
+.chart__plot--pressure { --plot-height: 150px; }
+.chart__scaled { --plot-height: 170px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding-right: 24px; }
+.chart__plot > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.chart__bar--Home { fill: var(--home); }
+.chart__bar--Away { fill: var(--away); }
+.chart__unseen { fill: var(--border); shape-rendering: crispEdges; }
+.chart__zero, .chart__grid { stroke: var(--border-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.chart__grid { stroke: var(--border); }
+.chart__line { fill: none; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.chart__line--Home { stroke: var(--home); }
+.chart__line--Away { stroke: var(--away); }
+.chart__break, .chart__pointer { position: absolute; top: 0; bottom: 0; width: 1px; pointer-events: none; }
+.chart__break { background: var(--border); }
+.chart__pointer { background: var(--text); }
+
+/* The goals: a ball on a ring of the ground, so that it stands off from what is behind it. */
+.chart__goal, .chart__scored { position: absolute; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; color: var(--text); background: var(--bg); transform: translate(-50%, -50%); pointer-events: none; }
+.chart__goal--Home { top: 2px; }
+.chart__goal--Away { top: calc(100% - 2px); }
+
+.chart__ticks { position: relative; height: 18px; margin-top: 8px; font-size: 0.72rem; font-variant-numeric: tabular-nums; color: var(--subtle); }
+.chart__ticks span { position: absolute; transform: translateX(-50%); }
+.chart__ticks .chart__tick--first { transform: none; }
+.chart__ticks .chart__tick--last { transform: translateX(-100%); }
+.chart__scale { position: relative; width: 1.5rem; height: var(--plot-height); font-size: 0.72rem; font-variant-numeric: tabular-nums; color: var(--subtle); }
+.chart__scale span { position: absolute; right: 0; transform: translateY(-50%); }
+.chart__over { position: relative; min-width: 0; }
+.chart__end { position: absolute; display: grid; margin-left: 7px; transform: translateY(-50%); pointer-events: none; }
+
+/* Always as high as a line, so that nothing moves when something is pointed at. */
+.chart__said { min-height: 1.45em; margin: 4px 0 0; font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chart__said strong { color: var(--text); }
+.chart .overview__note { margin-bottom: 0; }
+
+.shots { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.shots__side { min-width: 0; margin: 0; }
+.shots__side--Home { --side: var(--home); }
+.shots__side--Away { --side: var(--away); }
+.shots__side figcaption { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; font-size: 0.8rem; color: var(--muted); }
+.shots__side figcaption strong { color: var(--text); }
+.shots__side svg:not(.logo) { display: block; width: 100%; cursor: crosshair; touch-action: pan-y; }
+.shots__pitch path { fill: none; stroke: var(--border-strong); stroke-width: 0.35; }
+.shots__pitch .shots__goal { stroke: var(--text); stroke-width: 0.8; }
+.shots__key { width: 14px; height: 14px; --side: var(--muted); }
+.shot { stroke: var(--bg); stroke-width: 0.35; fill: var(--side); }
+.shot--off { fill: var(--bg); fill-opacity: 0.6; stroke: var(--side); stroke-width: 0.45; }
+.shot--goal { stroke: var(--text); stroke-width: 0.75; }
+.shot__picked { fill: none; stroke: var(--text); stroke-width: 0.35; }
+
+.chart__list summary { min-height: 24px; font-size: 0.84rem; font-weight: 600; cursor: pointer; }
+.chart__table { width: 100%; margin-top: 10px; border-collapse: collapse; font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+.chart__table th { padding: 6px 8px 6px 0; text-align: left; font-size: 0.75rem; font-weight: 600; color: var(--subtle); }
+.chart__table td { padding: 6px 8px 6px 0; border-top: 1px solid var(--hairline); }
+
+.comparison { width: 100%; border-collapse: collapse; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+.comparison th, .comparison td { padding: 8px 4px; }
+.comparison tbody tr { border-top: 1px solid var(--hairline); }
+.comparison thead th { font-size: 0.84rem; font-weight: 650; }
+.comparison td { font-weight: 650; }
+.comparison tbody th { font-size: 0.78rem; font-weight: 400; color: var(--muted); }
+.comparison tr > :first-child { text-align: left; }
+.comparison tr > :last-child { text-align: right; }
+.comparison__form { display: inline-flex; gap: 3px; margin: 0; }
+
+@media (max-width: 720px) {
+  .shots { grid-template-columns: 1fr; }
+  .chart__list summary { margin: -8px 0; padding: 12px 0; }
+  .comparison th, .comparison td { padding: 8px 2px; }
+  .comparison__form { gap: 2px; }
+  .comparison__form .form__chip { width: 18px; height: 18px; }
+}

@@ -24,13 +24,16 @@ public class MatchNotifierTests
     public MatchNotifierTests()
     {
         var followed = TestOptions.Leagues("tur.1");
+        var gate = new OnDemandFetchGate();
+        var misses = new ProviderMisses(_time);
         _notifier = new MatchNotifier(
             _subscribers,
             new NotificationLog(),
             _sender,
             _store,
-            new MatchDetailService(_provider, _store, new OnDemandFetchGate(), new ProviderMisses(_time), followed,
+            new MatchDetailService(_provider, _store, gate, misses, followed,
                 new StaticOptionsMonitor<PollingOptions>(TestOptions.Polling()), _time, NullLogger<MatchDetailService>.Instance),
+            new LeagueInfoService(_provider, _store, gate, misses, followed, _time, NullLogger<LeagueInfoService>.Instance),
             followed,
             _time,
             NullLogger<MatchNotifier>.Instance);
@@ -494,6 +497,44 @@ public class MatchNotifierTests
     }
 
     [Fact]
+    public async Task A_goal_is_told_at_once_although_the_events_were_loaded_a_moment_ago()
+    {
+        var match = Playing(TestData.Match(MatchStatus.Live, Now.AddMinutes(-20)) with { Score = new Score(0, 0), Clock = "20'" });
+        _provider.Returns(new MatchDetail(match, [], []));
+        Subscribe(teamIds: ["1"]);
+        Assert.False(await _notifier.RunAsync(CancellationToken.None));
+
+        _time.Advance(TimeSpan.FromSeconds(1));
+        var scored = Playing(match with { Score = new Score(1, 0), Clock = "21'" });
+        _provider.Returns(new MatchDetail(scored, [new MatchEvent(MatchEventType.Goal, "21'", TeamSide.Home, "Striker", null, Id: "g1")], []));
+
+        Assert.False(await _notifier.RunAsync(CancellationToken.None));
+        Assert.Contains("Striker", Assert.Single(_sender.Sent).Notification.Body);
+    }
+
+    [Fact]
+    public async Task While_the_events_lack_a_goal_the_next_round_is_to_come_soon_but_not_for_ever()
+    {
+        var match = Playing(TestData.Match(MatchStatus.Live, Now.AddMinutes(-20)) with { Score = new Score(0, 0), Clock = "20'" });
+        _provider.Returns(new MatchDetail(match, [], []));
+        Subscribe(teamIds: ["1"]);
+        await _notifier.RunAsync(CancellationToken.None);
+
+        // The scoreboard has it, the match's own page doesn't.
+        _time.Advance(TimeSpan.FromSeconds(5));
+        Playing(match with { Score = new Score(1, 0) });
+        Assert.True(await _notifier.RunAsync(CancellationToken.None));
+
+        _time.Advance(MatchNotifier.LookAgainFor);
+        Assert.False(await _notifier.RunAsync(CancellationToken.None));
+
+        _provider.Returns(new MatchDetail(match with { Score = new Score(1, 0) }, [new MatchEvent(MatchEventType.Goal, "21'", TeamSide.Home, "Striker", null, Id: "g1")], []));
+        _time.Advance(TimeSpan.FromMinutes(1));
+        Assert.False(await _notifier.RunAsync(CancellationToken.None));
+        Assert.Single(_sender.Sent);
+    }
+
+    [Fact]
     public async Task A_goal_entry_waits_for_the_score_and_is_named_once_it_counts()
     {
         var match = Playing(InPlay("1'"));
@@ -734,6 +775,48 @@ public class MatchNotifierTests
             ("Maç Sonu: Home 2 - 1 Away", "Karşılaşma sona erdi."),
         ], _sender.Sent.Select(s => (s.Notification.Title, s.Notification.Body)));
         Assert.All(_sender.Sent, s => Assert.Equal(AwayCrest, s.Notification.Icon));
+    }
+
+    [Theory]
+    [InlineData(MatchStatus.Live)]
+    [InlineData(MatchStatus.HalfTime)]
+    public async Task Extra_time_and_a_shoot_out_bring_no_second_half_time_and_one_full_time(MatchStatus breakInExtraTime)
+    {
+        var match = Playing(InPlay("1'"));
+        _provider.Returns(Detail(match));
+        Subscribe(teamIds: ["1"]);
+
+        async Task ThenAsync(MatchStatus status, string clock, int minutes, params MatchEvent[] goals)
+        {
+            var score = new Score(goals.Length, 1);
+            Playing(match with { Status = status, Clock = clock, Score = score });
+            _provider.Returns(Detail(match with { Status = status, Clock = clock, Score = score },
+                [Event(MatchEventType.Goal, "30'", TeamSide.Away, "Player B", "a1"), .. goals]));
+            _time.Advance(TimeSpan.FromMinutes(minutes));
+            await _notifier.RunAsync(CancellationToken.None);
+        }
+
+        var equaliser = Event(MatchEventType.Goal, "80'", TeamSide.Home, "Player A", "h1");
+        await _notifier.RunAsync(CancellationToken.None);
+        await ThenAsync(MatchStatus.HalfTime, "45'", 46);
+        await ThenAsync(MatchStatus.Live, "46'", 15);
+        await ThenAsync(MatchStatus.Live, "90'+5'", 50, equaliser);
+        await ThenAsync(MatchStatus.Live, "91'", 5, equaliser);
+        await ThenAsync(breakInExtraTime, "105'", 15, equaliser);
+        await ThenAsync(MatchStatus.Live, "106'", 2, equaliser);
+        await ThenAsync(MatchStatus.Live, "120'", 15, equaliser);
+        await ThenAsync(MatchStatus.Live, "120'", 8, equaliser);
+        await ThenAsync(MatchStatus.Finished, "120'", 5, equaliser);
+
+        Assert.Equal(
+        [
+            "Kick-off: Home - Away",
+            "Home 0 - [1] Away",
+            "Half-time: Home 0 - 1 Away",
+            "Second half: Home 0 - 1 Away",
+            "Home [1] - 1 Away",
+            "Full-time: Home 1 - 1 Away",
+        ], _sender.Sent.Select(s => s.Notification.Title));
     }
 
     [Fact]

@@ -32,7 +32,7 @@ vi.mock('@capacitor/push-notifications', () => ({
 const receive = (data: unknown) => (phone.listeners.get('pushNotificationReceived') as Listener)({ data })
 
 const wishes: PushWishes = {
-  language: 'tr', teamIds: ['432'], matchIds: [], mutedMatchIds: [], kickoffReminder: true, lineupAlerts: true,
+  language: 'tr', teamIds: ['432'], matchIds: [], mutedMatchIds: [], players: [], kickoffReminder: true, lineupAlerts: true,
 }
 
 const Path = '/api/push/subscriptions'

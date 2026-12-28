@@ -84,6 +84,7 @@ public class RateLimitTests
     [InlineData("/api/push/key", RateLimits.ReadsPerMinute)]
     [InlineData("/api/matches?date=2026-10-08", RateLimits.OnDemandPerMinute)]
     [InlineData("/api/leagues/tur.1/standings", RateLimits.OnDemandPerMinute)]
+    [InlineData("/api/players", RateLimits.PlayersPerMinute)]
     public async Task Every_endpoint_has_a_limit_that_fits_what_it_costs(string url, int limit)
     {
         using var factory = new MatchEndpointsTests.Factory();
@@ -91,11 +92,11 @@ public class RateLimitTests
 
         for (var i = 0; i < limit; i++)
         {
-            using var allowed = await client.GetAsync(url);
+            using var allowed = await AskAsync();
             Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
         }
 
-        using var refused = await client.GetAsync(url);
+        using var refused = await AskAsync();
         Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
         Assert.InRange(refused.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 1, 60);
         Assert.Equal("application/problem+json", refused.Content.Headers.ContentType?.MediaType);
@@ -103,6 +104,10 @@ public class RateLimitTests
         // The health check never is refused: Render would take the site for dead.
         using var health = await client.GetAsync("/health");
         Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+
+        // Players are asked for with a list, as it can be too long for an address.
+        Task<HttpResponseMessage> AskAsync() =>
+            url == "/api/players" ? client.PostAsJsonAsync(url, new { players = Array.Empty<object>() }) : client.GetAsync(url);
     }
 
     [Fact]

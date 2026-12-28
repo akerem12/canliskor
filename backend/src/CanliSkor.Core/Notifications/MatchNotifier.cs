@@ -15,6 +15,10 @@ namespace CanliSkor.Core.Notifications;
 /// match's events, a penalty given or taken back (VAR), a goal taken back (VAR), half time, the second half and full time. Works from the scoreboards the poller keeps in the store, so a kickoff that was moved moves its
 /// reminder, and a match postponed or cancelled gets none. Kept separate from the hosted service so it can be
 /// unit-tested.
+/// <para>
+/// Whoever follows a player is told about them in the same round (MatchNotifier.Players.cs). One thing that happened is
+/// one notification, however many reasons somebody has to hear of it: the team, the match, the scorer.
+/// </para>
 /// </summary>
 public sealed partial class MatchNotifier(
     PushSubscriberRegistry subscribers,
@@ -22,6 +26,7 @@ public sealed partial class MatchNotifier(
     IPushSender sender,
     IMatchStore store,
     MatchDetailService details,
+    LeagueInfoService leagues,
     IOptionsMonitor<FootballOptions> footballOptions,
     TimeProvider timeProvider,
     ILogger<MatchNotifier> logger)
@@ -55,58 +60,99 @@ public sealed partial class MatchNotifier(
     /// </summary>
     public static readonly TimeSpan NameWait = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// For this long after a goal that the match's events don't have yet, the next round is to come soon. Events that don't
+    /// catch up within it won't for the sake of a few seconds, so from then on the regular rounds do.
+    /// </summary>
+    public static readonly TimeSpan LookAgainFor = TimeSpan.FromMinutes(1);
+
     /// <summary>Bounded concurrency for push delivery so slow endpoints cannot head-of-line block other subscribers.</summary>
     private const int MaxConcurrentSends = 16;
 
-    public async Task RunAsync(CancellationToken cancellationToken)
+    /// <returns>True if a goal is on the scoreboard that the match's events don't have yet: the next round should come soon.</returns>
+    public async Task<bool> RunAsync(CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
         log.ForgetOld(now);
 
         if (subscribers.IsEmpty)
         {
-            return;
+            log.LeaveLiveMatches();
+            return false;
+        }
+
+        _looksLeft = MaxPlayerLooksPerRound;
+
+        // What is happening comes before what is still to come, and what the scoreboard has news of before everything else.
+        var inPlay = (await MatchesInPlayAsync(now, cancellationToken)).OrderBy(match => HasNews(match) ? 0 : 1).ToList();
+        foreach (var match in inPlay)
+        {
+            var followers = subscribers.FollowersOf(match);
+            if (followers.Count == 0 && !HasFollowedPlayers(match))
+            {
+                log.LiveMatch(match.Id)?.IsBehind = true;
+            }
+            else if (followers.Count > 0 || IsDueForPlayers(match, now))
+            {
+                await NotifyInPlayAsync(match, followers, now, cancellationToken);
+            }
         }
 
         foreach (var match in await UpcomingMatchesAsync(now, cancellationToken))
         {
-            var followers = subscribers.FollowersOf(match);
-            if (followers.Count == 0)
-            {
-                continue;
-            }
-
-            var untilKickoff = match.KickoffUtc - now;
-            if (untilKickoff <= ReminderLead)
-            {
-                // The kickoff time is part of the name: a match moved to another time is reminded of again.
-                var reminder = $"reminder:{match.Id}:{match.KickoffUtc.ToUnixTimeSeconds()}";
-                await SendAsync(reminder, followers.Where(s => s.KickoffReminder),
-                    s => MatchNotificationText.KickoffReminder(match, untilKickoff, s.Language, CrestFor(s, match)), now, cancellationToken);
-            }
-
-            var lineups = $"lineups:{match.Id}";
-            var waiting = log.NotSentTo(lineups, followers.Where(s => s.LineupAlerts));
-            if (waiting.Count > 0 && await LineupsAnnouncedAsync(match, now, cancellationToken))
-            {
-                await SendAsync(lineups, waiting,
-                    s => MatchNotificationText.LineupsAnnounced(match, untilKickoff, s.Language, CrestFor(s, match)), now, cancellationToken);
-            }
+            await NotifyUpcomingAsync(match, now, cancellationToken);
         }
 
-        foreach (var match in await MatchesInPlayAsync(now, cancellationToken))
+        foreach (var match in inPlay)
         {
-            var followers = subscribers.FollowersOf(match);
-            if (followers.Count > 0)
-            {
-                await NotifyInPlayAsync(match, followers, now, cancellationToken);
-            }
+            await LookWhoPlaysAsync(match, now, cancellationToken);
+        }
+
+        return inPlay.Exists(match => log.LiveMatch(match.Id) is { IsBehind: false, BehindScoreSince: { } since } && now - since < LookAgainFor);
+    }
+
+    private async Task NotifyUpcomingAsync(Match match, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var followers = subscribers.FollowersOf(match);
+        var untilKickoff = match.KickoffUtc - now;
+        if (untilKickoff <= ReminderLead)
+        {
+            // The kickoff time is part of the name: a match moved to another time is reminded of again.
+            var reminder = $"reminder:{match.Id}:{match.KickoffUtc.ToUnixTimeSeconds()}";
+            await SendAsync(reminder, followers.Where(s => s.KickoffReminder),
+                s => MatchNotificationText.KickoffReminder(match, untilKickoff, s.Language, CrestFor(s, match)), now, cancellationToken);
+        }
+
+        var waiting = log.NotSentTo(LineupsKey(match), followers.Where(s => s.LineupAlerts && !s.IsQuietAt(now)));
+        var playersMayPlay = await MayFollowedPlayersPlayAsync(match, now, cancellationToken);
+        if ((waiting.Count > 0 || playersMayPlay) && await LineupsAsync(match, now, cancellationToken) is { } lineups)
+        {
+            await TellLineupsAsync(match, lineups, waiting, untilKickoff, now, cancellationToken);
         }
     }
 
     private async Task NotifyInPlayAsync(Match match, List<PushSubscriber> followers, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var live = log.LiveMatch(match.Id);
+        if (live is { IsBehind: true })
+        {
+            // Nobody wanted to hear about the match for a while. What happened meanwhile is no news to whoever does now.
+            var missed = await DetailAsync(match, cancellationToken);
+            if (missed is null)
+            {
+                return;
+            }
+
+            foreach (var key in missed.Events.Select(EventKey))
+            {
+                live.TakeAsKnown(key);
+            }
+
+            live.IsBehind = false;
+            live.LastStatus = null;
+            await NotifyEventsAsync(match, missed, live, followers, now, silently: true, cancellationToken);
+        }
+
         if (live is null)
         {
             var justStarted = match.Status == MatchStatus.Live && (Minute(match.Clock) ?? 0) <= KickoffWindowMinutes;
@@ -127,6 +173,8 @@ public sealed partial class MatchNotifier(
                 await NotifyEventsAsync(match, known, live, followers, now, silently: true, cancellationToken);
             }
         }
+
+        live.LastScore = match.Score;
 
         // Half time and full time are only told when seen happening, not when the server starts in the break.
         var before = live.LastStatus;
@@ -157,6 +205,13 @@ public sealed partial class MatchNotifier(
         {
             await NotifyEventsAsync(match, detail, live, followers, now, silently: false, cancellationToken);
         }
+
+        live.SettledAt = detail is not null && detail.Match.Score == match.Score && live.AnnouncedGoals.All(goal => goal.Entry is not null)
+            && live.UnnamedGoalSince.Count == 0 ? now : null;
+
+        live.BehindScoreSince = detail is not null && detail.Match.Score == match.Score && live.UnnamedGoalSince.Count == 0
+            ? null
+            : live.BehindScoreSince ?? now;
 
         // After the goals, so the final score comes last.
         if (live.HalfTimeAt is { } halfTime && now - halfTime <= EventNewsFor)
@@ -195,14 +250,29 @@ public sealed partial class MatchNotifier(
     private async Task NotifyEventsAsync(
         Match match, MatchDetail detail, LiveMatchLog live, List<PushSubscriber> followers, DateTimeOffset now, bool silently, CancellationToken cancellationToken)
     {
+        if (detail.Lineups is { } lineups)
+        {
+            log.RecordPlayers(match.Id, MatchPlayers.Of(lineups, now));
+        }
+
+        bool IsNews(string key)
+        {
+            if (silently)
+            {
+                live.TakeAsKnown(key);
+                return false;
+            }
+
+            return now - live.FirstSeen(key, now) <= EventNewsFor;
+        }
+
         var score = detail.Match.Score ?? NoGoals;
+        var present = detail.Events.Select(EventKey).ToHashSet();
         // The score at each point of the match: goal entries so far, as far as the score has room for them.
         var counted = NoGoals;
         foreach (var matchEvent in detail.Events)
         {
             var key = EventKey(matchEvent);
-            var isNews = !silently && now - live.FirstSeen(key, now) <= EventNewsFor;
-
             if (IsGoal(matchEvent.Type))
             {
                 var side = matchEvent.Side;
@@ -212,55 +282,94 @@ public sealed partial class MatchNotifier(
                 }
 
                 counted = WithGoal(counted, side);
-                var known = live.AnnouncedGoals.Any(g => g.Key == key);
-                if (!known)
+                if (FindGoal(live, key, side, score, present, silently ? null : now) is not { } goal)
                 {
-                    // Another entry of a goal already announced: the score has no room for one more.
-                    if (live.AnnouncedGoals.Count(g => g.Side == side) >= Goals(score, side))
-                    {
-                        continue;
-                    }
-
-                    live.AnnouncedGoals.Add(new AnnouncedGoal(key, side, matchEvent));
+                    continue;
                 }
 
-                // Sent again each round while news: SendAsync skips whoever has it and retries a phone it couldn't reach.
-                if (isNews)
-                {
-                    var after = counted;
-                    await SendAsync($"event:{match.Id}:{key}", followers,
-                        s => MatchNotificationText.Event(match, matchEvent, after, key, s.Language)!, now, cancellationToken);
-                }
+                NoteCorrections(match, live, goal, matchEvent, now, silently);
+                (goal.Entry, goal.EntryKey) = (matchEvent, key);
 
+                // Told again each round while it is news: whoever has it is skipped, a phone it couldn't reach is tried again.
+                var after = counted;
+                await TellAsync(
+                    match,
+                    now - goal.NewsSince <= EventNewsFor ? GoalKey(match, goal) : null,
+                    followers,
+                    [.. Credits(match, goal, matchEvent).Where(credit => IsNews(credit.Key))],
+                    told => told.ForMatch || told.Of(PlayerAlerts.Goal) is not null
+                        ? MatchNotificationText.Event(match, matchEvent, after, goal.Key, told.Language, told.Of(PlayerAlerts.Assist)?.Name)!
+                        : MatchNotificationText.Assist(match, matchEvent, after, goal.Key, told.Language),
+                    now, cancellationToken);
                 continue;
             }
 
             // A miss known only from the goalkeeper's save: the taker's entry usually follows within seconds.
+            var isNews = !silently && now - live.FirstSeen(key, now) <= EventNewsFor;
             var waitingForName = matchEvent.Type == MatchEventType.PenaltyMissed && matchEvent.Player is null
                 && now - live.FirstSeen(key, now) < NameWait;
-            if (IsNotified(matchEvent.Type) && isNews && !waitingForName)
+            if (IsNotified(matchEvent.Type) && !waitingForName)
             {
                 var at = counted;
-                await SendAsync($"event:{match.Id}:{key}", followers,
-                    s => MatchNotificationText.Event(match, matchEvent, at, key, s.Language)!, now, cancellationToken);
+                var card = CardOf(match, live, matchEvent);
+                await TellAsync(
+                    match,
+                    isNews ? $"event:{match.Id}:{key}" : null,
+                    followers,
+                    card is not null && IsNews(card.Key) ? [card] : [],
+                    told => MatchNotificationText.Event(match, matchEvent, at, key, told.Language)!, now, cancellationToken);
+            }
+            else if (CardOf(match, live, matchEvent) is { } yellow && IsNews(yellow.Key))
+            {
+                await TellAsync(match, null, [], [yellow], told => MatchNotificationText.YellowCard(match, matchEvent, told.Language), now, cancellationToken);
             }
         }
 
         foreach (var side in new[] { TeamSide.Home, TeamSide.Away })
         {
             await NotifyUnnamedGoalsAsync(match, side, score, live, followers, now, silently, cancellationToken);
-            TakeBackGoals(side, score, detail, live, now);
+            TakeBackGoals(side, score, present, live, now);
         }
 
-        foreach (var (key, (goal, at)) in live.DisallowedGoals)
+        foreach (var (goal, at) in live.DisallowedGoals.Values)
         {
             if (!silently && now - at <= EventNewsFor)
             {
-                await SendAsync($"disallowed:{match.Id}:{key}", followers,
-                    s => MatchNotificationText.GoalDisallowed(match, goal.Side, goal.Goal, score, key, s.Language), now, cancellationToken);
+                await SendAsync($"disallowed:{match.Id}:{goal.Key}", followers.UnionBy(ToldOf(match, goal), s => s.Id),
+                    s => MatchNotificationText.GoalDisallowed(match, goal.Side, goal.Entry, score, goal.Key, s.Language), now, cancellationToken);
             }
         }
+
+        await NotifyPlayersAsync(match, detail, live, IsNews, now, silently, cancellationToken);
     }
+
+    /// <summary>
+    /// The goal an entry belongs to. The score decides how many there are: with room for one more it is a new one, else
+    /// the entry is of a goal announced before it came, or of one whose own entry is gone since.
+    /// </summary>
+    /// <param name="newsSince">For a new one.</param>
+    /// <returns>Null for another entry of a goal that has one.</returns>
+    private static AnnouncedGoal? FindGoal(
+        LiveMatchLog live, string entryKey, TeamSide side, Score score, HashSet<string> present, DateTimeOffset? newsSince)
+    {
+        if (live.AnnouncedGoals.Find(goal => goal.EntryKey == entryKey) is { } known)
+        {
+            return known;
+        }
+
+        if (live.AnnouncedGoals.Count(goal => goal.Side == side) >= Goals(score, side))
+        {
+            return live.AnnouncedGoals.Find(goal => goal.Side == side && !HasEntry(goal, present));
+        }
+
+        var added = new AnnouncedGoal(entryKey, side, newsSince);
+        live.AnnouncedGoals.Add(added);
+        return added;
+    }
+
+    private static bool HasEntry(AnnouncedGoal goal, HashSet<string> present) => goal.EntryKey is { } key && present.Contains(key);
+
+    private static string GoalKey(Match match, AnnouncedGoal goal) => $"event:{match.Id}:{goal.Key}";
 
     /// <summary>Goals the score has that no entry names yet: waited for a while, then announced without a scorer.</summary>
     private async Task NotifyUnnamedGoalsAsync(
@@ -284,10 +393,11 @@ public sealed partial class MatchNotifier(
             // Monotonic sequence per side so a goal scored after a VAR disallowal never collides with the old key.
             var number = live.NextUnnamedGoalNumber(side);
             var key = $"score:{side}:{number}";
-            live.AnnouncedGoals.Add(new AnnouncedGoal(key, side, null));
+            var goal = new AnnouncedGoal(key, side, silently ? null : now);
+            live.AnnouncedGoals.Add(goal);
             if (!silently)
             {
-                await SendAsync($"event:{match.Id}:{key}", followers,
+                await SendAsync(GoalKey(match, goal), followers,
                     s => MatchNotificationText.GoalWithoutScorer(match, side, score, key, s.Language), now, cancellationToken);
             }
         }
@@ -299,13 +409,12 @@ public sealed partial class MatchNotifier(
     /// When the score has fewer goals for a side than were announced, the difference was taken back (VAR): the
     /// goals whose entries are gone, else the latest ones.
     /// </summary>
-    private static void TakeBackGoals(TeamSide side, Score score, MatchDetail detail, LiveMatchLog live, DateTimeOffset now)
+    private static void TakeBackGoals(TeamSide side, Score score, HashSet<string> present, LiveMatchLog live, DateTimeOffset now)
     {
-        var present = detail.Events.Select(EventKey).ToHashSet();
         while (live.AnnouncedGoals.Count(g => g.Side == side) > Goals(score, side))
         {
             var ofSide = live.AnnouncedGoals.Where(g => g.Side == side).ToList();
-            var goal = ofSide.LastOrDefault(g => !present.Contains(g.Key)) ?? ofSide[^1];
+            var goal = ofSide.LastOrDefault(g => !HasEntry(g, present)) ?? ofSide[^1];
             live.AnnouncedGoals.Remove(goal);
             live.DisallowedGoals[goal.Key] = (goal, now);
         }
@@ -419,38 +528,83 @@ public sealed partial class MatchNotifier(
         return [.. matches.Values];
     }
 
-    private async Task<bool> LineupsAnnouncedAsync(Match match, DateTimeOffset now, CancellationToken cancellationToken)
+    /// <summary>Best effort: null as long as they aren't there, or can't be loaded.</summary>
+    private async Task<MatchLineups?> LineupsAsync(Match match, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var last = log.LastLineupCheck(match.Id);
-        if (last is not null && (last.Announced || now - last.At < LineupCheckInterval))
+        if (last is not null && (last.Lineups is not null || now - last.At < LineupCheckInterval))
         {
-            return last.Announced;
+            return last.Lineups;
         }
 
-        // Best effort: a failed look is repeated a minute later, and must not hold up the other matches.
-        var announced = false;
+        // A failed look is repeated a minute later, and must not hold up the other matches.
+        MatchLineups? lineups = null;
         try
         {
-            var snapshot = await details.RefreshAsync(match.LeagueCode, match.Id, cancellationToken);
-            announced = snapshot?.Detail.Lineups is not null;
+            lineups = (await details.RefreshAsync(match.LeagueCode, match.Id, cancellationToken))?.Detail.Lineups;
         }
         catch (FootballDataProviderException ex)
         {
             LogLineupCheckFailed(ex, match.LeagueCode, match.Id);
         }
 
-        log.RecordLineupCheck(match.Id, new LineupCheck(now, announced));
-        return announced;
+        log.RecordLineupCheck(match.Id, new LineupCheck(now, lineups));
+        if (lineups is not null)
+        {
+            log.RecordPlayers(match.Id, MatchPlayers.Of(lineups, now));
+        }
+
+        return lineups;
     }
 
-    private async Task SendAsync(
+    private static string LineupsKey(Match match) => $"lineups:{match.Id}";
+
+    /// <summary>One notification that is about the match alone.</summary>
+    private Task SendAsync(
         string notification,
         IEnumerable<PushSubscriber> recipients,
         Func<PushSubscriber, PushNotification> write,
         DateTimeOffset now,
+        CancellationToken cancellationToken) =>
+        SendAsync([.. log.NotSentTo(notification, recipients).Select(s => new Told(s, notification))], told => write(told.Subscriber), now, cancellationToken);
+
+    /// <summary>
+    /// One thing that happened, to everybody it is news for and once to each, whether they follow the match, one of the
+    /// players it is about, or both.
+    /// </summary>
+    /// <param name="notification">What it is called for <paramref name="followers"/>; null if it is nothing for them, or no news any more.</param>
+    /// <param name="players">The players it is about, each with what it is for them.</param>
+    private Task TellAsync(
+        Match match,
+        string? notification,
+        IReadOnlyList<PushSubscriber> followers,
+        IReadOnlyList<PlayerNews> players,
+        Func<Told, PushNotification> write,
+        DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        var pending = log.NotSentTo(notification, recipients);
+        var told = notification is null ? [] : log.NotSentTo(notification, followers).ToDictionary(s => s.Id, s => new Told(s, notification));
+        foreach (var news in players)
+        {
+            foreach (var subscriber in log.NotSentTo(news.Key, subscribers.FollowersOf(news.PlayerId, news.Alert, match)))
+            {
+                if (!told.TryGetValue(subscriber.Id, out var one))
+                {
+                    told[subscriber.Id] = one = new Told(subscriber, null);
+                }
+
+                one.Players.Add(news);
+            }
+        }
+
+        return SendAsync(told.Values, write, now, cancellationToken);
+    }
+
+    private async Task SendAsync(
+        IReadOnlyCollection<Told> pending, Func<Told, PushNotification> write, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        // Not taken as sent: what is still news when their quiet hours end reaches them then.
+        pending = [.. pending.Where(told => !told.Subscriber.IsQuietAt(now))];
         if (pending.Count == 0)
         {
             return;
@@ -462,18 +616,21 @@ public sealed partial class MatchNotifier(
             CancellationToken = cancellationToken,
         };
 
-        await Parallel.ForEachAsync(pending, options, async (subscriber, ct) =>
+        await Parallel.ForEachAsync(pending, options, async (told, ct) =>
         {
-            var outcome = await sender.SendAsync(subscriber, write(subscriber), ct);
+            var outcome = await sender.SendAsync(told.Subscriber, write(told).For(told.Subscriber), ct);
             if (outcome == PushOutcome.Gone)
             {
-                await subscribers.ForgetAsync(subscriber, ct);
+                await subscribers.ForgetAsync(told.Subscriber, ct);
             }
 
             // A failed one stays open and is tried again on the next round; an unconfirmed one is taken as sent.
             if (outcome != PushOutcome.Failed)
             {
-                log.MarkSent(notification, subscriber.Id, now);
+                foreach (var notification in told.Notifications)
+                {
+                    log.MarkSent(notification, told.Subscriber.Id, now);
+                }
             }
         });
     }

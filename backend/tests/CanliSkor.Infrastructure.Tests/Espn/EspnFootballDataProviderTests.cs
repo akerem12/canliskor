@@ -59,6 +59,43 @@ public class EspnFootballDataProviderTests
             () => provider.GetScoreboardAsync("tur.1", new DateOnly(2026, 9, 20)));
     }
 
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("null")]
+    [InlineData("""{"code":500,"message":"Something went wrong"}""")]
+    [InlineData("""{"leagues":[{"slug":"tur.1"}],"events":null}""")]
+    public async Task An_error_sent_with_status_200_is_no_day_without_matches(string answer)
+    {
+        var provider = CreateProvider(new StubHandler(_ => Json(answer)));
+
+        await Assert.ThrowsAsync<FootballDataProviderException>(() => provider.GetScoreboardAsync("tur.1", new DateOnly(2026, 9, 20)));
+        await Assert.ThrowsAsync<FootballDataProviderException>(() => provider.GetMatchDetailAsync("tur.1", "401888285"));
+    }
+
+    [Fact]
+    public async Task A_day_without_matches_is_an_empty_list()
+    {
+        var provider = CreateProvider(new StubHandler(_ => Json("""{"leagues":[{"slug":"tur.1"}],"events":[]}""")));
+
+        Assert.Empty((await provider.GetScoreboardAsync("tur.1", new DateOnly(2026, 7, 15))).Matches);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, true)]
+    [InlineData(HttpStatusCode.Forbidden, true)]
+    [InlineData(HttpStatusCode.TooManyRequests, true)]
+    [InlineData(HttpStatusCode.InternalServerError, false)]
+    [InlineData(HttpStatusCode.BadGateway, false)]
+    public async Task Being_turned_away_is_told_apart_from_being_down(HttpStatusCode status, bool isRefusal)
+    {
+        var provider = CreateProvider(new StubHandler(_ => new HttpResponseMessage(status)));
+
+        var day = await Assert.ThrowsAsync<FootballDataProviderException>(() => provider.GetScoreboardAsync("tur.1", new DateOnly(2026, 9, 20)));
+        var match = await Assert.ThrowsAsync<FootballDataProviderException>(() => provider.GetMatchDetailAsync("tur.1", "401888285"));
+
+        Assert.Equal((isRefusal, isRefusal), (day.IsRefusal, match.IsRefusal));
+    }
+
     [Fact]
     public async Task Does_not_wrap_caller_cancellation()
     {
@@ -315,7 +352,12 @@ public class EspnFootballDataProviderTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            RequestUris.Add(request.RequestUri!);
+            // The provider asks for several things at once.
+            lock (RequestUris)
+            {
+                RequestUris.Add(request.RequestUri!);
+            }
+
             return Task.FromResult(respond(request));
         }
     }

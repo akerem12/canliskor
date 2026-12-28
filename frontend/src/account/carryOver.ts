@@ -14,7 +14,7 @@ import type { DeviceTexts, Found, TransferNotes } from './transfer'
 import { entriesOf, findOnDevice, isAnswer, isAnything, notesText, parseNotes, payloadOf, TransferStorageKey, withoutTransferred } from './transfer'
 
 export interface TransferOutcome {
-  added: { teams: number; leagues: number; matches: number }
+  added: { teams: number; leagues: number; matches: number; players: number }
   /** What the account didn't take, by name, and why as a code. All of it is still on this device. */
   left: { name: string; reason: string }[]
   damaged: number
@@ -53,6 +53,7 @@ const isFinal = ({ status }: AccountError) => status >= 400 && status < 500 && !
 function nameOf(found: Found, kind: string, id: string): string {
   if (kind === 'team') return found.teams.find(team => team.teamId === id)?.name ?? id
   if (kind === 'league') return found.leagues.find(league => league.code === id)?.name ?? id
+  if (kind === 'player') return found.players.find(player => player.playerId === id)?.name ?? id
   return ''
 }
 
@@ -83,7 +84,8 @@ export async function carryOver(owner: string): Promise<TransferOutcome | null> 
 
   // Read again: something may have been added or changed in another tab meanwhile.
   const texts = readTexts()
-  const rest = withoutTransferred(texts, agreed.payload, answer.rejected)
+  const taken = typeof answer.added.players === 'number' ? agreed.payload : { ...agreed.payload, players: [] }
+  const rest = withoutTransferred(texts, taken, answer.rejected)
   if (rest.favorites !== texts.favorites) writeDevice(FavoritesStorageKey, rest.favorites)
   if (rest.alerts !== texts.alerts) writeDevice(AlertsStorageKey, rest.alerts)
 
@@ -96,7 +98,7 @@ export async function carryOver(owner: string): Promise<TransferOutcome | null> 
     else delete notes.answered[owner]
   })
   return {
-    added: answer.added,
+    added: { ...answer.added, players: answer.added.players ?? 0 },
     left: answer.rejected.map(({ kind, id, reason }) => ({ name: nameOf(found, kind, id), reason })),
     damaged: found.damaged,
     over: found.over,

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using CanliSkor.Core.Notifications;
 
 namespace CanliSkor.Core.Accounts;
 
@@ -73,6 +74,9 @@ public sealed class AccountOptions
 
     [Range(1, 2000)]
     public int MaxFavoriteTeams { get; set; } = 200;
+
+    [Range(1, 2000)]
+    public int MaxFavoritePlayers { get; set; } = PushSubscriber.MaxPlayers;
 
     [Range(1, 500)]
     public int MaxFavoriteLeagues { get; set; } = 50;

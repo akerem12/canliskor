@@ -11,7 +11,9 @@ internal sealed record EspnScheduleTeam(string? Id, string? DisplayName, string?
 /// <param name="League">The competition the match belongs to; its slug is our league code.</param>
 internal sealed record EspnScheduleEvent(string? Id, string? Date, EspnLeague? League, IReadOnlyList<EspnScheduleCompetition>? Competitions);
 
-internal sealed record EspnScheduleCompetition(EspnStatus? Status, EspnVenue? Venue, IReadOnlyList<EspnScheduleCompetitor>? Competitors);
+/// <param name="TimeValid">See <see cref="EspnCompetition"/>.</param>
+internal sealed record EspnScheduleCompetition(
+    EspnStatus? Status, EspnVenue? Venue, IReadOnlyList<EspnScheduleCompetitor>? Competitors, bool? TimeValid = null);
 
 internal sealed record EspnVenue(string? FullName, EspnVenueAddress? Address);
 

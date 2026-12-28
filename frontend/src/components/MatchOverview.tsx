@@ -2,9 +2,11 @@ import type { ReactNode } from 'react'
 import type { Match, MatchDetail, MatchInfo, PreviousMeeting, Team } from '../api/types'
 import { tallyMeetings, winnerOf } from '../headToHead'
 import { useI18n } from '../i18n/useI18n'
-import { formatDate, formatDateWithWeekday, formatTime } from '../time'
-import { TeamLogo } from './common'
+import { useSpoilers } from '../spoilers'
+import { formatDate, formatDateWithWeekday, formatKickoff, isTimeSet } from '../time'
+import { HiddenScore, TeamLogo } from './common'
 import { CalendarIcon, MapPinIcon, StadiumIcon, UsersIcon, WhistleIcon } from './Icons'
+import { MatchSummary } from './MatchSummary'
 import { OddsBoard } from './Odds'
 
 /** The match at a glance: events, odds, the two teams' earlier meetings, and when and where it is played. */
@@ -14,9 +16,14 @@ export function MatchOverview({ detail, match, events, eventsFirst = false }: {
   events?: ReactNode
   eventsFirst?: boolean
 }) {
+  // Over, a match is best told in short; while it is on, the latest event comes first.
+  const isOver = match.status === 'Finished'
+  const summary = <MatchSummary match={match} detail={detail} />
   return (
     <div className="overview">
+      {isOver && summary}
       {eventsFirst && events}
+      {!isOver && summary}
       <HeadToHead meetings={detail.previousMeetings ?? []} match={match} />
       <MatchInfoCard info={detail.info ?? null} match={match} />
       {!eventsFirst && events}
@@ -67,7 +74,8 @@ function HeadToHead({ meetings, match }: { meetings: PreviousMeeting[]; match: M
 
 function MeetingRow({ meeting }: { meeting: PreviousMeeting }) {
   const { t } = useI18n()
-  const winnerId = winnerOf(meeting)
+  const isHidden = useSpoilers().isHidden(meeting)
+  const winnerId = isHidden ? null : winnerOf(meeting)
 
   const side = (team: Team, align: 'home' | 'away') => (
     <span className={`h2h__team h2h__team--${align}${team.id === winnerId ? ' h2h__team--winner' : ''}`} title={team.name}>
@@ -84,7 +92,7 @@ function MeetingRow({ meeting }: { meeting: PreviousMeeting }) {
         {meeting.competition && <span className="h2h__competition"> · {meeting.competition}</span>}
       </span>
       {side(meeting.homeTeam, 'home')}
-      <span className="h2h__score">{meeting.score.home} - {meeting.score.away}</span>
+      <span className="h2h__score">{isHidden ? <HiddenScore /> : `${meeting.score.home} - ${meeting.score.away}`}</span>
       {side(meeting.awayTeam, 'away')}
     </li>
   )
@@ -113,7 +121,7 @@ function MatchInfoCard({ info, match }: { info: MatchInfo | null; match: Match }
         <h3>{t.info.title}</h3>
       </header>
       <dl className="info">
-        {row(<CalendarIcon size={15} />, t.info.kickoff, `${formatDateWithWeekday(match.kickoff, t)} · ${formatTime(match.kickoff)}`, t.info.istanbulTime)}
+        {row(<CalendarIcon size={15} />, t.info.kickoff, `${formatDateWithWeekday(match.kickoff, t)} · ${formatKickoff(match, t)}`, isTimeSet(match) ? t.info.istanbulTime : undefined)}
         {venue ? row(<StadiumIcon size={15} />, t.info.venue, venue, place || undefined) : place && row(<MapPinIcon size={15} />, t.info.venue, place)}
         {info?.referee && row(<WhistleIcon size={15} />, t.info.referee, info.referee)}
         {info?.attendance != null && row(<UsersIcon size={15} />, t.info.attendance, info.attendance.toLocaleString(t.locale))}

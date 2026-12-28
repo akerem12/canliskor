@@ -35,6 +35,7 @@ public sealed class PushSubscriberRegistry : IDisposable
 
     private readonly IPushSubscriberStore _store;
     private readonly TimeProvider _timeProvider;
+    private readonly NotificationSignal? _signal;
     private readonly PushTokenClaims _claims;
 
     // The maps, the index and the pending removals change together, under this lock. Nothing is awaited while it is held.
@@ -49,10 +50,15 @@ public sealed class PushSubscriberRegistry : IDisposable
     private readonly SemaphoreSlim _writing = new(1, 1);
     private readonly TaskCompletionSource _loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public PushSubscriberRegistry(IPushSubscriberStore store, TimeProvider timeProvider)
+    /// <param name="signal">
+    /// Raised when somebody follows something else than before. The notifier then looks at once how a match stands that is
+    /// in play: from there on it can tell what is new. A goal before its first look is taken for an old one.
+    /// </param>
+    public PushSubscriberRegistry(IPushSubscriberStore store, TimeProvider timeProvider, NotificationSignal? signal = null)
     {
         _store = store;
         _timeProvider = timeProvider;
+        _signal = signal;
         _claims = new PushTokenClaims(timeProvider);
         if (!store.IsPersistent)
         {
@@ -85,7 +91,7 @@ public sealed class PushSubscriberRegistry : IDisposable
         }
     }
 
-    /// <summary>How many teams and matches anybody follows: what the index takes up.</summary>
+    /// <summary>How many teams, matches and players anybody follows: what the index takes up.</summary>
     internal int FollowedCount
     {
         get
@@ -103,6 +109,38 @@ public sealed class PushSubscriberRegistry : IDisposable
         lock (_lock)
         {
             return [.. _followers.Of(match).Select(id => _byId[id].Subscriber).Where(subscriber => subscriber.Follows(match))];
+        }
+    }
+
+    /// <summary>False: nothing about players needs looking up at all.</summary>
+    public bool AnyPlayerFollowed
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _followers.HasPlayers;
+            }
+        }
+    }
+
+    /// <summary>Whom something about this player in this match is for: see <see cref="PushSubscriber.Wants"/>.</summary>
+    /// <param name="alert">What it is; with several, whoever wants one of them.</param>
+    public List<PushSubscriber> FollowersOf(string playerId, PlayerAlerts alert, Match match)
+    {
+        lock (_lock)
+        {
+            return [.. _followers.OfPlayer(playerId).Select(id => _byId[id].Subscriber).Where(subscriber => subscriber.Wants(alert, playerId, match))];
+        }
+    }
+
+    /// <summary>Whether anybody wants to hear one of these things about one of these players.</summary>
+    public bool AnyoneWants(PlayerAlerts alert, IEnumerable<string> playerIds, Match match)
+    {
+        lock (_lock)
+        {
+            return _followers.HasPlayers
+                && playerIds.Any(playerId => _followers.OfPlayer(playerId).Any(id => _byId[id].Subscriber.Wants(alert, playerId, match)));
         }
     }
 
@@ -234,7 +272,7 @@ public sealed class PushSubscriberRegistry : IDisposable
             if (known?.Subscriber is { AccountId: not null } before)
             {
                 // Those are the account's, see SetWishes; a device only says how it is reached.
-                updated = updated with { TeamIds = before.TeamIds, MatchIds = before.MatchIds, MutedMatchIds = before.MutedMatchIds };
+                updated = updated with { TeamIds = before.TeamIds, MatchIds = before.MatchIds, MutedMatchIds = before.MutedMatchIds, Players = before.Players };
             }
 
             // The browser repeats itself on every visit; nothing new costs no write.
@@ -280,6 +318,7 @@ public sealed class PushSubscriberRegistry : IDisposable
                         TeamIds = wishes.TeamIds,
                         MatchIds = wishes.MatchIds,
                         MutedMatchIds = wishes.MutedMatchIds,
+                        Players = wishes.Players,
                         Language = wishes.Language ?? entry.Subscriber.Language,
                     },
                 });
@@ -512,7 +551,10 @@ public sealed class PushSubscriberRegistry : IDisposable
         var before = _byId.GetValueOrDefault(subscriber.Id)?.Subscriber;
         _byId[subscriber.Id] = entry;
         // Mostly only the address or the time of the last visit is new.
-        if (before is not null && ReferenceEquals(before.TeamIds, subscriber.TeamIds) && ReferenceEquals(before.MatchIds, subscriber.MatchIds))
+        if (before is not null
+            && ReferenceEquals(before.TeamIds, subscriber.TeamIds)
+            && ReferenceEquals(before.MatchIds, subscriber.MatchIds)
+            && ReferenceEquals(before.Players, subscriber.Players))
         {
             return;
         }
@@ -523,6 +565,7 @@ public sealed class PushSubscriberRegistry : IDisposable
         }
 
         _followers.Add(subscriber);
+        _signal?.Raise();
     }
 
     /// <summary>The only way out of it.</summary>

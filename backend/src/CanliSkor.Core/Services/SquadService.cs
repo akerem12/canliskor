@@ -42,10 +42,15 @@ public sealed partial class SquadService(
         }
 
         var key = $"squad:{leagueCode}:{teamId}";
+        return await misses.LoadOrCopyAsync(key, cached, ct => LoadAsync(key, leagueCode, teamId, ct), cancellationToken);
+    }
+
+    private async Task<SquadSnapshot?> LoadAsync(string key, string leagueCode, string teamId, CancellationToken cancellationToken)
+    {
         using (await gate.AcquireKeyAsync(key, cancellationToken))
         {
             // Another request for this squad may have loaded it while we waited.
-            cached = await store.GetSquadAsync(leagueCode, teamId, cancellationToken);
+            var cached = await store.GetSquadAsync(leagueCode, teamId, cancellationToken);
             if (cached is not null && IsFresh(cached))
             {
                 return cached;
@@ -78,7 +83,7 @@ public sealed partial class SquadService(
                 }
                 catch (FootballDataProviderException ex)
                 {
-                    misses.Failed(key);
+                    misses.Failed(key, ex);
                     if (cached is null)
                     {
                         throw;

@@ -7,18 +7,25 @@ import type { Team } from '../api/types'
 import { isInPlay } from '../api/types'
 import { useFetch } from '../api/useFetch'
 import { OddsStrip } from '../components/Odds'
-import { EmptyState, LeagueLogo, Skeleton, TeamLogo } from '../components/common'
+import { EmptyState, HiddenScore, LeagueLogo, Skeleton, TeamLogo } from '../components/common'
 import { CalendarIcon, MapPinIcon, StarIcon } from '../components/Icons'
+import { TabBar } from '../components/TabBar'
 import { localizeNames } from '../i18n/names'
 import { useI18n } from '../i18n/useI18n'
 import { useShowOdds } from '../oddsPreference'
 import type { Route } from '../route'
-import { formatMatchDate, formatTime } from '../time'
+import { favoritesTabs } from '../route'
+import { useSpoilers } from '../spoilers'
+import { formatKickoff, formatMatchDate, isTimeSet } from '../time'
+import { tabFromUrl, writeTabToUrl } from '../urlTab'
 import type { Favorites, FavoriteTeam } from './favorites'
 import type { FeedFilter, FeedItem } from './feed'
 import { buildFeed, feedRequest, filterFeed, missingFavorites, partitionFeed } from './feed'
 import type { LoadedFeed } from './feedCache'
 import { feedCache } from './feedCache'
+import { NotificationHistory } from './HistoryTab'
+import { FollowedPlayers } from './PlayersTab'
+import { isSilent } from './followedPlayers'
 import { useFavorites } from './useFavorites'
 
 /** How many matches show at first, and how many more each "Show more" adds. */
@@ -83,14 +90,81 @@ function useFavoriteMatches(favorites: Favorites) {
   }
 }
 
-/**
- * The visitor's favourites: a bar of their teams and leagues for quick access and filtering, and below it a
- * scrollable timeline starting on upcoming/live matches with previous results a scroll up.
- */
+/** The visitor's favourites: the matches of their teams and leagues, the players they follow, and what they were notified about. */
 export function FavoritesPage({ onNavigate, onSearch }: { onNavigate: (route: Route) => void; onSearch: () => void }) {
   const { t } = useI18n()
   const { favorites, status } = useFavorites()
   const { refresh } = useAccountData()
+  const [chosenTab, setChosenTab] = useState(() => tabFromUrl(favoritesTabs))
+  const noMatches = favorites.teams.length === 0 && favorites.leagues.length === 0
+  // Whoever only follows players finds them at once.
+  const tab = chosenTab ?? (noMatches && favorites.players.length > 0 ? 'players' : 'matches')
+
+  useEffect(() => {
+    document.title = `${t.favourites.title} · CanlıSkor`
+  }, [t.favourites.title])
+
+  if (status !== 'ready') {
+    return (
+      <main id="main-content" className="page" aria-label={t.favourites.title}>
+        <h2 className="page__title">{t.favourites.title}</h2>
+        <div className="panel" aria-busy={status === 'loading'}>
+          {status === 'failed' && (
+            <p className="notice notice--error" role="alert">
+              {t.favourites.accountFailed}{' '}
+              <button className="notice__retry" onClick={() => void refresh()}>{t.common.tryAgain}</button>
+            </p>
+          )}
+          <Skeleton rows={6} height={54} />
+        </div>
+      </main>
+    )
+  }
+
+  return (
+    <main id="main-content" className="page" aria-label={t.favourites.title}>
+      <h2 className="page__title">{t.favourites.title}</h2>
+      <TransferCard />
+      <TeamAlertsNotice count={favorites.teams.length + favorites.players.filter(player => !isSilent(player)).length} />
+      <TabBar
+        options={favoritesTabs.map(id => ({ id, label: t.favourites.tabs[id] }))}
+        active={tab}
+        onChange={next => {
+          setChosenTab(next)
+          writeTabToUrl(next)
+        }}
+        ariaLabel={t.favourites.tabsLabel}
+        idPrefix="favorites"
+      />
+      <div role="tabpanel" id={`favorites-panel-${tab}`} aria-labelledby={`favorites-tab-${tab}`}>
+        {tab === 'history' ? <NotificationHistory onNavigate={onNavigate} />
+          : tab === 'players' ? <FollowedPlayers onSearch={onSearch} />
+          : !noMatches ? <FavoriteMatches onNavigate={onNavigate} />
+          : (
+            <div className="panel">
+              <EmptyState
+                icon={<StarIcon size={28} />}
+                title={t.favourites.emptyTitle}
+                hint={t.favourites.emptyHint}
+              />
+              <div className="panel__actions">
+                <button className="button button--primary" onClick={onSearch}>{t.favourites.search}</button>
+                <button className="button" onClick={() => onNavigate({ view: 'leagues' })}>{t.favourites.browse}</button>
+              </div>
+            </div>
+          )}
+      </div>
+    </main>
+  )
+}
+
+/**
+ * A bar of the favourite teams and leagues for quick access and filtering, and below it a scrollable timeline starting
+ * on upcoming/live matches with previous results a scroll up.
+ */
+function FavoriteMatches({ onNavigate }: { onNavigate: (route: Route) => void }) {
+  const { t } = useI18n()
+  const { favorites } = useFavorites()
   const [filter, setFilter] = useState<FeedFilter>(null)
   const [previousShown, setPreviousShown] = useState(PageSize)
   const [upcomingShown, setUpcomingShown] = useState(PageSize)
@@ -100,10 +174,6 @@ export function FavoritesPage({ onNavigate, onSearch }: { onNavigate: (route: Ro
   const scrollRef = useRef<HTMLDivElement>(null)
   const upcomingAnchorRef = useRef<HTMLLIElement>(null)
   const prependHeightRef = useRef<number | null>(null)
-
-  useEffect(() => {
-    document.title = `${t.favourites.title} · CanlıSkor`
-  }, [t.favourites.title])
 
   // A favourite that was just removed can't stay selected.
   const activeFilter = filter && (filter.kind === 'team'
@@ -144,43 +214,6 @@ export function FavoritesPage({ onNavigate, onSearch }: { onNavigate: (route: Ro
     prependHeightRef.current = null
   }, [previousShown])
 
-  if (status !== 'ready') {
-    return (
-      <main id="main-content" className="page" aria-label={t.favourites.title}>
-        <h2 className="page__title">{t.favourites.title}</h2>
-        <div className="panel" aria-busy={status === 'loading'}>
-          {status === 'failed' && (
-            <p className="notice notice--error" role="alert">
-              {t.favourites.accountFailed}{' '}
-              <button className="notice__retry" onClick={() => void refresh()}>{t.common.tryAgain}</button>
-            </p>
-          )}
-          <Skeleton rows={6} height={54} />
-        </div>
-      </main>
-    )
-  }
-
-  if (favorites.teams.length === 0 && favorites.leagues.length === 0) {
-    return (
-      <main id="main-content" className="page" aria-label={t.favourites.title}>
-        <h2 className="page__title">{t.favourites.title}</h2>
-        <TransferCard />
-        <div className="panel">
-          <EmptyState
-            icon={<StarIcon size={28} />}
-            title={t.favourites.emptyTitle}
-            hint={t.favourites.emptyHint}
-          />
-          <div className="panel__actions">
-            <button className="button button--primary" onClick={onSearch}>{t.favourites.search}</button>
-            <button className="button" onClick={() => onNavigate({ view: 'leagues' })}>{t.favourites.browse}</button>
-          </div>
-        </div>
-      </main>
-    )
-  }
-
   const pick = (next: FeedFilter) => {
     setFilter(next)
     setPreviousShown(PageSize)
@@ -205,12 +238,7 @@ export function FavoritesPage({ onNavigate, onSearch }: { onNavigate: (route: Ro
   )
 
   return (
-    <main id="main-content" className="page" aria-label={t.favourites.title}>
-      <h2 className="page__title">{t.favourites.title}</h2>
-
-      <TransferCard />
-      <TeamAlertsNotice teamCount={favorites.teams.length} />
-
+    <>
       <QuickBar favorites={favorites} filter={activeFilter} onPick={pick} onNavigate={onNavigate} />
 
       <section className="panel" aria-label={hasPrevious ? t.favourites.matches : t.favourites.upcoming} aria-busy={loading}>
@@ -258,7 +286,7 @@ export function FavoritesPage({ onNavigate, onSearch }: { onNavigate: (route: Ro
           </div>
         )}
       </section>
-    </main>
+    </>
   )
 }
 
@@ -338,6 +366,7 @@ function FeedCard({ item, teamLeague, canOpenMatch, onNavigate }: {
   const { t } = useI18n()
   const { showOdds } = useShowOdds()
   const { match, leagueName } = item
+  const isHidden = useSpoilers().isHidden(match)
   const live = isInPlay(match.status)
   const finished = match.status === 'Finished'
   const statusLabel = match.status === 'HalfTime' ? t.status.halfTimeShort
@@ -378,8 +407,8 @@ function FeedCard({ item, teamLeague, canOpenMatch, onNavigate }: {
       </span>
       <span className="feed__teams">
         {side(match.homeTeam, 'home')}
-        <span className="feed__time">
-          {match.score ? `${match.score.home} - ${match.score.away}` : formatTime(match.kickoff)}
+        <span className={match.score || isTimeSet(match) ? 'feed__time' : 'feed__time feed__time--open'}>
+          {isHidden ? <HiddenScore /> : match.score ? `${match.score.home} - ${match.score.away}` : formatKickoff(match, t)}
           {statusLabel && <span className={live ? 'feed__live' : 'feed__status'}>{statusLabel}</span>}
         </span>
         {side(match.awayTeam, 'away')}

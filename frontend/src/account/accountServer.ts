@@ -15,6 +15,12 @@ async function apply(change: AccountChange, version: number): Promise<AccountPre
     case 'league':
       await changeAccount(change.on ? 'PUT' : 'DELETE', path('favorites', 'leagues', change.league.code))
       return null
+    case 'player': {
+      const { player, on } = change
+      const to = path('favorites', 'players', player.playerId)
+      await (on ? changeAccount('PUT', to, { leagueCode: player.leagueCode, alerts: player.alerts, muted: player.muted }) : changeAccount('DELETE', to))
+      return null
+    }
     case 'match': {
       const { match, preference } = change
       const to = path('matches', match.id, 'preference')

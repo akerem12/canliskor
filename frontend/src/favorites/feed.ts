@@ -4,6 +4,8 @@ import type { Favorites } from './favorites'
 /** One match in the favourites feed (previous, live, or upcoming), with its competition's name. */
 export interface FeedItem {
   match: Match
+  /** Beside the name it is what the name is translated by. */
+  leagueCode: string
   leagueName: string
 }
 
@@ -49,7 +51,7 @@ export function buildFeed({ matches, competitions }: Pick<MatchFeed, 'matches' |
   const names = new Map(competitions.map(({ code, name }) => [code, name]))
   return [...matches]
     .sort((a, b) => Date.parse(a.kickoff) - Date.parse(b.kickoff) || a.id.localeCompare(b.id))
-    .map(match => ({ match, leagueName: names.get(match.leagueCode) ?? match.leagueCode }))
+    .map(match => ({ match, leagueCode: match.leagueCode, leagueName: names.get(match.leagueCode) ?? match.leagueCode }))
 }
 
 export function partitionFeed(feed: FeedItem[]): FeedPartitions {

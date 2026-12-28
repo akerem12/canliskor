@@ -9,7 +9,7 @@ import { EmptyState, LogoMark, Skeleton } from './components/common'
 import { ConnectionNotice } from './components/ConnectionBadge'
 import { DateNav, MaxDaysAway } from './components/DateNav'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { AlertTriangleIcon, BallIcon, CalendarIcon, FlagIcon, SearchIcon, StarIcon, TrophyIcon } from './components/Icons'
+import { AlertTriangleIcon, BallIcon, CalendarIcon, FlagIcon, PinIcon, SearchIcon, StarIcon, TrophyIcon, UserIcon } from './components/Icons'
 import { LeagueSection } from './components/LeagueSection'
 import { LeftSidebar } from './components/LeftSidebar'
 import { MatchRow } from './components/MatchRow'
@@ -18,8 +18,10 @@ import { RightRail } from './components/RightRail'
 import { SearchBox } from './components/SearchBox'
 import { SearchSheet } from './components/SearchSheet'
 import { SettingsMenu, ThemeButton } from './components/SettingsMenu'
-import { pinFavorites } from './favorites/pinned'
+import { DataSaverContext, useDataSaver } from './dataSaver'
+import { personalMatches, pinFavorites } from './favorites/pinned'
 import { useFavorites } from './favorites/useFavorites'
+import { usePlayerDetails } from './favorites/usePlayerDetails'
 import { useI18n } from './i18n/useI18n'
 import { isStale } from './live/liveSession'
 import { useSlowStart } from './live/slowStart'
@@ -28,8 +30,11 @@ import type { MatchFilter } from './matchFilter'
 import { countLive, filterLeagues, matchFilters } from './matchFilter'
 import { useShowOdds } from './oddsPreference'
 import { AccountPage, F1DriverPage, F1Page, F1RacePage, F1TeamPage, FavoritesPage, LeaguePage, LeaguesPage, MatchPage, preloadFootball, PrivacyPage, TeamPage } from './pages'
+import { usePins } from './pins'
+import { PlayerProfileProvider } from './players/PlayerProfileProvider'
 import type { Route } from './route'
 import { routeFromSearch, routeToSearch, sameRoute } from './route'
+import { SpoilersContext, useSpoilers, useSpoilersController } from './spoilers'
 import { addDays, formatTime, istanbulToday } from './time'
 import { PanelWidth, SidebarWidth, useMediaQuery } from './useMediaQuery'
 
@@ -142,16 +147,20 @@ export default function App() {
 
   // Alerts listen to every live update; a click on one opens the match.
   const openMatch = useCallback((match: Match) => navigate({ view: 'match', leagueCode: match.leagueCode, matchId: match.id }), [navigate])
-  const alerts = useAlertsController(favoriteTeamIds, openMatch, t, language)
+  const alerts = useAlertsController(favoriteTeamIds, favorites.players, openMatch, t, language)
   const { leagues, loaded, completeness, missingLeagues, status, recentGoals, error, watchMatch, retry } =
     useLiveScores(dayOffset, alerts.handleUpdate, alerts.needsOpenPage)
 
-  // The scores are what everybody came for. Only once they are there may other pages take up the network.
+  const { isOn: isSavingData } = useDataSaver()
+  const spoilers = useSpoilersController()
+
+  // The scores are what everybody came for. Only once they are there may other pages take up the network, and none
+  // before it is opened where data is saved.
   useEffect(() => {
-    if (!loaded) return
+    if (!loaded || isSavingData) return
     const timer = setTimeout(preloadFootball, PreloadAfterMs)
     return () => clearTimeout(timer)
-  }, [loaded])
+  }, [loaded, isSavingData])
 
   const leagueOf = (code: string) => leagues.find(l => l.code === code)
   const routeKey = JSON.stringify(route)
@@ -198,6 +207,10 @@ export default function App() {
 
   return (
     <AlertsContext.Provider value={alerts.value}>
+    <SpoilersContext.Provider value={spoilers}>
+    <DataSaverContext.Provider value={isSavingData}>
+    {/* Inside the alerts: a player's profile has the bell for them. */}
+    <PlayerProfileProvider>
     <div className={isStale(status) ? 'app app--stale' : 'app'}>
       <a className="skip-link" href="#main-content">{t.common.skipToContent}</a>
       <header className="appbar">
@@ -213,7 +226,7 @@ export default function App() {
             {hasPanel
               ? <div className="appbar__search"><SearchBox variant="header" onNavigate={navigate} /></div>
               : <button className="iconbutton" aria-label={t.search.open} title={t.search.open} onClick={openSearch}><SearchIcon size={20} /></button>}
-            <SettingsMenu status={status} />
+            <SettingsMenu status={status} onNavigate={navigate} />
             <ThemeButton />
             <AccountButton active={route.view === 'account'} onNavigate={navigate} />
           </div>
@@ -314,6 +327,9 @@ export default function App() {
         <AccountProblem />
       </div>
     </div>
+    </PlayerProfileProvider>
+    </DataSaverContext.Provider>
+    </SpoilersContext.Provider>
     </AlertsContext.Provider>
   )
 }
@@ -353,10 +369,24 @@ function MatchList({
   const { slowStart, restart: waitAgain } = useSlowStart(isWaiting)
   const isToday = dayOffset === 0
 
-  // Favourite teams' matches on top, favourite leagues first.
+  // On top what is the visitor's own: pinned matches, favourite teams, the clubs of followed players. Then the leagues,
+  // the favourite ones first.
   const { favorites } = useFavorites()
   const { showOdds } = useShowOdds()
-  const pinned = useMemo(() => pinFavorites(filterLeagues(leagues, filter), favorites), [leagues, filter, favorites])
+  const { isHidden } = useSpoilers()
+  const shown = useMemo(() => pinFavorites(filterLeagues(leagues, filter), favorites), [leagues, filter, favorites])
+  // Whoever moved to another club is asked about once the day's matches are there; until then the club known last counts.
+  const { ids: pinnedIds } = usePins()
+  const playerDetails = usePlayerDetails(favorites.players, favorites.players.length > 0 && !isWaiting)
+  const personal = personalMatches(shown.leagues, shown.teamMatches, pinnedIds, favorites.players.map(({ playerId, name, team }) => {
+    const details = playerDetails.of(playerId)
+    return { name: details?.name ?? name, teamId: (details ? details.team : team)?.id }
+  }))
+  const sections = [
+    { title: t.matchList.pinned, icon: <PinIcon filled size={16} className="league__star" />, matches: personal.pinned },
+    { title: t.matchList.yourTeams, icon: <StarIcon filled size={16} className="league__star" />, matches: personal.teams },
+    { title: t.matchList.yourPlayers, icon: <UserIcon size={16} className="league__star" />, matches: personal.players },
+  ].filter(({ matches }) => matches.length > 0)
   const updated = latestUpdate(leagues)
 
   const emptyTitle = {
@@ -368,14 +398,14 @@ function MatchList({
 
   return (
     <>
-      <div className="toolbar">
+      <section className="toolbar" aria-label={t.matchList.choose}>
         <MatchFilters active={filter} liveCount={countLive(leagues)} onChange={onFilterChange} />
         <DateNav offset={dayOffset} onChange={onDayChange} />
-      </div>
+      </section>
 
       {/* Goals are said aloud; the minutes that tick on are not. */}
       <p className="visually-hidden" role="status">
-        {leagues.flatMap(league => league.matches).filter(match => recentGoals.has(match.id) && match.score).map(match => (
+        {leagues.flatMap(league => league.matches).filter(match => recentGoals.has(match.id) && match.score && !isHidden(match)).map(match => (
           <span key={match.id}>{t.matchList.goalNews(match.homeTeam.name, t.matchList.score(match.score!.home, match.score!.away), match.awayTeam.name)} </span>
         ))}
       </p>
@@ -394,7 +424,7 @@ function MatchList({
         )}
         {isWaiting ? (
           <MatchListSkeleton />
-        ) : pinned.leagues.length === 0 ? (completeness === 'Complete' || leagues.length > 0) && (
+        ) : shown.leagues.length === 0 ? (completeness === 'Complete' || leagues.length > 0) && (
           <div className="panel">
             <EmptyState
               icon={<CalendarIcon size={28} />}
@@ -405,25 +435,26 @@ function MatchList({
           </div>
         ) : (
           <>
-            {pinned.teamMatches.length > 0 && (
-              <section className="league" aria-label={t.matchList.yourTeams}>
+            {sections.map(({ title, icon, matches }) => (
+              <section key={title} className="league" aria-label={title}>
                 <header className="league__header">
-                  <h2><StarIcon filled size={16} className="league__star" /> {t.matchList.yourTeams}</h2>
+                  <h2>{icon} {title}</h2>
                 </header>
                 <ul className="league__matches">
-                  {pinned.teamMatches.map(match => (
+                  {matches.map(match => (
                     <MatchRow
                       key={match.id}
                       match={match}
                       justScored={recentGoals.has(match.id)}
                       showOdds={showOdds}
+                      players={personal.names.get(match.id)}
                       onOpen={onOpen}
                     />
                   ))}
                 </ul>
               </section>
-            )}
-            {pinned.leagues.map(league => (
+            ))}
+            {shown.leagues.map(league => (
               <LeagueSection
                 key={league.code}
                 league={league}

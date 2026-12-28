@@ -1,3 +1,4 @@
+import type { Match } from './api/types'
 import type { Dictionary } from './i18n/en'
 
 const TimeZone = 'Europe/Istanbul'
@@ -36,6 +37,13 @@ export const formatTime = (iso: string) => {
   const date = parseDate(iso)
   return date ? timeFormat.format(date) : ''
 }
+
+/** False if only the match's day is known: the hour in its kick-off then only fills the gap. */
+export const isTimeSet = (match: Pick<Match, 'isTimeSet'>) => match.isTimeSet !== false
+
+/** When a match starts, or that nobody knows yet. */
+export const formatKickoff = (match: Pick<Match, 'kickoff' | 'isTimeSet'>, t: Dictionary) =>
+  isTimeSet(match) ? formatTime(match.kickoff) : t.status.timeOpen
 
 /** Today's date in Istanbul as YYYY-MM-DD — the backend's definition of "today". */
 export const istanbulToday = (now = new Date()) => dateFormat.format(now)
