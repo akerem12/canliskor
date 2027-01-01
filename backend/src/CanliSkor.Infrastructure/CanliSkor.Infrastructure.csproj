@@ -7,10 +7,10 @@
   <ItemGroup>
     <PackageReference Include="Lib.Net.Http.WebPush" Version="3.3.1" />
     <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="10.0.16" />
-    <PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="10.10.0" />
+    <PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="10.11.1" />
     <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Options.DataAnnotations" Version="10.0.16" />
-    <PackageReference Include="Npgsql" Version="10.0.3" />
+    <PackageReference Include="Npgsql" Version="10.0.4" />
     <PackageReference Include="NSec.Cryptography" Version="26.4.0" />
   </ItemGroup>
 
